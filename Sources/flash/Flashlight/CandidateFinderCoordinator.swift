@@ -161,22 +161,16 @@ extension AppDelegate {
       barrier.generation == generation
     else { return }
 
-    let elapsedMs = Int(
-      (DispatchTime.now().uptimeNanoseconds &- barrier.startedNs) / 1_000_000)
-    let remainingMs = max(0, Self.candidateFinderFirstPaintBudgetMs - elapsedMs)
-    if remainingMs == 0 {
-      finalizeInitialCandidateSnapshot(
-        generation: generation, reason: .firstPaintBudget)
-      return
-    }
-
+    // Grant async sources the full first-paint gather window from when they are
+    // actually started; a slow cold frame-1 prompt paint on main must not drop
+    // every live source before it is queried.
     let deadline = DispatchWorkItem { [weak self] in
       self?.finalizeInitialCandidateSnapshot(
         generation: generation, reason: .firstPaintBudget)
     }
     finder.armInitialDeadline(deadline)
     DispatchQueue.main.asyncAfter(
-      deadline: .now() + .milliseconds(remainingMs),
+      deadline: .now() + .milliseconds(Self.candidateFinderFirstPaintBudgetMs),
       execute: deadline)
 
     finder.openAskedAt = LatencyProbe.now

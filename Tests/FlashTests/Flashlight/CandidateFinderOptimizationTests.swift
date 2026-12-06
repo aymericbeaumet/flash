@@ -356,9 +356,6 @@ final class CandidateFinderOptimizationTests: XCTestCase {
     // Frame 1 (empty query): warm in-memory suggestions must be populated
     // immediately while slow async sources are still gathering.
     delegate.openCandidateFinderSession(scope: .all)
-    // Prevent the wall-clock 150 ms barrier timeout from firing before the
-    // background worker delivers `notes` on a loaded CI runner.
-    delegate.finder.cancelInitialDeadline()
     delegate.refreshCommandLine(text: "flashlight ")
     XCTAssertNotNil(delegate.finder.initialBarrier)
     XCTAssertEqual(delegate.finder.matches.map(\.candidate.title), ["Firefox"])
@@ -374,8 +371,8 @@ final class CandidateFinderOptimizationTests: XCTestCase {
     delegate.refreshCommandLine(text: "flashlight groc")
     XCTAssertEqual(delegate.finder.matches.map(\.candidate.title), [])
 
-    // Release the async reply deterministically before the main RunLoop can
-    // fire the 150 ms first-paint barrier timeout on loaded CI runners.
+    // Release the async reply deterministically once the in-barrier frames
+    // have been asserted.
     notes.flushReplies()
 
     let deadline = Date().addingTimeInterval(5)
