@@ -555,17 +555,34 @@ private func runResidentCapturedTargetProbes(
 }
 
 private func commitResidentGrid(
-  app: NSRunningApplication, targets: [JumpTarget], args: Args
+  app: NSRunningApplication,
+  targets: [JumpTarget],
+  targetingLabel: String? = nil,
+  args: Args
 ) throws {
   let window = AXIntegrationHarness.makeContext(for: app).frontWindowFrame.insetBy(dx: 32, dy: 48)
   guard !window.isEmpty, !window.isNull else { throw OracleError.axWindowTimedOut }
-  let point = CGPoint(x: window.midX, y: window.midY)
+  let targetFrame: CGRect?
+  let point: CGPoint
+  if let targetingLabel {
+    guard let match = targets.first(where: { $0.accessibilityLabel == targetingLabel }) else {
+      throw OracleError.targetMissing(targetingLabel)
+    }
+    targetFrame = match.frame
+    point = CGPoint(x: match.frame.midX, y: match.frame.midY)
+  } else {
+    targetFrame = nil
+    point = CGPoint(x: window.midX, y: window.midY)
+  }
   let excluded = targets.filter {
     $0.isTextInput || $0.role == "AXPopUpButton" || $0.role == "AXMenuButton"
       || $0.accessibilityLabel == "Open Fixture Menu"
   }.map(\.frame)
   func safeClick(_ hint: ResidentHint) -> Bool {
     let center = CGPoint(x: hint.frame.midX, y: hint.frame.midY)
+    if let targetFrame {
+      return targetFrame.contains(center)
+    }
     return window.contains(center) && !excluded.contains { $0.contains(center) }
   }
   func distance(_ hint: ResidentHint) -> CGFloat {
@@ -574,7 +591,8 @@ private func commitResidentGrid(
   try runFlash("mouse grid", args: args)
   var hints = try waitForResidentHints(surface: .grid, args: args)
   // Configuration allows at most six steps. Read each new layout before the
-  // next key, and only let the final click land inside this fixture's window.
+  // next key, and only let the final click land inside this fixture's window
+  // (or inside `targetFrame` when aiming at a specific control).
   // The grid marks the cells whose selection clicks by role; the preview of
   // the next step drawn under a step's cells is never typed.
   for _ in 0..<6 {
@@ -582,7 +600,9 @@ private func commitResidentGrid(
       !hint.isFinalGridCell || safeClick(hint)
     }
     guard let selected = candidates.min(by: { distance($0) < distance($1) }) else {
-      throw OracleError.targetMissing("safe non-input fixture grid cell")
+      throw OracleError.targetMissing(
+        targetingLabel.map { "fixture grid cell inside \($0)" }
+          ?? "safe non-input fixture grid cell")
     }
     try postHintLabel(selected.label)
     if selected.isFinalGridCell {
@@ -1089,12 +1109,18 @@ private func runResidentModeProbe(
     assertFlashMode("normal", args: args, recorder: recorder, label: "non-input hint commit")
 
     try commitResidentHint(label: "Native Search Field", args: args)
-    assertFlashMode("normal", args: args, recorder: recorder, label: "input hint commit")
+    assertFlashMode("insert", args: args, recorder: recorder, label: "input hint commit")
 
     try runFlash("mode normal", args: args)
     try waitForFlashMode("normal", args: args, timeout: 4)
     try commitResidentGrid(app: app, targets: targets, args: args)
-    assertFlashMode("normal", args: args, recorder: recorder, label: "non-input mouse grid commit")
+    assertFlashMode("insert", args: args, recorder: recorder, label: "non-input mouse grid commit")
+
+    try runFlash("mode normal", args: args)
+    try waitForFlashMode("normal", args: args, timeout: 4)
+    try commitResidentGrid(
+      app: app, targets: targets, targetingLabel: "Native Search Field", args: args)
+    assertFlashMode("insert", args: args, recorder: recorder, label: "input mouse grid commit")
 
     try runFlash("mode normal", args: args)
     try waitForFlashMode("normal", args: args, timeout: 4)
@@ -1111,14 +1137,14 @@ private func runResidentModeProbe(
     postMouseClick(
       at: try targetCenter(label: "Primary Action", targets: targets), action: .leftClick)
     try waitForState(path: args.statePath, key: "primary", value: primaryBefore + 1, timeout: 4)
-    assertFlashMode("normal", args: args, recorder: recorder, label: "native button left click")
+    assertFlashMode("insert", args: args, recorder: recorder, label: "native button left click")
 
     try runFlash("mode normal", args: args)
     try waitForFlashMode("normal", args: args, timeout: 4)
     postMouseClick(
       at: try targetCenter(label: "Native Search Field", targets: targets),
       action: .leftClick)
-    assertFlashMode("normal", args: args, recorder: recorder, label: "native text field click")
+    assertFlashMode("insert", args: args, recorder: recorder, label: "native text field click")
 
     try runFlash("mode normal", args: args)
     try waitForFlashMode("normal", args: args, timeout: 4)

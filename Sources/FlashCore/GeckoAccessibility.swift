@@ -1,5 +1,7 @@
 import ApplicationServices
+import Darwin
 import Foundation
+import os
 
 /// Keeps a Gecko app's lazily-built AX tree alive while the app is focused,
 /// and its accessibility mode off whenever a window is moved.
@@ -12,18 +14,28 @@ import Foundation
 /// (`GeckoAccessibilityLedger`) records which processes have it on because
 /// Flash turned it on.
 ///
-/// A mode Flash turned on stays on after tree work while the app is the
-/// focused one (`focusChanged(to:)`), so the next walk or readiness probe
-/// reads a built tree. It is switched off when the app loses focus, on a Space
-/// change, when focus stops being reported (`releaseAll`), and immediately
-/// before every window geometry write (`withWindowManagement`); the next tree
-/// operation turns it on again. A mode Flash did not turn on (VoiceOver and
-/// other assistive clients) is never switched off. Without focus reports
-/// (the integration oracles) nothing lingers: every operation restores the
-/// mode it found.
+/// A mode Flash turned on stays on after tree work while the app is focused
+/// (`focusChanged(to:)`), and lingers for `focusLossLingerMs` (30 s) across
+/// brief app switches so returning to Firefox does not pay a cold tree
+/// rebuild. It is switched off immediately on a Space change, when focus stops
+/// being reported (`releaseAll`), and immediately before every window geometry
+/// write (`withWindowManagement`); the next tree operation turns it on again.
+/// A mode Flash did not turn on (VoiceOver and other assistive clients) is
+/// never switched off. Without focus reports (the integration oracles) nothing
+/// lingers: every operation restores the mode it found.
 public enum GeckoAccessibility {
+  /// How long a Flash-owned Gecko AX mode stays alive after focus leaves the
+  /// app, so brief app switches do not discard and rebuild Firefox's AX tree.
+  public static let focusLossLingerMs = 30_000
+
   public static func matches(bundleIdentifier: String?, pid: pid_t) -> Bool {
     AppTraits.of(bundleIdentifier: bundleIdentifier, pid: pid).engine == .gecko
+  }
+
+  /// True while Flash's AX mode is currently active for `pid` (focused or
+  /// within the focus-loss linger window).
+  public static func isModeActive(pid: pid_t) -> Bool {
+    shared.isModeActive(pid: pid)
   }
 
   /// Run synchronous AX tree work while Gecko accessibility is active.
@@ -38,24 +50,27 @@ public enum GeckoAccessibility {
       pid: pid, bundleIdentifier: bundleIdentifier, app: suppliedApp, operation)
   }
 
-  /// Serialize a window operation against Gecko AX-tree work. Gecko's tree
-  /// is woken long enough to resolve the target window and read its frame; the
-  /// supplied callback then switches a Flash-owned mode off immediately before
-  /// the caller writes position or size, even while it lingers for a focused
-  /// app. A mode another client turned on is left on.
+  /// Serialize a window operation against Gecko AX-tree work. When `needsWake`
+  /// is true (the caller must resolve its window from `app`), Gecko's tree is
+  /// woken first; when `needsWake` is false (the caller already holds an
+  /// `AXUIElement`), wake is skipped and `prepareGeometry` only switches off a
+  /// Flash-owned mode that was already lingering. A mode another client turned
+  /// on is left on.
   public static func withWindowManagement<T>(
     pid: pid_t,
     bundleIdentifier: String?,
     app suppliedApp: AXUIElement? = nil,
+    needsWake: Bool = true,
     _ operation: (AXUIElement, _ prepareGeometry: () -> Void) throws -> T
   ) rethrows -> T {
     try shared.withWindowManagement(
-      pid: pid, bundleIdentifier: bundleIdentifier, app: suppliedApp, operation)
+      pid: pid, bundleIdentifier: bundleIdentifier, app: suppliedApp, needsWake: needsWake,
+      operation)
   }
 
   /// The focused app changed (nil: none). Every other process's Flash-owned
-  /// mode is switched off off the calling thread; the caller never waits on
-  /// a process lock.
+  /// mode is scheduled off after `focusLossLingerMs` off the calling thread;
+  /// returning focus before then keeps the tree alive.
   public static func focusChanged(to pid: pid_t?) {
     shared.focusChanged(to: pid)
   }
@@ -143,6 +158,30 @@ public struct GeckoAccessibilityLedger: Equatable, Sendable {
     return switchOff
   }
 
+  /// End a read-locked tree scope without switching off inline. Returns true
+  /// when this was the last active scope of a Flash-owned mode on an unfocused
+  /// app so the caller must perform an exclusive release under the write lock.
+  /// Keeps `ownedByFlash = true` until `takeRelease` runs under the write lock
+  /// so a racing reader cannot mistake the still-active mode for another
+  /// client's.
+  public mutating func endScopeDeferringSwitchOff(pid: pid_t) -> Bool {
+    guard var process = processes[pid], process.activeScopes > 0 else { return false }
+    process.activeScopes -= 1
+    var deferSwitchOff = false
+    if process.activeScopes == 0 {
+      if process.ownedByFlash, pid == focusedPID {
+        process.lingerUntilFocusLoss = true
+      } else if process.ownedByFlash {
+        process.lingerUntilFocusLoss = false
+        deferSwitchOff = true
+      } else {
+        process.lingerUntilFocusLoss = false
+      }
+    }
+    store(process, for: pid)
+    return deferSwitchOff
+  }
+
   /// Immediately before a window geometry write. True when Flash must switch
   /// its mode off, lingering or not.
   public mutating func prepareGeometry(pid: pid_t) -> Bool {
@@ -226,8 +265,8 @@ struct GeckoAccessibilityDriver: Sendable {
   /// Switch the mode off. Gecko reports `.cannotComplete` for this setter
   /// even though it applies the value, so the result is not inspected.
   var switchOff: @Sendable (AXUIElement) -> Void
-  /// Run a deferred release off the calling thread.
-  var schedule: @Sendable (@escaping @Sendable () -> Void) -> Void
+  /// Run a deferred release off the calling thread after `delayMs` (0 = immediate).
+  var schedule: @Sendable (_ delayMs: Int, _ job: @escaping @Sendable () -> Void) -> Void
 
   static let live: GeckoAccessibilityDriver = {
     let releases = DispatchQueue(label: "flash.gecko_accessibility", qos: .userInitiated)
@@ -252,7 +291,13 @@ struct GeckoAccessibilityDriver: Sendable {
         _ = AXUIElementSetAttributeValue(
           app, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse)
       },
-      schedule: { releases.async(execute: $0) })
+      schedule: { delayMs, job in
+        if delayMs <= 0 {
+          releases.async(execute: job)
+        } else {
+          releases.asyncAfter(deadline: .now() + .milliseconds(delayMs), execute: job)
+        }
+      })
   }()
 }
 
@@ -264,6 +309,7 @@ final class GeckoAccessibilityCoordinator: @unchecked Sendable {
   private let driver: GeckoAccessibilityDriver
   private let ledgerLock = NSLock()
   private var ledger = GeckoAccessibilityLedger()
+  private var releaseGenerations: [pid_t: UInt64] = [:]
   private let locks = GeckoAccessibilityLockStore()
 
   init(driver: GeckoAccessibilityDriver) {
@@ -271,7 +317,15 @@ final class GeckoAccessibilityCoordinator: @unchecked Sendable {
   }
 
   var snapshot: GeckoAccessibilityLedger {
-    update { $0 }
+    withLedger { $0 }
+  }
+
+  var trackedLockCount: Int {
+    locks.count
+  }
+
+  func isModeActive(pid: pid_t) -> Bool {
+    withLedger { $0.processes[pid]?.ownedByFlash == true }
   }
 
   func withTree<T>(
@@ -285,8 +339,38 @@ final class GeckoAccessibilityCoordinator: @unchecked Sendable {
       return try operation(app)
     }
     let lock = locks.lock(for: pid)
-    lock.lock()
-    defer { lock.unlock() }
+    // Shared read-lock fast path: when Flash already owns an active mode (or
+    // another reader already woke Gecko), concurrent readers (`AccessibilityProvider`,
+    // `commitQueue`, `AXBroker`) run in parallel with zero `readMode`/`wake` IPCs.
+    lock.readLock()
+    let alreadyActive = withLedgerAndGenerations { ledger, generations -> Bool in
+      guard let state = ledger.processes[pid], state.ownedByFlash || state.activeScopes > 0 else {
+        return false
+      }
+      generations[pid, default: 0] &+= 1
+      ledger.beginScope(pid: pid, modeWasOn: true)
+      return true
+    }
+    if alreadyActive {
+      var deferredReleaseGeneration: UInt64?
+      defer {
+        deferredReleaseGeneration = withLedgerAndGenerations { ledger, generations -> UInt64? in
+          guard ledger.endScopeDeferringSwitchOff(pid: pid) else { return nil }
+          generations[pid, default: 0] &+= 1
+          return generations[pid]
+        }
+        lock.readUnlock()
+        if let gen = deferredReleaseGeneration {
+          release(pid: pid, generation: gen)
+        }
+      }
+      return try operation(app)
+    }
+    // Cold path: release the read lock and acquire the exclusive write lock to
+    // inspect and wake Gecko atomically.
+    lock.readUnlock()
+    lock.writeLock()
+    defer { lock.writeUnlock() }
     begin(pid: pid, app: app)
     defer { end(pid: pid, app: app) }
     return try operation(app)
@@ -296,66 +380,113 @@ final class GeckoAccessibilityCoordinator: @unchecked Sendable {
     pid: pid_t,
     bundleIdentifier: String?,
     app suppliedApp: AXUIElement?,
+    needsWake: Bool = true,
     _ operation: (AXUIElement, _ prepareGeometry: () -> Void) throws -> T
   ) rethrows -> T {
     guard driver.isGecko(bundleIdentifier, pid) else {
       return try operation(suppliedApp ?? driver.makeApp(pid), {})
     }
     let lock = locks.lock(for: pid)
-    lock.lock()
-    defer { lock.unlock() }
+    lock.writeLock()
+    defer { lock.writeUnlock() }
     let app = suppliedApp ?? driver.makeApp(pid)
-    begin(pid: pid, app: app)
+    if needsWake {
+      begin(pid: pid, app: app)
+    }
     var prepared = false
     let prepareGeometry = {
       guard !prepared else { return }
       prepared = true
-      if self.update({ $0.prepareGeometry(pid: pid) }) {
+      if self.withLedger({ $0.prepareGeometry(pid: pid) }) {
         self.driver.switchOff(app)
       }
     }
     defer {
-      prepareGeometry()
-      end(pid: pid, app: app)
+      if needsWake {
+        prepareGeometry()
+        end(pid: pid, app: app)
+      }
     }
     return try operation(app, prepareGeometry)
   }
 
   func focusChanged(to pid: pid_t?) {
-    scheduleReleases(update { $0.focusChanged(to: pid) }, group: nil)
+    let scheduled: [(pid: pid_t, generation: UInt64)] = withLedgerAndGenerations {
+      ledger, generations in
+      if let pid {
+        generations[pid, default: 0] &+= 1
+      }
+      return ledger.focusChanged(to: pid).map { other in
+        generations[other, default: 0] &+= 1
+        return (other, generations[other]!)
+      }
+    }
+    scheduleReleases(scheduled, delayMs: GeckoAccessibility.focusLossLingerMs, group: nil)
   }
 
   func spaceChanged() {
-    scheduleReleases(update { $0.spaceChanged() }, group: nil)
+    let scheduled: [(pid: pid_t, generation: UInt64)] = withLedgerAndGenerations {
+      ledger, generations in
+      ledger.spaceChanged().map { pid in
+        generations[pid, default: 0] &+= 1
+        return (pid, generations[pid]!)
+      }
+    }
+    scheduleReleases(scheduled, delayMs: 0, group: nil)
   }
 
   func appTerminated(pid: pid_t) {
-    update { $0.terminated(pid: pid) }
+    withLedgerAndGenerations { ledger, generations in
+      ledger.terminated(pid: pid)
+      generations.removeValue(forKey: pid)
+    }
+    locks.remove(pid: pid)
   }
 
   func releaseAll(waitingAtMost timeout: DispatchTimeInterval) {
     let group = DispatchGroup()
-    scheduleReleases(update { $0.stop() }, group: group)
+    let scheduled: [(pid: pid_t, generation: UInt64)] = withLedgerAndGenerations {
+      ledger, generations in
+      ledger.stop().map { pid in
+        generations[pid, default: 0] &+= 1
+        return (pid, generations[pid]!)
+      }
+    }
+    scheduleReleases(scheduled, delayMs: 0, group: group)
     _ = group.wait(timeout: .now() + timeout)
   }
 
   private func begin(pid: pid_t, app: AXUIElement) {
+    let alreadyOwned = withLedgerAndGenerations { ledger, generations -> Bool in
+      guard let state = ledger.processes[pid], state.ownedByFlash || state.activeScopes > 0 else {
+        return false
+      }
+      generations[pid, default: 0] &+= 1
+      ledger.beginScope(pid: pid, modeWasOn: true)
+      return true
+    }
+    if alreadyOwned { return }
     let modeWasOn = driver.readMode(app) == true
-    update { $0.beginScope(pid: pid, modeWasOn: modeWasOn) }
+    withLedgerAndGenerations { ledger, generations in
+      generations[pid, default: 0] &+= 1
+      ledger.beginScope(pid: pid, modeWasOn: modeWasOn)
+    }
     driver.wake(app)
   }
 
   private func end(pid: pid_t, app: AXUIElement) {
-    if update({ $0.endScope(pid: pid) }) {
+    if withLedger({ $0.endScope(pid: pid) }) {
       driver.switchOff(app)
     }
   }
 
-  private func scheduleReleases(_ pids: [pid_t], group: DispatchGroup?) {
-    for pid in pids {
+  private func scheduleReleases(
+    _ items: [(pid: pid_t, generation: UInt64)], delayMs: Int, group: DispatchGroup?
+  ) {
+    for item in items {
       group?.enter()
-      driver.schedule { [self] in
-        release(pid: pid)
+      driver.schedule(delayMs) { [self] in
+        release(pid: item.pid, generation: item.generation)
         group?.leave()
       }
     }
@@ -363,34 +494,181 @@ final class GeckoAccessibilityCoordinator: @unchecked Sendable {
 
   /// Runs where `schedule` put it; waits for any operation in flight on the
   /// process, whose own end already honours the focus it sees.
-  private func release(pid: pid_t) {
+  private func release(pid: pid_t, generation: UInt64) {
+    let potentiallyDue = withLedgerAndGenerations { ledger, generations in
+      generations[pid] == generation && (ledger.processes[pid]?.ownedByFlash ?? false)
+    }
+    guard potentiallyDue else { return }
     let lock = locks.lock(for: pid)
-    lock.lock()
-    defer { lock.unlock() }
-    guard update({ $0.takeRelease(pid: pid) }) else { return }
+    // If a release fires synchronously on the same thread that currently holds
+    // a shared read lock for this pid, `activeScopes > 0` so the scope's own
+    // `end` will perform the switch-off when it unwinds.
+    if lock.isReadLockedByCurrentThread { return }
+    lock.writeLock()
+    defer { lock.writeUnlock() }
+    let shouldSwitchOff = withLedgerAndGenerations { ledger, generations in
+      guard generations[pid] == generation else { return false }
+      return ledger.takeRelease(pid: pid)
+    }
+    guard shouldSwitchOff else { return }
     driver.switchOff(driver.makeApp(pid))
   }
 
   @discardableResult
-  private func update<R>(_ body: (inout GeckoAccessibilityLedger) -> R) -> R {
+  private func withLedger<R>(_ body: (inout GeckoAccessibilityLedger) -> R) -> R {
     ledgerLock.lock()
     defer { ledgerLock.unlock() }
     return body(&ledger)
+  }
+
+  @discardableResult
+  private func withLedgerAndGenerations<R>(
+    _ body: (inout GeckoAccessibilityLedger, inout [pid_t: UInt64]) -> R
+  ) -> R {
+    ledgerLock.lock()
+    defer { ledgerLock.unlock() }
+    return body(&ledger, &releaseGenerations)
+  }
+}
+
+/// Reentrant reader-writer lock backed by `pthread_rwlock_t`. Multiple readers
+/// (`withTree`) run concurrently without blocking each other; state transitions
+/// (cold wake, `withWindowManagement`, deferred `release`) acquire the
+/// exclusive write lock. Same-thread reentrancy is tracked per thread to avoid
+/// writer-priority deadlocks on nested read locks or recursive write locks.
+private final class GeckoProcessRWLock: @unchecked Sendable {
+  private struct ThreadState {
+    var writerThread: UInt?
+    var writeDepth: Int = 0
+    var readerDepths: [UInt: Int] = [:]
+  }
+
+  private let rwlock: UnsafeMutablePointer<pthread_rwlock_t>
+  private let stateLock = OSAllocatedUnfairLock(initialState: ThreadState())
+
+  init() {
+    rwlock = .allocate(capacity: 1)
+    rwlock.initialize(to: pthread_rwlock_t())
+    pthread_rwlock_init(rwlock, nil)
+  }
+
+  deinit {
+    pthread_rwlock_destroy(rwlock)
+    rwlock.deinitialize(count: 1)
+    rwlock.deallocate()
+  }
+
+  private static func currentThreadID() -> UInt {
+    UInt(bitPattern: pthread_self())
+  }
+
+  var isReadLockedByCurrentThread: Bool {
+    let tid = Self.currentThreadID()
+    return stateLock.withLock { $0.readerDepths[tid] != nil }
+  }
+
+  func readLock() {
+    let tid = Self.currentThreadID()
+    let reentered = stateLock.withLock { state -> Bool in
+      if state.writerThread == tid {
+        state.writeDepth += 1
+        return true
+      }
+      if let depth = state.readerDepths[tid] {
+        state.readerDepths[tid] = depth + 1
+        return true
+      }
+      return false
+    }
+    if reentered { return }
+    pthread_rwlock_rdlock(rwlock)
+    stateLock.withLock { state in
+      state.readerDepths[tid] = 1
+    }
+  }
+
+  func readUnlock() {
+    let tid = Self.currentThreadID()
+    let shouldUnlock = stateLock.withLock { state -> Bool in
+      if state.writerThread == tid {
+        state.writeDepth -= 1
+        if state.writeDepth == 0 {
+          state.writerThread = nil
+          return true
+        }
+        return false
+      }
+      guard let depth = state.readerDepths[tid] else { return false }
+      if depth > 1 {
+        state.readerDepths[tid] = depth - 1
+        return false
+      }
+      state.readerDepths.removeValue(forKey: tid)
+      return true
+    }
+    if shouldUnlock {
+      pthread_rwlock_unlock(rwlock)
+    }
+  }
+
+  func writeLock() {
+    let tid = Self.currentThreadID()
+    let reentered = stateLock.withLock { state -> Bool in
+      if state.writerThread == tid {
+        state.writeDepth += 1
+        return true
+      }
+      return false
+    }
+    if reentered { return }
+    pthread_rwlock_wrlock(rwlock)
+    stateLock.withLock { state in
+      state.writerThread = tid
+      state.writeDepth = 1
+    }
+  }
+
+  func writeUnlock() {
+    let tid = Self.currentThreadID()
+    let shouldUnlock = stateLock.withLock { state -> Bool in
+      guard state.writerThread == tid else { return false }
+      state.writeDepth -= 1
+      if state.writeDepth == 0 {
+        state.writerThread = nil
+        return true
+      }
+      return false
+    }
+    if shouldUnlock {
+      pthread_rwlock_unlock(rwlock)
+    }
   }
 }
 
 private final class GeckoAccessibilityLockStore: @unchecked Sendable {
   private let guardLock = NSLock()
-  private var processLocks: [pid_t: NSRecursiveLock] = [:]
+  private var processLocks: [pid_t: GeckoProcessRWLock] = [:]
 
-  func lock(for pid: pid_t) -> NSRecursiveLock {
+  var count: Int {
+    guardLock.lock()
+    defer { guardLock.unlock() }
+    return processLocks.count
+  }
+
+  func lock(for pid: pid_t) -> GeckoProcessRWLock {
     guardLock.lock()
     defer { guardLock.unlock() }
     if let existing = processLocks[pid] {
       return existing
     }
-    let created = NSRecursiveLock()
+    let created = GeckoProcessRWLock()
     processLocks[pid] = created
     return created
+  }
+
+  func remove(pid: pid_t) {
+    guardLock.lock()
+    processLocks.removeValue(forKey: pid)
+    guardLock.unlock()
   }
 }

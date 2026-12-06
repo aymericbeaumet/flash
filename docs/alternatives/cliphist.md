@@ -4,14 +4,15 @@
 'manager' for Wayland" with "no concept of a picker, only pipes":
 `wl-paste --watch cliphist store` writes every copy to a database, and
 `cliphist list | dmenu | cliphist decode | wl-copy` brings one back through
-whatever picker you like (dmenu, rofi, wofi, fuzzel, fzf). Text and images
-are preserved byte for byte, so Vim's linewise and block yanks survive the
-round trip, and `delete`, `delete-query` and `wipe` prune it. It is GPL-3.0
-Go, about 1,600 stars, v0.7.0 in October 2025, with commits on its main
-branch in October 2026. It depends on wl-clipboard and does not run on
-macOS. On a Mac, Flash records the pasteboard itself and puts the history
-in its flashlight; [clipboard managers](README.md#clipboard-managers) compares the
-Mac apps.
+whatever picker you like (dmenu, rofi, wofi, fuzzel, fzf). Text and images are
+preserved byte for byte, so Vim's linewise and block yanks survive the round
+trip, and `delete`, `delete-query` and `wipe` prune it.
+
+It is GPL-3.0 Go, about 1,600 stars, v0.7.0 in October 2025, with commits on
+its main branch in October 2026. It depends on wl-clipboard and does not run
+on macOS. On a Mac, Flash records the pasteboard itself and puts the history
+in its flashlight; [clipboard managers](README.md#clipboard-managers) compares
+the Mac apps.
 
 | | cliphist | Flash |
 | --- | --- | --- |
@@ -19,7 +20,7 @@ Mac apps.
 | Platforms | Wayland, with wl-clipboard | macOS 13+ |
 | Shape | A store and a decoder, glued by pipes to any picker | Built into the resident, listed by the flashlight |
 | Keeps | Text and images, byte for byte, with their MIME types | Text, formatted text, images up to 4 MiB, file copies |
-| Limits | `max-items` (750 by default), `max-store-size`, a minimum length | `[clipboard] history_size` (1000 by default, up to 10,000); pins never trimmed |
+| Limits | `max-items` (750 by default), `max-store-size`, a minimum length | `[plugins.clipboard] history_size` (1000 by default, up to 10,000); pins never trimmed |
 | Pruning | `delete`, `delete-query "secret"`, `wipe` | The Clipboard page, `clipboard delete --id=` |
 | Configuration | Flags, `CLIPHIST_*` variables or `~/.config/cliphist/config` | `flash.toml` |
 | Maintenance | v0.7.0, October 2025; active | 2.0.0, November 2026 |
@@ -69,13 +70,13 @@ Mac apps.
 | `cliphist list \| fuzzel --dmenu \| cliphist decode \| wl-copy` | `["flash", "mode", "flashlight", "--query=!clip", "--restore-mode"]`, Return pastes |
 | `cliphist list -fields id,mime,preview` | `flash clipboard show --offset=0` (JSON) |
 | `cliphist delete-query "secret"` | Find it on the Clipboard page and delete it |
-| `cliphist wipe` | Delete rows on the Clipboard page; `[clipboard] history_size` caps what is kept |
-| `max-items 1000` | `[clipboard] history_size = 1000` |
+| `cliphist wipe` | Delete rows on the Clipboard page; `[plugins.clipboard] history_size` caps what is kept |
+| `max-items 1000` | `[plugins.clipboard] history_size = 1000` |
 | `wl-paste --type image --watch cliphist store` | Images are recorded with the rest |
 | A primary-selection watcher | Not applicable: macOS has no PRIMARY selection |
 
 ```toml
-[clipboard]
+[plugins.clipboard]
 history_size = 750
 
 [mode.all.mappings]

@@ -1,16 +1,17 @@
 # Flash and greenclip
 
-[greenclip](https://github.com/erebe/greenclip) is a "simple clipboard
-manager to be integrated with rofi": `greenclip daemon` records the X
-clipboard, and `rofi -modi "clipboard:greenclip print" -show clipboard`
-picks an entry back. Its `greenclip.toml` sets the history length, a list
-of blacklisted applications, small-image support, a `static_history` of
-entries always offered, and whether the PRIMARY selection joins the
-history. It is BSD-3-Clause Haskell, shipped as a static binary, about
-1,500 stars, v4.3 in March 2025. It is an X11 tool and does not run on
-macOS. Flash records copies itself and lists them in its flashlight, which
-is the rofi half of greenclip; [clipboard managers](README.md#clipboard-managers)
-compares the Mac apps that do the same.
+[greenclip](https://github.com/erebe/greenclip) is a "simple clipboard manager
+to be integrated with rofi": `greenclip daemon` records the X clipboard, and
+`rofi -modi "clipboard:greenclip print" -show
+clipboard` picks an entry back. Its `greenclip.toml` sets the history length,
+a list of blacklisted applications, small-image support, a `static_history` of
+entries always offered, and whether the PRIMARY selection joins the history.
+
+It is BSD-3-Clause Haskell, shipped as a static binary, about 1,500 stars,
+v4.3 in March 2025. It is an X11 tool and does not run on macOS. Flash records
+copies itself and lists them in its flashlight, which is the rofi half of
+greenclip; [clipboard managers](README.md#clipboard-managers) compares the Mac
+apps that do the same.
 
 | | greenclip | Flash |
 | --- | --- | --- |
@@ -21,7 +22,7 @@ compares the Mac apps that do the same.
 | After picking | The entry is on the clipboard; you paste | `<cr>` pastes into the app you were in; `<alt-cr>` only copies |
 | Exclusions | `blacklisted_applications` by name | Items an app marks concealed, transient or auto-generated |
 | Kept forever | `static_history` | Pins, which trimming never drops |
-| Configuration | `~/.config/greenclip.toml` | `[clipboard] history_size` |
+| Configuration | `~/.config/greenclip.toml` | `[plugins.clipboard] history_size` |
 | Maintenance | v4.3, March 2025 | 2.0.0, November 2026 |
 
 ## Where greenclip is stronger
@@ -70,7 +71,7 @@ compares the Mac apps that do the same.
 | --- | --- |
 | `greenclip daemon` | Nothing: Flash records while it runs |
 | `rofi -modi "clipboard:greenclip print" -show clipboard` | `["flash", "mode", "flashlight", "--query=!clip", "--restore-mode"]` |
-| `max_history_length = 50` | `[clipboard] history_size = 50` (1–10000, 1000 by default) |
+| `max_history_length = 50` | `[plugins.clipboard] history_size = 50` (1–10000, 1000 by default) |
 | `static_history = [...]` | Pins (`<cmd-p>`), or a snippets file for typed text |
 | `enable_image_support = true` | Always on |
 | `blacklisted_applications = [...]` | Not available; concealed and transient items are never recorded |
@@ -79,7 +80,7 @@ compares the Mac apps that do the same.
 | The `xdotool type` paste workaround | `<cr>` in `!clip` |
 
 ```toml
-[clipboard]
+[plugins.clipboard]
 history_size = 50
 
 [mode.all.mappings]

@@ -3,13 +3,15 @@
 [Ice](https://github.com/jordanbaird/Ice) is "a powerful menu bar management
 tool": "while its primary function is hiding and showing menu bar items, it
 aims to cover a wide variety of additional features". It is Jordan Baird's
-free, open-source menu bar manager: GPL-3.0, about 30,000 GitHub stars,
-macOS 14 and later, installed from its releases or `brew install --cask
-jordanbaird-ice`. The last stable release is 0.11.12 (October 2024); two
-0.11.13 betas for macOS 26 Tahoe followed in June and September 2025, and
-the repository has had no commit since September 2025. On macOS 27, users
-report that hiding no longer works, and a community pull request restoring
-it ([#995](https://github.com/jordanbaird/Ice/pull/995)) is open, not merged.
+free, open-source menu bar manager: GPL-3.0, about 30,000 GitHub stars, macOS
+14 and later, installed from its releases or
+`brew install --cask jordanbaird-ice`.
+
+The last stable release is 0.11.12 (October 2024); two 0.11.13 betas for macOS
+26 Tahoe followed in June and September 2025, and the repository has had no
+commit since September 2025. On macOS 27, users report that hiding no longer
+works, and a community pull request restoring it
+([#995](https://github.com/jordanbaird/Ice/pull/995)) is open, not merged.
 
 Flash does not tidy the native menu bar. Its [status bar](../statusbar.md)
 draws over that band and asks macOS to auto-hide the native one, which still
@@ -23,7 +25,7 @@ edge.
 | Permissions | Accessibility, required, to read and arrange the menu bar; Screen Recording, optional, for item images and appearance editing (a limited mode works without it since 0.11.12) | Accessibility; status items are located from WindowServer geometry, never captured |
 | The native menu bar | Hidden and always-hidden sections, shown on hover, click or scroll, rehidden automatically; drag-and-drop layout; item spacing (beta) | Auto-hidden as a whole while Flash's bar is on; ordered by macOS (Command-drag) |
 | Notch | The Ice Bar: hidden items in a panel under the menu bar; app menus hidden when they overlap shown items | Flash's centre lane yields to the camera housing (`notch_margin`) |
-| Finding an item | A search panel on a hotkey | `mouse menubar`: a label on each app menu and status item on screen |
+| Finding an item | A search panel on a hotkey | `mouse target --scope=system`: a label on each app menu and status item on screen |
 | Appearance | Tint (solid or gradient), shadow, border, rounded or split shapes for the native bar | Styles in the template, for Flash's own bar |
 | Configuration | Settings window | One TOML file, live reload, `flash config check` |
 | Maintenance | 0.11.12, October 2024; betas to September 2025; macOS 27 support an open pull request | 2.0.0, November 2026 |
@@ -55,7 +57,7 @@ edge.
   meeting, the time. The native bar and every item in it are one pointer
   reach away, and turning Flash's bar off restores the menu bar only if
   Flash was the one that hid it.
-- **The menu bar from the keyboard.** `mouse menubar` labels the focused
+- **The menu bar from the keyboard.** `mouse target --scope=system` labels the focused
   app's menus, Apple menu first, and the status items, so opening the Wi-Fi
   or a VPN item is two keys. `@menus` in the flashlight searches the focused
   app's menu commands and presses the one you pick. In NORMAL, `f` also
@@ -71,7 +73,7 @@ edge.
 
 - A label in the bar can open a [popup](../popups.md) on hover, `#[popup=power]`
   around the battery figure, for what a status item's dropdown used to show:
-  `#{flash.plugin.sysinfo.power_details}` lists charge, health, cycles and
+  `#{flash.sysinfo.power_details}` lists charge, health, cycles and
   adapter power.
 - `notificationcenter toggle` and `controlcenter toggle` press the menu
   bar's clock and Control Center item through Accessibility, so the two
@@ -91,7 +93,7 @@ edge.
 | Show hidden items on hover, click or scroll | Reach the top edge; Flash's bar drops below the native one while it shows |
 | Automatically rehide | macOS slides the native bar away when the pointer leaves it |
 | Ice Bar under the notch | The revealed native bar; Flash's centre lane leaves the notch clear |
-| Search panel | `mouse menubar` for the items on screen; `@menus` for the focused app's menu commands |
+| Search panel | `mouse target --scope=system` for the items on screen; `@menus` for the focused app's menu commands |
 | Hotkey to toggle a section | Not available: Flash never shows or hides another app's item |
 | Drag-and-drop arrangement | Command-drag in the native bar, which macOS remembers; Flash orders only its template |
 | Tint, shadow, border, shapes | `#[fg=…,bg=…]` and `#[pill]` in `[statusbar] template`, for Flash's bar |
@@ -100,15 +102,15 @@ edge.
 ```toml
 [statusbar]
 enabled = true
-template = "#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.focused_app_name}#[align=right]#[popup=power]#{flash.plugin.sysinfo.power_label}#[nopopup] · %a %H:%M"
+template = "#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.focused_app_name}#[align=right]#[popup=power]#{flash.sysinfo.power_label}#[nopopup] · %a %H:%M"
 
 [popup.power]
-text = "#{flash.plugin.sysinfo.power_details}"
+text = "#{flash.sysinfo.power_details}"
 
 [mode.all.mappings]
 "cmd+ctrl+[" = ["flash", "mode", "normal"]  # turns Flash's modes on; once per config
 "cmd+ctrl+i" = ["flash", "mode", "insert"]
-"cmd+ctrl+m" = ["flash", "mouse", "menubar"]
+"cmd+ctrl+m" = ["flash", "mouse", "target", "--scope=system"]
 "cmd+ctrl+n" = ["flash", "notificationcenter", "toggle"]
 
 [mode.normal.mappings]
@@ -118,7 +120,7 @@ text = "#{flash.plugin.sysinfo.power_details}"
 ## Using both
 
 With Flash's bar off, the two never meet: Ice tidies the native menu bar and
-Flash adds `mouse menubar` and `@menus` on top of it. Flash clicks a status
+Flash adds `mouse target --scope=system` and `@menus` on top of it. Flash clicks a status
 item where it sits, so show Ice's hidden section first (its hotkey, or a
 click in the menu bar), then label it.
 

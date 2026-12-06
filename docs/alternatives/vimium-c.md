@@ -3,16 +3,17 @@
 [Vimium C](https://github.com/gdh1995/vimium-c) is "A keyboard shortcut
 browser extension for keyboard-based navigation and tab operations with an
 advanced omnibar". Gong Dahan (gdh1995) forked [Vimium](vimium.md) in 2014,
-rewrote it in TypeScript and kept adding: contextual mappings per site,
-global shortcuts that also fire inside input boxes, trees of commands run
-from one key, injection into other extensions' pages, full Chinese support
-and companion extensions (a PDF viewer, a new-tab adapter). It is
-Apache-2.0 (older MIT code lives on a separate branch), free, about 4,600
-stars, for Chrome, Edge and other Chromium browsers from version 102 and
+rewrote it in TypeScript and kept adding: contextual mappings per site, global
+shortcuts that also fire inside input boxes, trees of commands run from one
+key, injection into other extensions' pages, full Chinese support and
+companion extensions (a PDF viewer, a new-tab adapter).
+
+It is Apache-2.0 (older MIT code lives on a separate branch), free, about
+4,600 stars, for Chrome, Edge and other Chromium browsers from version 102 and
 desktop Firefox from 101. The store builds are 2.12 (2.12.3 on Firefox
-Add-ons, 2.12.2 on Edge Add-ons, both from 14 April 2025); the GitHub
-releases page still ends at 1.99.995 from April 2023, and `master` has had
-no commit since April 2025.
+Add-ons, 2.12.2 on Edge Add-ons, both from 14 April 2025); the GitHub releases
+page still ends at 1.99.995 from April 2023, and `master` has had no commit
+since April 2025.
 
 | | Vimium C | Flash |
 | --- | --- | --- |
@@ -29,11 +30,12 @@ no commit since April 2025.
 
 - **Per-site behaviour.** Contextual mappings give a key a different command
   on different websites; Flash's tables go per app, never per URL.
-- **More commands for the page and its tabs.** `<a-f>` opens several links
-  in new tabs, `]]` and `[[` follow "next" and "previous" links, `gu`, `gU`
-  and `ge` climb and edit the URL, `gf` cycles frames, `yt` duplicates a
-  tab, `W` moves it to a new window, `<a-p>` pins it and `^` returns to the
-  previous one. Flash has no command for any of these yet.
+- **More commands inside the page.** `]]` and `[[` follow "next" and
+  "previous" links, `gu` and `gU` climb the URL path, `gf` cycles frames, and
+  `^` returns to the previous tab. (Flash ships `mouse target --multi`,
+  `tab duplicate`, `tab pin`, `tab mute`, `tab detach`, `url edit`,
+  `url bookmark` and `history show` for tab, link-chain and address-bar
+  actions.)
 - **Visual and caret modes** inside the page (`v`, `V`, `yc`), with yanks
   and paste-and-go.
 - **Command trees.** One key can run a whole tree of commands; each Flash
@@ -87,7 +89,8 @@ and `gg`/`G` need nothing. The rest:
 | `yy`, `yf` | `url copy`, `mouse target --copy-url` |
 | `v`, `V` (visual) | HOLD (⌘⌃H): `w`, `b`, `e`, `0`, `$` extend a held selection, `y` copies ([HOLD](../hold-mode.md)) |
 | `ma`, `` `a `` | Flash's marks remember an app, not a scroll position ([marks](../marks.md)) |
-| `]]`, `[[`, `gu`, `gU`, `ge`, `yt`, `W`, `<a-p>`, `^` | Nothing yet |
+| `ge`, `yt`, `W`, `<a-p>`, mute, bookmark, history | `url edit`, `tab duplicate`, `tab detach`, `tab pin`, `tab mute`, `url bookmark`, `history show` |
+| `]]`, `[[`, `gu`, `gU`, `gf`, `^` | Nothing yet |
 | `map`, `unmap` | `[mode.normal.mappings]`; `false` removes a default |
 | Contextual mappings | Per browser: `[mode.apps."com.google.Chrome".normal.mappings]` |
 | `mapKey` for another layout | `[keyboard] layout` and `[app] keyboard_layout` ([logical layout](../configuration.md#logical-layout)) |

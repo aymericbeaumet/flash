@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import ApplicationServices
 import FlashCore
+import os
 
 /// LIFO worklist whose append operation preserves recursive depth-first visit
 /// order. AX trees can contain hundreds of single-child container levels, and
@@ -76,6 +77,7 @@ public final class AccessibilityProvider: FlashSource, Sendable {
   public let priority: Int = 10
   public let readinessPolicy: FlashSourceReadinessPolicy = .continuous
   public let capabilities: FlashSourceCapabilities = [.jumpTargets, .documentURL]
+  public let fallsBackOnEmptyDiscovery: Bool = true
 
   /// Roles we recognise in native (non-web) AX trees. Broader than the
   /// web allowlist because native apps surface things the web doesn't —
@@ -91,7 +93,7 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     "AXTab",
     "AXDisclosureTriangle",
     // Text inputs
-    "AXTextField", "AXSearchField", "AXTextArea", "AXComboBox",
+    "AXTextField", "AXSearchField", "AXTextArea", "AXComboBox", "AXSecureTextField",
     // Virtualised list rows (each row is one click target)
     "AXRow", "AXCell",
     // Icon-only buttons sometimes report as AXImage. Gated below by
@@ -112,10 +114,11 @@ public final class AccessibilityProvider: FlashSource, Sendable {
   public static let webClickableRoles: Set<String> = [
     "AXLink", "AXButton",
     "AXCheckBox", "AXRadioButton",
-    "AXTextField", "AXSearchField", "AXTextArea", "AXComboBox",
-    "AXPopUpButton",
+    "AXTextField", "AXSearchField", "AXTextArea", "AXComboBox", "AXSecureTextField",
+    "AXPopUpButton", "AXMenuButton",
     "AXTab",
-    "AXMenuItem",
+    "AXMenuItem", "AXMenuItemCheckBox", "AXMenuItemRadio",
+    "AXSlider", "AXDisclosureTriangle", "AXIncrementor",
   ]
 
   /// Extra web roles accepted only inside browser-extension documents, and
@@ -129,8 +132,9 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     "AXOption",
   ]
 
-  /// Generic web containers an app's own web UI makes clickable (see
-  /// `pressContainerFits`); never admitted on a browser page.
+  /// Generic web containers made clickable via `AXPress` (e.g. `<div onclick>`
+  /// or `<span onclick>`, bounded by `pressContainerFits` and dropped whenever
+  /// a semantic clickable descendant overlaps them).
   public static let webAppPressContainerRoles: Set<String> = ["AXGroup", "AXListItem"]
 
   /// A pressable container is a control-sized card or row, not a page region:
@@ -161,17 +165,23 @@ public final class AccessibilityProvider: FlashSource, Sendable {
   /// is almost certainly a cycle in the AX tree.
   public static let maxDepth: Int = 500
   public static let maxTargets: Int = 100_000
-  /// How many separate `concurrentPerform` fan-outs a single walk path
-  /// is allowed. Each fan-out point pays a small dispatch-queue cost
-  /// but unblocks N AX IPCs in parallel. Two levels covers the typical
-  /// "menu bar + content window + ... + big content group" shape: the
-  /// first fan-out splits across the window's direct children; each
-  /// of those workers can then fan out one more time inside its
-  /// subtree (e.g. inside an AXWebArea or a large AXGroup). Beyond
-  /// two levels the dispatch overhead dominates the IPC win.
-  public static let maxFanoutLevels: Int = 2
-  /// Concurrent subtree walkers per fan-out point (see the fan-out comment).
-  public static let maxFanoutWidth: Int = 8
+  /// Bounded flat worker pool size for subtree walks and Tier-2 detail/action
+  /// resolution. The target app's AX server is single-threaded, so 6 pipelined
+  /// workers saturate IPC without exploding GCD threads (unlike nested 8×8
+  /// fan-outs).
+  public static let maxWalkWorkers: Int = 6
+  /// Maximum depth for selective container-chain frontier expansion so nested
+  /// browser content roots (`AXWindow -> ... -> AXWebArea`) fan out cleanly
+  /// across all workers even with dozens of sibling tabs in `AXTabGroup`.
+  private static let maxFrontierExpandDepth: Int = 8
+  /// Structural container roles that keep expanding through the frontier until
+  /// content subtrees (`AXWebArea` children) are exposed to the worker pool.
+  /// Tab strips (`AXTabGroup`) and toolbars (`AXToolbar`) are intentionally
+  /// omitted so their leaf counts never block content expansion.
+  static let frontierContainerRoles: Set<String> = [
+    "AXWindow", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXTabPanel",
+    "AXWebArea", "AXSheet", "AXLayoutArea", "AXDocument",
+  ]
 
   public init() {}
 
@@ -266,9 +276,7 @@ public final class AccessibilityProvider: FlashSource, Sendable {
       CFGetTypeID(window) == AXUIElementGetTypeID()
     else { return nil }
     let focusedWindow = window as! AXUIElement
-    if let url = Self.urlAttribute(focusedWindow, kAXDocumentAttribute as String)
-      ?? Self.urlAttribute(focusedWindow, kAXURLAttribute as String)
-    {
+    if let url = Self.readURLOrDocument(of: focusedWindow) {
       return url
     }
     return Self.firstDocumentURL(in: focusedWindow, maxNodes: 2_000)
@@ -276,19 +284,23 @@ public final class AccessibilityProvider: FlashSource, Sendable {
 
   private static let documentRoles: Set<String> = ["AXWebArea", "AXDocument"]
 
+  private static func readURLOrDocument(of element: AXUIElement) -> String? {
+    guard let values = AXBatchValues.read(element, attributes: urlDocAttrs, expectedCount: 2)
+    else { return nil }
+    return values.url(0) ?? values.url(1)
+  }
+
   private static func documentURLNear(_ element: AXUIElement) -> String? {
     var current = element
     for _ in 0..<10 {
-      if role(of: current).map({ documentRoles.contains($0) }) == true {
-        if let url = urlAttribute(current, kAXURLAttribute as String)
-          ?? urlAttribute(current, kAXDocumentAttribute as String)
-        {
-          return url
-        }
+      guard let values = AXBatchValues.read(current, attributes: hitTestAttrs, expectedCount: 2)
+      else { return nil }
+      if let role = values.string(0), documentRoles.contains(role),
+        let url = readURLOrDocument(of: current)
+      {
+        return url
       }
-      guard let parent = elementAttribute(current, kAXParentAttribute as String) else {
-        return nil
-      }
+      guard let parent = values.element(1) else { return nil }
       current = parent
     }
     return nil
@@ -300,24 +312,23 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     while index < queue.count, index < maxNodes {
       let element = queue[index]
       index += 1
-      if role(of: element).map({ documentRoles.contains($0) }) == true {
-        if let url = urlAttribute(element, kAXURLAttribute as String)
-          ?? urlAttribute(element, kAXDocumentAttribute as String)
-        {
-          return url
-        }
+      guard
+        let values = AXBatchValues.read(element, attributes: roleChildrenAttrs, expectedCount: 2)
+      else { continue }
+      if let role = values.string(0), documentRoles.contains(role),
+        let url = readURLOrDocument(of: element)
+      {
+        return url
       }
-      queue.append(contentsOf: children(of: element))
+      if let children = values.elements(1) {
+        queue.append(contentsOf: children)
+      }
     }
     return nil
   }
 
   private static func role(of element: AXUIElement) -> String? {
     AXAttribute.role(element)
-  }
-
-  private static func children(of element: AXUIElement) -> [AXUIElement] {
-    AXAttribute.children(element)
   }
 
   private static func tabElements(in root: AXUIElement) -> [AXUIElement] {
@@ -328,14 +339,18 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     while index < queue.count, index < 3_000 {
       let element = queue[index]
       index += 1
-      let role = role(of: element)
-      let subrole = stringAttribute(element, kAXSubroleAttribute as String)
+      guard let values = AXBatchValues.read(element, attributes: tabScanAttrs, expectedCount: 3)
+      else { continue }
+      let role = values.string(0)
+      let subrole = values.string(1)
       if role == "AXTab" || subrole == "AXTabButton" {
         if seen.insert(CFHash(element)).inserted {
           out.append(element)
         }
       }
-      queue.append(contentsOf: children(of: element))
+      if let children = values.elements(2) {
+        queue.append(contentsOf: children)
+      }
     }
     return out
   }
@@ -344,120 +359,54 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     AXAttribute.element(element, name)
   }
 
-  private static func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
-    AXAttribute.string(element, name)
-  }
-
-  private static func urlAttribute(_ element: AXUIElement, _ name: String) -> String? {
-    AXAttribute.url(element, name)
-  }
-
-  // Cached CFTypeID for AXValue. AXUIElementCopyMultipleAttributeValues
-  // returns AXValueAttributeError (which is itself an AXValue with type
-  // .axError) for attributes the element doesn't implement, so we can't
-  // distinguish "real AXValue" from "error placeholder" through Swift's
-  // `as?` operator alone — they're both CFType-bridged and the cast
-  // always succeeds. Compare CFTypeIDs explicitly.
-  private static let axValueTypeID: CFTypeID = AXValueGetTypeID()
-
-  /// The batched attribute values of one element, read in place. Each
-  /// accessor is a `CFTypeID` comparison and bridges only the matched value,
-  /// so the per-node cost stays a few lookups rather than a boxed `[Any]`.
-  struct AXBatchValues {
-    private let array: CFArray
-
-    init?(_ array: CFArray?) {
-      guard let array, CFArrayGetCount(array) == 12 else { return nil }
-      self.array = array
-    }
-
-    @inline(__always)
-    private func ref(_ index: Int) -> CFTypeRef? {
-      guard let pointer = CFArrayGetValueAtIndex(array, index) else { return nil }
-      return Unmanaged<CFTypeRef>.fromOpaque(pointer).takeUnretainedValue()
-    }
-
-    func string(_ index: Int) -> String? {
-      guard let value = ref(index), CFGetTypeID(value) == CFStringGetTypeID() else {
-        return nil
-      }
-      return (value as! CFString) as String
-    }
-
-    /// `string` trimmed of surrounding whitespace, `nil` when nothing remains.
-    func trimmedString(_ index: Int) -> String? {
-      guard let value = string(index) else { return nil }
-      let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-      return trimmed.isEmpty ? nil : trimmed
-    }
-
-    func numberString(_ index: Int) -> String? {
-      guard let value = ref(index), CFGetTypeID(value) == CFNumberGetTypeID() else {
-        return nil
-      }
-      return (value as! NSNumber).stringValue
-    }
-
-    func bool(_ index: Int) -> Bool? {
-      guard let value = ref(index) else { return nil }
-      let typeID = CFGetTypeID(value)
-      if typeID == CFBooleanGetTypeID() {
-        return CFBooleanGetValue((value as! CFBoolean))
-      }
-      if typeID == CFNumberGetTypeID() {
-        return (value as! NSNumber).boolValue
-      }
-      return nil
-    }
-
-    func axValue(_ index: Int) -> AXValue? {
-      guard let value = ref(index), CFGetTypeID(value) == axValueTypeID else { return nil }
-      return (value as! AXValue)
-    }
-
-    func elements(_ index: Int) -> [AXUIElement]? {
-      guard let value = ref(index), CFGetTypeID(value) == CFArrayGetTypeID() else {
-        return nil
-      }
-      return (value as! CFArray) as? [AXUIElement]
-    }
-
-    /// A URL attribute as its absolute string, or the trimmed string the
-    /// attribute holds instead.
-    func url(_ index: Int) -> String? {
-      guard let value = ref(index) else { return nil }
-      if CFGetTypeID(value) == CFURLGetTypeID() {
-        return ((value as! CFURL) as URL).absoluteString
-      }
-      return trimmedString(index)
-    }
-  }
-
   private static func hintSnapshot(_ values: AXBatchValues, frame: CGRect) -> AXHintTargetSnapshot {
     AXHintTargetSnapshot(
-      role: values.string(0) ?? "AXUnknown", subrole: values.string(10),
-      title: values.trimmedString(5), description: values.trimmedString(6),
-      value: values.trimmedString(7) ?? values.numberString(7),
-      url: values.url(8) ?? values.url(11),
-      enabled: values.bool(3) ?? true, hidden: values.bool(9) ?? false,
+      role: values.string(0) ?? "AXUnknown", subrole: values.string(9),
+      title: values.trimmedString(4), description: values.trimmedString(5),
+      value: values.trimmedString(6) ?? values.numberString(6),
+      url: values.url(7) ?? values.url(10),
+      enabled: values.bool(3) ?? true, hidden: values.bool(8) ?? false,
       frame: frame)
   }
+
+  /// Height threshold below which a web control is guaranteed single-line,
+  /// skipping a parameterized `boundsForRange(0, 1)` commit IPC.
+  static let singleLineWebControlMaxHeight: CGFloat = 26
 
   private static func resolveHintPoint(
     element: AXUIElement, captured: AXHintTargetSnapshot, preferred: CGPoint,
     pid: pid_t, screenH: CGFloat, insideWebArea: Bool,
+    capturedClip: CGRect? = nil,
+    windowFrame: CGRect? = nil,
     allowsInteractiveDescendants: Bool = false
   ) -> CGPoint? {
     guard let currentSnapshot = readHintSnapshot(element, screenH: screenH),
-      var point = captured.resolvedClickPoint(preferred: preferred, current: currentSnapshot)
+      let point = captured.resolvedClickPoint(preferred: preferred, current: currentSnapshot)
     else { return nil }
     let frame = currentSnapshot.frame
+    let liveVisible: CGRect
+    if let capturedClip, !capturedClip.isNull, !capturedClip.isEmpty {
+      let clipped = frame.intersection(capturedClip)
+      liveVisible =
+        (!clipped.isNull && clipped.width > 0 && clipped.height > 0) ? clipped : frame
+    } else {
+      liveVisible = frame
+    }
+    var candidates = hintPointCandidates(preferred: point, in: frame, visible: liveVisible)
     if insideWebArea,
+      frame.height > Self.singleLineWebControlMaxHeight,
       let firstCharacter = AXAttribute.boundsForRange(
         element, location: 0, length: 1, screenH: screenH),
       frame.height > firstCharacter.height * 1.5
     {
-      point = CGPoint(x: firstCharacter.midX, y: firstCharacter.midY)
+      let firstCharPoint = CGPoint(x: firstCharacter.midX, y: firstCharacter.midY)
+      if liveVisible.containsInclusive(firstCharPoint),
+        !candidates.contains(where: {
+          abs($0.x - firstCharPoint.x) < 1 && abs($0.y - firstCharPoint.y) < 1
+        })
+      {
+        candidates.insert(firstCharPoint, at: min(1, candidates.count))
+      }
     }
 
     // A scrolled-out object can retain valid geometry underneath another
@@ -467,13 +416,14 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     // list rows and table cells above all — routinely carry a button or a link
     // across their midpoint, and vetoing on that one sample dropped the whole
     // gesture: the user pressed a hint label and nothing happened at all.
-    // Sample a few spots inside the element's live frame instead, and only
-    // give up when every one of them resolves to somebody else.
+    // Sample a few spots inside the element's live visible bounds instead, and
+    // only give up when every one of them resolves to somebody else.
     let application = AXApp.make(pid: pid)
-    for candidate in hintPointCandidates(preferred: point, in: frame) {
+    for candidate in candidates {
       switch hitTestOutcome(
         application: application, element: element, at: candidate, screenH: screenH,
-        allowsInteractiveDescendants: allowsInteractiveDescendants)
+        allowsInteractiveDescendants: allowsInteractiveDescendants,
+        windowFrame: windowFrame ?? capturedClip)
       {
       case .matches:
         return candidate
@@ -488,31 +438,276 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     return nil
   }
 
-  enum HintHitTestOutcome {
+  enum HintHitTestOutcome: Equatable, Sendable {
     /// The probe point resolves to the retained element (or a non-interactive
-    /// descendant of it).
+    /// descendant / ancestor container of it).
     case matches
-    /// The probe point belongs to a different interactive control.
+    /// The probe point belongs to a different control or opaque non-interactive
+    /// overlay (sticky header, modal backdrop, sibling banner/toolbar/text).
     case foreign
-    /// The Accessibility hit test could not answer.
+    /// The Accessibility hit test could not prove occlusion (AX IPC error,
+    /// coarse `AXApplication`/`AXWindow` hit, or a click-through Chromium
+    /// `AXEmptyGroup` / full-pane layout container).
     case unavailable
   }
 
-  /// Probe points for the commit-time hit test, preferred point first, then a
-  /// short sweep of the element's own frame. The insets stay inside the frame
-  /// for any size, so a degenerate rect simply repeats its own centre and the
-  /// duplicates are dropped.
-  static func hintPointCandidates(preferred: CGPoint, in frame: CGRect) -> [CGPoint] {
+  /// Lightweight node info read by `classifyHitTest`.
+  struct HitTestNodeInfo<Element> {
+    let role: String?
+    let subrole: String?
+    let parent: Element?
+
+    init(role: String?, subrole: String? = nil, parent: Element?) {
+      self.role = role
+      self.subrole = subrole
+      self.parent = parent
+    }
+  }
+
+  /// `AXGroup` subroles that represent real opaque overlays (modals, popovers,
+  /// sticky banners) even when covering most of a window.
+  private static let opaqueOverlayGroupSubroles: Set<String> = [
+    "AXApplicationDialog",
+    "AXApplicationAlertDialog",
+    "AXDialog",
+    "AXPopover",
+    "AXSheet",
+    "AXLandmarkBanner",
+  ]
+
+  /// Lock-guarded per-walk cache of `(role, subrole, parent)` keyed by
+  /// `AXUIElement` (`CFHash` + `CFEqual`) so ancestor chains are queried once
+  /// per walk across all 6 parallel hit-test workers.
+  private final class AXParentCache: @unchecked Sendable {
+    private struct Entry: @unchecked Sendable {
+      let element: AXUIElement
+      let role: String?
+      let subrole: String?
+      let parent: AXUIElement?
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: [UInt: [Entry]]())
+
+    func nodeInfo(of element: AXUIElement) -> HitTestNodeInfo<AXUIElement>? {
+      let hash = CFHash(element)
+      if let cached = lock.withLock({ buckets -> Entry? in
+        guard let bucket = buckets[hash] else { return nil }
+        for entry in bucket where CFEqual(entry.element, element) {
+          return entry
+        }
+        return nil
+      }) {
+        return HitTestNodeInfo(
+          role: cached.role, subrole: cached.subrole, parent: cached.parent)
+      }
+      guard
+        let values = AXBatchValues.read(
+          element, attributes: AccessibilityProvider.hitTestAttrs, expectedCount: 3)
+      else { return nil }
+      let entry = Entry(
+        element: element, role: values.string(0), subrole: values.string(2),
+        parent: values.element(1))
+      lock.withLock { buckets in
+        if let bucket = buckets[hash], bucket.contains(where: { CFEqual($0.element, element) }) {
+          return
+        }
+        buckets[hash, default: []].append(entry)
+      }
+      return HitTestNodeInfo(role: entry.role, subrole: entry.subrole, parent: entry.parent)
+    }
+  }
+
+  /// Lock-guarded per-search cache of `(role, parent, editable)` keyed by
+  /// `AXUIElement` (`CFHash` + `CFEqual`) for `!insideTextInput` checks inside
+  /// `searchWebAreaTargets`.
+  private final class AXEditableParentCache: @unchecked Sendable {
+    private struct Entry {
+      let element: AXUIElement
+      let role: String?
+      let parent: AXUIElement?
+      let editable: Bool
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: [UInt: [Entry]]())
+
+    func info(of element: AXUIElement) -> (role: String?, parent: AXUIElement?, editable: Bool)? {
+      let hash = CFHash(element)
+      if let cached = lock.withLock({
+        buckets -> (role: String?, parent: AXUIElement?, editable: Bool)? in
+        guard let bucket = buckets[hash] else { return nil }
+        for entry in bucket where CFEqual(entry.element, element) {
+          return (entry.role, entry.parent, entry.editable)
+        }
+        return nil
+      }) {
+        return cached
+      }
+      guard
+        let values = AXBatchValues.read(
+          element, attributes: AccessibilityProvider.editableParentAttrs, expectedCount: 3)
+      else { return nil }
+      let result = (
+        role: values.string(0), parent: values.element(1), editable: values.bool(2) == true
+      )
+      lock.withLock { buckets in
+        if let bucket = buckets[hash], bucket.contains(where: { CFEqual($0.element, element) }) {
+          return
+        }
+        buckets[hash, default: []].append(
+          Entry(
+            element: element, role: result.role, parent: result.parent, editable: result.editable))
+      }
+      return result
+    }
+  }
+
+  /// Pure hit-test classification shared by commit verification and Stage B
+  /// pre-display occlusion verification.
+  ///
+  /// Returns `.matches` for `element`, a non-interactive descendant of
+  /// `element`, or a non-interactive ancestor container of `element` (such as
+  /// Chromium/Electron virtualized list `AXGroup`s or `AXOutline`s).
+  /// Returns `.unavailable` on AX IPC error, coarse `AXApplication`/`AXWindow`
+  /// hits, or Chromium `AXGroup/AXEmptyGroup` / full-pane non-modal `AXGroup`
+  /// layout overlays (which cannot distinguish CSS `pointer-events: none`).
+  /// Opaque non-ancestor overlays (compact sticky headers, banners, toolbars,
+  /// static text, images, modals, `AXWebArea`, foreign interactive controls)
+  /// return `.foreign`.
+  static func classifyHitTest<Element>(
+    element: Element,
+    hit: Element?,
+    allowsInteractiveDescendants: Bool,
+    isEqual: (Element, Element) -> Bool,
+    nodeInfo: (Element) -> HitTestNodeInfo<Element>?,
+    isFullPaneContainer: (Element) -> Bool = { _ in false }
+  ) -> HintHitTestOutcome {
+    guard let hit else { return .unavailable }
+    if isEqual(hit, element) { return .matches }
+    guard let hitInfo = nodeInfo(hit) else { return .unavailable }
+    if hitInfo.role == "AXApplication" || hitInfo.role == "AXWindow" {
+      return .unavailable
+    }
+    if hitInfo.role == "AXWebArea" {
+      return .foreign
+    }
+
+    // 0. AppKit `NSTabView` exposes tabs as `AXRadioButton/AXTabButton`
+    // children of `AXTabGroup`, while `AXUIElementCopyElementAtPosition` hits
+    // its internal shadow `NSSegmentedControl` segment
+    // (`AXRadioButton/AXSegment` -> `AXRadioGroup` -> same `AXTabGroup`).
+    if hitInfo.role == "AXRadioButton", hitInfo.subrole == "AXSegment",
+      let elementInfo = nodeInfo(element),
+      elementInfo.role == "AXRadioButton", elementInfo.subrole == "AXTabButton",
+      let elementTabGroup = elementInfo.parent,
+      let hitGroup = hitInfo.parent,
+      let hitGroupInfo = nodeInfo(hitGroup),
+      hitGroupInfo.role == "AXRadioGroup",
+      let hitTabGroup = hitGroupInfo.parent,
+      isEqual(hitTabGroup, elementTabGroup)
+    {
+      return .matches
+    }
+
+    // 1. Check whether `hit` is a descendant of `element`, while noting any
+    // foreign interactive control along `hit`'s ancestor chain.
+    var currentInfo = hitInfo
+    var sawForeignInteractive = false
+    for _ in 0..<32 {
+      let isInteractive =
+        currentInfo.role.map {
+          Self.foreignHitRoles.contains($0) || JumpTarget.textInputRoles.contains($0)
+        } ?? false
+      if isInteractive {
+        sawForeignInteractive = true
+        if !allowsInteractiveDescendants {
+          return .foreign
+        }
+      }
+      guard let parent = currentInfo.parent else { break }
+      if isEqual(parent, element) { return .matches }
+      guard let parentInfo = nodeInfo(parent) else { return .unavailable }
+      if parentInfo.role == "AXApplication" || parentInfo.role == "AXWindow" {
+        break
+      }
+      currentInfo = parentInfo
+    }
+    if sawForeignInteractive { return .foreign }
+
+    // 2. Check whether `hit` is a non-interactive ancestor container of
+    // `element` (e.g. an AppKit/SwiftUI wrapper, or a Chromium/Electron
+    // virtualized list `AXGroup` or `AXOutline` several hops above `element`).
+    // Never match `AXWebArea`, `AXScrollArea`, `AXWindow`, `AXApplication`,
+    // or foreign interactive controls.
+    if hitInfo.role != "AXScrollArea" {
+      var cursor = element
+      for _ in 0..<32 {
+        guard let info = nodeInfo(cursor), let parent = info.parent else { break }
+        if isEqual(parent, hit) { return .matches }
+        guard let parentInfo = nodeInfo(parent) else { break }
+        if parentInfo.role == "AXWindow" || parentInfo.role == "AXApplication"
+          || parentInfo.role == "AXWebArea" || parentInfo.role == "AXScrollArea"
+        {
+          break
+        }
+        cursor = parent
+      }
+    }
+
+    // 3. Chromium/Electron `AXUIElementCopyElementAtPosition` ignores CSS
+    // `pointer-events: none`, so transparent portal/toast/rail overlays
+    // (`AXGroup/AXEmptyGroup`) and full-pane non-modal layout `AXGroup`s
+    // resolve over real visible controls. Fail open on those while keeping
+    // compact sticky headers, banners, toolbars, text, modals, and foreign
+    // interactive controls as `.foreign`.
+    if hitInfo.role == "AXGroup" {
+      if hitInfo.subrole == "AXEmptyGroup" {
+        return .unavailable
+      }
+      if !Self.opaqueOverlayGroupSubroles.contains(hitInfo.subrole ?? ""),
+        isFullPaneContainer(hit)
+      {
+        return .unavailable
+      }
+    }
+
+    return .foreign
+  }
+
+  /// Probe points for the commit-time hit test: clamped preferred point first,
+  /// then the visible centre, then a short sweep of the visible edges. Probes
+  /// stay strictly inside `visible` (intersected with `frame`) when given, and
+  /// duplicates within 1 pt are dropped.
+  static func hintPointCandidates(
+    preferred: CGPoint, in frame: CGRect, visible: CGRect? = nil
+  ) -> [CGPoint] {
     guard frame.width > 0, frame.height > 0 else { return [preferred] }
-    let insetX = min(6, frame.width / 4)
-    let insetY = min(6, frame.height / 4)
+    let bounds: CGRect
+    if let visible, !visible.isNull, !visible.isEmpty {
+      let clipped = frame.intersection(visible)
+      bounds = (!clipped.isNull && clipped.width > 0 && clipped.height > 0) ? clipped : frame
+    } else {
+      bounds = frame
+    }
+    let clampedPreferred: CGPoint
+    if bounds.contains(preferred) {
+      clampedPreferred = preferred
+    } else {
+      let edgeX = min(0.5, bounds.width / 2)
+      let edgeY = min(0.5, bounds.height / 2)
+      clampedPreferred = CGPoint(
+        x: min(bounds.maxX - edgeX, max(bounds.minX + edgeX, preferred.x)),
+        y: min(bounds.maxY - edgeY, max(bounds.minY + edgeY, preferred.y)))
+    }
+    let insetX = min(6, bounds.width / 4)
+    let insetY = min(6, bounds.height / 4)
     let alternates = [
-      CGPoint(x: frame.minX + insetX, y: frame.midY),
-      CGPoint(x: frame.maxX - insetX, y: frame.midY),
-      CGPoint(x: frame.midX, y: frame.minY + insetY),
-      CGPoint(x: frame.midX, y: frame.maxY - insetY),
+      CGPoint(x: bounds.midX, y: bounds.midY),
+      CGPoint(x: bounds.minX + insetX, y: bounds.midY),
+      CGPoint(x: bounds.maxX - insetX, y: bounds.midY),
+      CGPoint(x: bounds.midX, y: bounds.minY + insetY),
+      CGPoint(x: bounds.midX, y: bounds.maxY - insetY),
     ]
-    var result = [preferred]
+    var result = [clampedPreferred]
     for candidate in alternates
     where !result.contains(where: {
       abs($0.x - candidate.x) < 1 && abs($0.y - candidate.y) < 1
@@ -524,7 +719,9 @@ public final class AccessibilityProvider: FlashSource, Sendable {
 
   private static func hitTestOutcome(
     application: AXUIElement, element: AXUIElement, at point: CGPoint, screenH: CGFloat,
-    allowsInteractiveDescendants: Bool
+    allowsInteractiveDescendants: Bool,
+    windowFrame: CGRect? = nil,
+    parentCache: AXParentCache? = nil
   ) -> HintHitTestOutcome {
     let axPoint = ScreenPoint<NSSpace>(point).toAX(primaryHeight: screenH)
     var hit: AXUIElement?
@@ -532,39 +729,38 @@ public final class AccessibilityProvider: FlashSource, Sendable {
       AXUIElementCopyElementAtPosition(
         application, Float(axPoint.x), Float(axPoint.y), &hit) == .success
     else { return .unavailable }
-    for _ in 0..<32 {
-      guard let current = hit else { return .unavailable }
-      if CFEqual(current, element) { return .matches }
-      // Scrolling targets their container, including its interactive children.
-      // Click hints must not redirect to a different interactive child.
-      if !allowsInteractiveDescendants, let role = AXAttribute.role(current),
-        Self.foreignHitRoles.contains(role) || JumpTarget.textInputRoles.contains(role)
-      {
-        return .foreign
-      }
-      hit = AXAttribute.element(current, kAXParentAttribute as String)
-    }
-    return .unavailable
+    return classifyHitTest(
+      element: element,
+      hit: hit,
+      allowsInteractiveDescendants: allowsInteractiveDescendants,
+      isEqual: { CFEqual($0, $1) },
+      nodeInfo: { node in
+        if let parentCache { return parentCache.nodeInfo(of: node) }
+        guard let values = AXBatchValues.read(node, attributes: hitTestAttrs, expectedCount: 3)
+        else { return nil }
+        return HitTestNodeInfo(
+          role: values.string(0), subrole: values.string(2), parent: values.element(1))
+      },
+      isFullPaneContainer: { node in
+        guard let windowFrame, windowFrame.width > 0, windowFrame.height > 0,
+          let hitFrame = Self.axFrame(of: node, screenH: screenH)
+        else { return false }
+        return hitFrame.width * hitFrame.height >= windowFrame.width * windowFrame.height * 0.5
+      })
   }
 
   /// Roles that make a hit-tested ancestor a different control than the hint's.
   private static let foreignHitRoles: Set<String> = [
-    "AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuItem",
+    "AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuItem", "AXTab",
   ]
 
   private static func readHintSnapshot(_ element: AXUIElement, screenH: CGFloat)
     -> AXHintTargetSnapshot?
   {
-    var raw: CFArray?
-    guard
-      AXUIElementCopyMultipleAttributeValues(
-        element, batchAttrs, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
-      let values = AXBatchValues(raw)
+    guard let values = AXBatchValues.read(element, attributes: snapshotAttrs, expectedCount: 11)
     else { return nil }
     let frame: CGRect
-    if let position = values.axValue(1), let size = values.axValue(2),
-      let standardFrame = frameFromAX(pos: position, size: size, screenH: screenH)
-    {
+    if let standardFrame = values.frame(posIndex: 1, sizeIndex: 2, screenH: screenH) {
       frame = standardFrame
     } else {
       // System-owned AX surfaces such as Dock items may expose AXFrame alone.
@@ -608,51 +804,170 @@ public final class AccessibilityProvider: FlashSource, Sendable {
       providerID: providerID)
   }
 
-  // The attribute array we pass to AXUIElementCopyMultipleAttributeValues.
-  // Indices are hot-path constants — keep them in sync with `walk`. The
-  // array is never mutated, so every walker thread reads it.
-  nonisolated(unsafe) private static let batchAttrs: CFArray =
+  // Batched attribute arrays passed to `AXUIElementCopyMultipleAttributeValues`.
+  // Never mutated, so every walker thread reads them safely.
+
+  /// Tier 1 (walk): lightweight geometry & structure attributes only — no
+  /// expensive ARIA title/description/value/URL serialization on the 80–90%
+  /// non-target containers.
+  nonisolated(unsafe) private static let walkAttrs: CFArray =
     [
       kAXRoleAttribute,  // 0
       kAXPositionAttribute,  // 1
       kAXSizeAttribute,  // 2
       kAXEnabledAttribute,  // 3
       kAXChildrenAttribute,  // 4
-      kAXTitleAttribute,  // 5
-      kAXDescriptionAttribute,  // 6
-      kAXValueAttribute,  // 7
-      kAXURLAttribute,  // 8
-      kAXHiddenAttribute,  // 9
-      kAXSubroleAttribute,  // 10 — Firefox/Chrome tabs report role
-      //      `AXRadioButton`/`AXButton` with
-      //      subrole `AXTabButton`; surfacing the
-      //      subrole lets the walk paint those as
-      //      high-priority (tab-strip anchors) in
-      //      one IPC round-trip.
-      kAXDocumentAttribute,  // 11
+      kAXHiddenAttribute,  // 5
+      kAXSubroleAttribute,  // 6
+      "AXEditable",  // 7
     ] as CFArray
 
-  /// Per-worker mutable state. `WalkState` is per-thread under concurrent
-  /// walks; serial descent passes one through the whole worklist.
-  private struct WalkState {
-    var confirmedTargets: [JumpTarget] = []
-    /// Targets whose acceptance is contingent on an action-name IPC.
-    /// Collected during the walk; resolved in parallel after the
-    /// walk completes (see `resolvePendingActionChecks`).
-    var pendingTargets: [PendingTarget] = []
+  /// Tier 2 (admitted targets only): fetched in parallel after the walk and
+  /// after pre-dedup / action confirmation.
+  nonisolated(unsafe) private static let detailAttrs: CFArray =
+    [
+      kAXTitleAttribute,  // 0
+      kAXDescriptionAttribute,  // 1
+      kAXValueAttribute,  // 2
+      kAXURLAttribute,  // 3
+      kAXDocumentAttribute,  // 4
+    ] as CFArray
+
+  /// Commit-time snapshot attributes: everything `AXHintTargetSnapshot` checks,
+  /// deliberately omitting `kAXChildrenAttribute` so clicking a container never
+  /// serializes its children.
+  nonisolated(unsafe) private static let snapshotAttrs: CFArray =
+    [
+      kAXRoleAttribute,  // 0
+      kAXPositionAttribute,  // 1
+      kAXSizeAttribute,  // 2
+      kAXEnabledAttribute,  // 3
+      kAXTitleAttribute,  // 4
+      kAXDescriptionAttribute,  // 5
+      kAXValueAttribute,  // 6
+      kAXURLAttribute,  // 7
+      kAXHiddenAttribute,  // 8
+      kAXSubroleAttribute,  // 9
+      kAXDocumentAttribute,  // 10
+    ] as CFArray
+
+  /// Lightweight geometry/role batch for elements returned by in-process
+  /// `AXUIElementsForSearchPredicate` (no `kAXChildrenAttribute`).
+  nonisolated(unsafe) private static let webSearchAttrs: CFArray =
+    [
+      kAXRoleAttribute,  // 0
+      kAXPositionAttribute,  // 1
+      kAXSizeAttribute,  // 2
+      kAXEnabledAttribute,  // 3
+      kAXHiddenAttribute,  // 4
+      kAXSubroleAttribute,  // 5
+      "AXEditable",  // 6
+    ] as CFArray
+
+  /// Combined surface check + frame + window number read for `walkedWindow` in one IPC.
+  nonisolated(unsafe) private static let windowSurfaceAttrs: CFArray =
+    [
+      kAXRoleAttribute,  // 0
+      kAXSubroleAttribute,  // 1
+      kAXPositionAttribute,  // 2
+      kAXSizeAttribute,  // 3
+      "AXWindowNumber",  // 4
+    ] as CFArray
+
+  nonisolated(unsafe) private static let urlDocAttrs: CFArray =
+    [kAXURLAttribute, kAXDocumentAttribute] as CFArray
+  nonisolated(unsafe) private static let hitTestAttrs: CFArray =
+    [kAXRoleAttribute, kAXParentAttribute, kAXSubroleAttribute] as CFArray
+  nonisolated(unsafe) private static let editableParentAttrs: CFArray =
+    [kAXRoleAttribute, kAXParentAttribute, "AXEditable"] as CFArray
+  nonisolated(unsafe) private static let roleChildrenAttrs: CFArray =
+    [kAXRoleAttribute, kAXChildrenAttribute] as CFArray
+  nonisolated(unsafe) private static let tabScanAttrs: CFArray =
+    [kAXRoleAttribute, kAXSubroleAttribute, kAXChildrenAttribute] as CFArray
+  nonisolated(unsafe) private static let posSizeAttrs: CFArray =
+    [kAXPositionAttribute, kAXSizeAttribute] as CFArray
+  nonisolated(unsafe) private static let windowLookupAttrs: CFArray =
+    [kAXFocusedWindowAttribute, kAXMainWindowAttribute] as CFArray
+  nonisolated(unsafe) private static let roleSubroleAttrs: CFArray =
+    [kAXRoleAttribute, kAXSubroleAttribute] as CFArray
+  nonisolated(unsafe) private static let windowChromeAttrs: CFArray =
+    [kAXCloseButtonAttribute, kAXDefaultButtonAttribute, kAXCancelButtonAttribute] as CFArray
+  nonisolated(unsafe) private static let sheetCheckAttrs: CFArray =
+    [
+      kAXRoleAttribute,  // 0
+      kAXSubroleAttribute,  // 1
+      kAXPositionAttribute,  // 2
+      kAXSizeAttribute,  // 3
+      kAXHiddenAttribute,  // 4
+      "AXModal",  // 5
+      "AXWindowNumber",  // 6
+    ] as CFArray
+  nonisolated(unsafe) private static let webModalScanAttrs: CFArray =
+    [
+      kAXRoleAttribute,  // 0
+      kAXSubroleAttribute,  // 1
+      kAXPositionAttribute,  // 2
+      kAXSizeAttribute,  // 3
+      kAXHiddenAttribute,  // 4
+      "AXModal",  // 5
+      kAXChildrenAttribute,  // 6
+    ] as CFArray
+
+  /// Per-worker mutable state during Tier-1 tree traversal.
+  private struct WalkState: @unchecked Sendable {
+    var confirmed: [AdmittedTarget] = []
+    var pending: [AdmittedTarget] = []
     var idCounter: Int = 0
   }
 
-  /// Tentative target awaiting one IPC. The candidate is fully formed; the
-  /// check decides whether it is kept, and whether it is still a typing
-  /// surface.
-  private struct PendingTarget {
-    let candidate: JumpTarget
+  /// Lightweight Tier-1 target collected during the tree walk before Tier-2
+  /// detail attributes (`Title`, `Description`, `Value`, `URL`, `Document`)
+  /// and optional action checks are resolved in parallel.
+  private struct AdmittedTarget: @unchecked Sendable {
+    let id: String
     let element: AXUIElement
-    var check: PendingCheck = .pressAction
+    let frame: CGRect
+    let visibleFrame: CGRect
+    let clipRect: CGRect
+    let role: String
+    let subrole: String?
+    let enabled: Bool
+    let insideWebArea: Bool
+    let isTabAnchor: Bool
+    let isTextInput: Bool
+    let isWindowChrome: Bool
+    let pendingCheck: PendingCheck?
+
+    var semanticTier: Int {
+      JumpTarget.semanticTier(role: role, isTextInput: isTextInput)
+    }
+
+    var isGenericContainer: Bool {
+      semanticTier == 4
+    }
+
+    /// Return a copy clipped to `chosenFragment` from `TargetFinalizer.visibleFragment`
+    /// so Stage B hit-testing, `multilineAnchorRect`, and commit-time
+    /// `resolveHintPoint` never anchor or shift clicks behind a covering window.
+    func clipped(to chosenFragment: CGRect) -> AdmittedTarget {
+      AdmittedTarget(
+        id: id,
+        element: element,
+        frame: frame,
+        visibleFrame: chosenFragment,
+        clipRect: chosenFragment,
+        role: role,
+        subrole: subrole,
+        enabled: enabled,
+        insideWebArea: insideWebArea,
+        isTabAnchor: isTabAnchor,
+        isTextInput: isTextInput,
+        isWindowChrome: isWindowChrome,
+        pendingCheck: pendingCheck)
+    }
   }
 
-  private enum PendingCheck {
+  enum PendingCheck: Sendable, Equatable {
     /// Kept only when the element exposes `AXPress`.
     case pressAction
     /// Always kept; a UIKit text-input role is a typing surface only when the
@@ -660,8 +975,14 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     case keyboardFocus
   }
 
+  enum AdmissionDecision: Sendable, Equatable {
+    case reject
+    case confirmed
+    case pending(PendingCheck)
+  }
+
   /// What stays constant across one walk.
-  private struct WalkEnvironment {
+  private struct WalkEnvironment: Sendable {
     let screenH: CGFloat
     let visible: CGRect
     let pid: pid_t
@@ -669,20 +990,39 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     /// A web browser's web areas are pages, held to the semantic allowlist;
     /// any other app's are its own interface.
     let webAreasArePages: Bool
+    /// Cooperative cancellation token for background walks.
+    let cancellationToken: WalkCancellationToken?
+
+    var isCancelled: Bool {
+      cancellationToken?.isCancelled == true
+    }
   }
 
-  private struct WalkItem {
+  private struct WalkItem: @unchecked Sendable {
     let element: AXUIElement
     let depth: Int
     let insideClickable: Bool
     let insideWebArea: Bool
+    let insideScrollArea: Bool
     let insideExtensionDocument: Bool
     let insideIOSContent: Bool
+    let insideAdmittedRow: Bool
+    let insideTextInput: Bool
+    let insideListbox: Bool
+    let clipRect: CGRect
     let idPrefix: String
-    let fanoutBudget: Int
+    /// Whether frontier expansion should keep unpacking this node's children
+    /// before handing remaining subtrees to the flat work-stealing pool.
+    let expandableInFrontier: Bool
+  }
+
+  private enum FrontierEntry: @unchecked Sendable {
+    case resolved(confirmed: [AdmittedTarget], pending: [AdmittedTarget])
+    case pending(WalkItem)
   }
 
   public func discover(in context: AppContext) throws -> [JumpTarget] {
+    if context.cancellationToken?.isCancelled == true { return [] }
     let app = AXApp.make(pid: context.processID)
     return try GeckoAccessibility.withTree(
       pid: context.processID,
@@ -694,23 +1034,16 @@ public final class AccessibilityProvider: FlashSource, Sendable {
   }
 
   private func discover(in context: AppContext, app: AXUIElement) throws -> [JumpTarget] {
+    if context.cancellationToken?.isCancelled == true { return [] }
     // Wake the target app's a11y engine. Chromium/Electron apps run a lazy/idle
     // accessibility service that only exposes the window-decoration buttons
-    // until an assistive technology
-    // explicitly signals it's reading the tree. The undocumented but
-    // widely-used `AXEnhancedUserInterface` and `AXManualAccessibility`
-    // attributes are the standard signals — VoiceOver sets the same
-    // ones. Best-effort: errors are ignored because most apps don't
-    // recognise these attributes and that's fine.
-    //
-    // Only runtimes that need it (`AppTraits.needsAccessibilityWake`). The
-    // flag is process-sticky and tells an app an assistive client is
-    // permanently watching: SwiftUI-heavy apps respond with eager
-    // accessibility bookkeeping. Gecko is instead woken by the
-    // `GeckoAccessibility.withTree` call above, which keeps its mode on only
-    // while the app is focused.
+    // until an assistive technology explicitly signals it's reading the tree.
+    // Only runtimes that need it (`AppTraits.needsAccessibilityWake`). Once a
+    // process is already woken and confirmed healthy (`accessibilityTreeWoken`),
+    // skip the two redundant `SetAttributeValue` IPCs. Gecko is woken by
+    // `GeckoAccessibility.withTree` above.
     let traits = AppTraits.of(bundleIdentifier: context.bundleIdentifier, pid: context.processID)
-    if traits.needsAccessibilityWake {
+    if traits.needsAccessibilityWake, !context.accessibilityTreeWoken {
       let trueRef = kCFBooleanTrue as CFTypeRef
       _ = AXUIElementSetAttributeValue(
         app, "AXEnhancedUserInterface" as CFString, trueRef)
@@ -719,38 +1052,9 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     }
     let screenH = ScreenSpace.primaryHeight
 
-    // The clip rect is supplied by AppMonitor from its single
-    // WindowServer visibility snapshot. This is stricter than the screen
-    // frame:
-    //   - AX can report frames for scrolled-off rows that happen to fall
-    //     within the screen bounds (below the Notes window, on the
-    //     wallpaper). Those rejected here.
-    //   - Popover/menu windows owned by the same process are included in
-    //     the snapshot's visible region. Hints on those items pass
-    //     through without doing a second CGWindowListCopyWindowInfo call
-    //     per provider.
     let clip = context.frontWindowFrame
     guard !clip.isNull else { return [] }
 
-    // Active-surface only. One IPC up front to resolve
-    // kAXFocusedWindowAttribute and walk that subtree exclusively. This
-    // is the *correct* way to scope to a single window — relying on a
-    // geometric region filter alone leaves edge cases where AX-reported
-    // frames from sibling windows or the app's AXMenuBar happen to
-    // land inside the active window's bounds (full-screen apps, off-
-    // screen popovers, AX coordinate quirks) and bleed through as
-    // stray hints.
-    //
-    // If `kAXFocusedWindow` is missing (rare — happens momentarily during
-    // app launches and in some automated Firefox sessions), fall back to the
-    // first reported app surface. This keeps the walk scoped to one
-    // foreground-app surface without broadening to app/menu-bar children.
-    // A surface that is not the focused window (a Picture in Picture player,
-    // the Stage Manager strip) is found by its frame instead, and never falls
-    // back to the focused window, whose targets would leak into its frame.
-    //
-    // A walk whose frame step already resolved that window (`walkedWindow`)
-    // walks the very element it measured, and asks the app for nothing.
     let roots: [AXUIElement]
     switch context.walkRoot {
     case .focusedWindow:
@@ -763,43 +1067,353 @@ public final class AccessibilityProvider: FlashSource, Sendable {
       roots = context.menus
     }
 
-    var state = WalkState()
     let environment = WalkEnvironment(
       screenH: screenH,
       visible: clip,
       pid: context.processID,
       bundleIdentifier: context.bundleIdentifier,
-      webAreasArePages: traits.isWebBrowser)
-    // The root walk uses the "r" prefix; concurrent fan-out workers use
-    // "w<i>" (see depth-0 fan-out below). This keeps target IDs unique
-    // across the focused window's own target (if it's hinted) and the
-    // per-worker subtree results. Further roots use "r<n>", whose workers
-    // become "r<n>w<i>".
-    for (index, root) in roots.enumerated() {
-      walk(
-        root,
-        depth: 0,
-        environment: environment,
-        insideClickable: false,
-        insideWebArea: false,
-        insideExtensionDocument: false,
-        insideIOSContent: false,
-        idPrefix: index == 0 ? "r" : "r\(index)",
-        fanoutBudget: Self.maxFanoutLevels,
-        state: &state
-      )
+      webAreasArePages: traits.isWebBrowser,
+      cancellationToken: context.cancellationToken)
+
+    if environment.isCancelled { return [] }
+
+    // Tier 1: selective container-chain frontier expansion followed by ONE flat
+    // work-stealing walk across at most `maxWalkWorkers` (6) workers — zero
+    // nested `concurrentPerform`, preserving exact DFS order.
+    let walked = walkRootsFlat(roots, environment: environment)
+    if environment.isCancelled { return [] }
+
+    // Filter AND clip against known unoccluded window fragments BEFORE Stage B
+    // hit-testing and Tier-2 ARIA string reads so occluded targets never pay
+    // them and `multilineAnchorRect` / `resolveHintPoint` never shift a click
+    // behind a covering window.
+    let visibleConfirmed: [AdmittedTarget]
+    let visiblePending: [AdmittedTarget]
+    if let regions = context.visibleRegions {
+      visibleConfirmed = walked.confirmed.compactMap { item in
+        guard
+          let chosen = TargetFinalizer.visibleFragment(
+            frame: item.frame,
+            visibleFrame: item.visibleFrame,
+            isWindowChrome: item.isWindowChrome,
+            isTextInput: item.isTextInput,
+            in: regions)
+        else { return nil }
+        return item.clipped(to: chosen)
+      }
+      visiblePending = walked.pending.compactMap { item in
+        guard
+          let chosen = TargetFinalizer.visibleFragment(
+            frame: item.frame,
+            visibleFrame: item.visibleFrame,
+            isWindowChrome: item.isWindowChrome,
+            isTextInput: item.isTextInput,
+            in: regions)
+        else { return nil }
+        return item.clipped(to: chosen)
+      }
+    } else {
+      visibleConfirmed = walked.confirmed
+      visiblePending = walked.pending
     }
 
-    // Parallel resolution of pending action-name checks. These are
-    // tentative targets the walker buffered instead of paying an inline
-    // IPC per element (the inline pattern doubled the IPC count on
-    // web-heavy apps because every AXGroup-in-webarea and every
-    // standalone AXImage triggered an extra `AXUIElementCopyActionNames`
-    // round-trip). Resolving in parallel lets the target app's main
-    // thread service multiple action-name reads concurrently.
-    let survivors = resolvePendingActionChecks(state.pendingTargets)
-    state.confirmedTargets.append(contentsOf: survivors)
-    return state.confirmedTargets
+    // Pre-dedup tentative `.pressAction` candidates against already-confirmed
+    // semantic controls before paying Stage B hit-test and `AXUIElementCopyActionNames` IPCs.
+    let unshadowedPending: [AdmittedTarget]
+    if visibleConfirmed.isEmpty || visiblePending.isEmpty {
+      unshadowedPending = visiblePending
+    } else {
+      let confirmedSpec = visibleConfirmed.map {
+        PreDedupCandidate(
+          frame: $0.frame, semanticTier: $0.semanticTier, isPressAction: false)
+      }
+      let pendingSpec = visiblePending.map {
+        PreDedupCandidate(
+          frame: $0.frame, semanticTier: $0.semanticTier,
+          isPressAction: $0.pendingCheck == .pressAction)
+      }
+      let kept = Self.unshadowedPendingIndices(confirmed: confirmedSpec, pending: pendingSpec)
+      unshadowedPending = kept.map { visiblePending[$0] }
+    }
+
+    if environment.isCancelled { return [] }
+
+    // Stage B: parallel 6-worker pre-display `AXUIElementCopyElementAtPosition`
+    // verification with shared per-walk `AXParentCache` and fail-open
+    // calibration. Runs after `visibleFragment` + Tier-1 pre-dedup and BEFORE
+    // Tier-2 `detailAttrs` / `boundsForRange` reads.
+    let hitTestedConfirmed: [AdmittedTarget]
+    let hitTestedPending: [AdmittedTarget]
+    if Self.shouldRunPreDisplayHitTest(frontWindowFrame: clip, displays: context.displays) {
+      let combined = visibleConfirmed + unshadowedPending
+      let confirmedCount = visibleConfirmed.count
+      let survivingIndices = Self.survivingPreDisplayHitTestIndices(
+        items: combined, application: app, environment: environment)
+      if environment.isCancelled { return [] }
+      var keptConfirmed: [AdmittedTarget] = []
+      var keptPending: [AdmittedTarget] = []
+      keptConfirmed.reserveCapacity(min(confirmedCount, survivingIndices.count))
+      keptPending.reserveCapacity(min(unshadowedPending.count, survivingIndices.count))
+      for idx in survivingIndices {
+        if idx < confirmedCount {
+          keptConfirmed.append(visibleConfirmed[idx])
+        } else {
+          keptPending.append(unshadowedPending[idx - confirmedCount])
+        }
+      }
+      hitTestedConfirmed = keptConfirmed
+      hitTestedPending = keptPending
+    } else {
+      hitTestedConfirmed = visibleConfirmed
+      hitTestedPending = unshadowedPending
+    }
+
+    if environment.isCancelled { return [] }
+
+    // Tier 2: resolve action/focus checks and fetch detail attributes
+    // (`Title`, `Description`, `Value`, `URL`, `Document`) ONLY for surviving
+    // visible targets, in one flat bounded parallel pass.
+    var targets = resolveTargets(
+      confirmed: hitTestedConfirmed, pending: hitTestedPending, environment: environment)
+    if environment.isCancelled { return [] }
+
+    // Non-tmux terminal AX link extraction: when walking an `AXTextArea` inside
+    // a declared terminal emulator (Terminal.app, Ghostty, iTerm2), scan its
+    // visible text range for URLs/paths and emit `FlashTerminalLink` targets
+    // clipped to `visibleRegions`.
+    if TerminalAXLinkExtractor.isSupportedTerminal(bundleIdentifier: context.bundleIdentifier) {
+      let textAreas = hitTestedConfirmed.filter { $0.role == "AXTextArea" }
+      for item in textAreas {
+        if environment.isCancelled { return [] }
+        let links = TerminalAXLinkExtractor.extractTargets(
+          from: item.element,
+          textAreaVisibleFrame: item.visibleFrame,
+          visibleRegions: context.visibleRegions,
+          pid: context.processID,
+          bundleIdentifier: context.bundleIdentifier,
+          screenH: screenH,
+          idPrefix: item.id,
+          providerID: identifier,
+          cancellationToken: environment.cancellationToken)
+        targets.append(contentsOf: links)
+      }
+    }
+
+    return targets
+  }
+
+  /// Minimum calibration probes before concluding an app's AX hit-testing is
+  /// broken/unsupported and calibrating fail-open for the rest of the walk.
+  static let hitTestCalibrationThreshold: Int = 3
+
+  /// Pre-display hit-testing is skipped when `frontWindowFrame` has zero
+  /// intersection with any display in `displays` (preserving off-display
+  /// `FirefoxHarness` and headless tests).
+  static func shouldRunPreDisplayHitTest(
+    frontWindowFrame: CGRect,
+    displays: [AppContext.Display]
+  ) -> Bool {
+    guard !frontWindowFrame.isNull, !frontWindowFrame.isEmpty, !displays.isEmpty else {
+      return false
+    }
+    return displays.contains { display in
+      let overlap = display.frame.intersection(frontWindowFrame)
+      return !overlap.isNull && overlap.width > 0 && overlap.height > 0
+    }
+  }
+
+  /// Spatially spread indices used to calibrate whether the app implements
+  /// working `AXUIElementCopyElementAtPosition` (first, middle, last).
+  static func hitTestCalibrationIndices(count: Int, sampleCount: Int = hitTestCalibrationThreshold)
+    -> [Int]
+  {
+    guard count > 0, sampleCount > 0 else { return [] }
+    if count <= sampleCount { return Array(0..<count) }
+    if sampleCount == 1 { return [0] }
+    var indices: [Int] = []
+    indices.reserveCapacity(sampleCount)
+    for step in 0..<sampleCount {
+      let idx = (step * (count - 1)) / (sampleCount - 1)
+      if !indices.contains(idx) { indices.append(idx) }
+    }
+    return indices
+  }
+
+  /// Pure pre-display hit-test filter with fail-open calibration: if the first
+  /// `>= calibrationThreshold` spatially spread probes yield 0 `.matches`,
+  /// calibrates fail-open and preserves all items untouched so broken AX
+  /// hit-testing never wipes out an app.
+  static func filterByPreDisplayHitTest<Item>(
+    items: [Item],
+    calibrationThreshold: Int = hitTestCalibrationThreshold,
+    isCancelled: () -> Bool = { false },
+    probe: (Item) -> HintHitTestOutcome
+  ) -> [Item] {
+    guard !items.isEmpty, !isCancelled() else { return [] }
+    if items.count >= calibrationThreshold {
+      let calIndices = hitTestCalibrationIndices(
+        count: items.count, sampleCount: calibrationThreshold)
+      var calOutcomes: [Int: HintHitTestOutcome] = [:]
+      calOutcomes.reserveCapacity(calIndices.count)
+      var matches = 0
+      for idx in calIndices {
+        if isCancelled() { return [] }
+        let outcome = probe(items[idx])
+        calOutcomes[idx] = outcome
+        if outcome == .matches { matches += 1 }
+      }
+      if calIndices.count >= calibrationThreshold && matches == 0 {
+        return items
+      }
+      var kept: [Item] = []
+      kept.reserveCapacity(items.count)
+      for (idx, item) in items.enumerated() {
+        if isCancelled() { return [] }
+        let outcome = calOutcomes[idx] ?? probe(item)
+        if outcome != .foreign {
+          kept.append(item)
+        }
+      }
+      return kept
+    }
+    var kept: [Item] = []
+    kept.reserveCapacity(items.count)
+    for item in items {
+      if isCancelled() { return [] }
+      if probe(item) != .foreign {
+        kept.append(item)
+      }
+    }
+    return kept
+  }
+
+  /// Probe points inside `visibleFrame` for Stage B pre-display hit-testing:
+  /// center first (1 IPC for visible controls), followed by interior edge /
+  /// corner alternates only if the center hits a foreign child or margin.
+  static func preDisplayProbePoints(for visibleFrame: CGRect, isTall: Bool) -> [CGPoint] {
+    guard !visibleFrame.isNull, visibleFrame.width > 0, visibleFrame.height > 0 else { return [] }
+    let insetX = min(6, visibleFrame.width / 4)
+    let insetY = min(6, visibleFrame.height / 4)
+    let center = CGPoint(x: visibleFrame.midX, y: visibleFrame.midY)
+    let alternates: [CGPoint]
+    if isTall {
+      alternates = [
+        CGPoint(x: visibleFrame.maxX - insetX, y: visibleFrame.maxY - insetY),
+        CGPoint(x: visibleFrame.minX + insetX, y: visibleFrame.minY + insetY),
+        CGPoint(x: visibleFrame.minX + insetX, y: visibleFrame.maxY - insetY),
+        CGPoint(x: visibleFrame.maxX - insetX, y: visibleFrame.minY + insetY),
+      ]
+    } else {
+      alternates = [
+        CGPoint(x: visibleFrame.minX + insetX, y: visibleFrame.midY),
+        CGPoint(x: visibleFrame.maxX - insetX, y: visibleFrame.midY),
+      ]
+    }
+    var points = [center]
+    for point in alternates
+    where !points.contains(where: { abs($0.x - point.x) < 1 && abs($0.y - point.y) < 1 }) {
+      points.append(point)
+    }
+    return points
+  }
+
+  private static func probePreDisplayHitTest(
+    item: AdmittedTarget,
+    application: AXUIElement,
+    screenH: CGFloat,
+    windowFrame: CGRect,
+    parentCache: AXParentCache
+  ) -> HintHitTestOutcome {
+    let isTall = item.visibleFrame.height > Self.singleLineWebControlMaxHeight
+    let points = preDisplayProbePoints(for: item.visibleFrame, isTall: isTall)
+    guard !points.isEmpty else { return .unavailable }
+    for point in points {
+      let outcome = hitTestOutcome(
+        application: application,
+        element: item.element,
+        at: point,
+        screenH: screenH,
+        allowsInteractiveDescendants: false,
+        windowFrame: windowFrame,
+        parentCache: parentCache)
+      switch outcome {
+      case .matches: return .matches
+      case .unavailable: return .unavailable
+      case .foreign: continue
+      }
+    }
+    return .foreign
+  }
+
+  /// Parallel 6-worker Stage B pre-display hit-testing with shared per-walk
+  /// `AXParentCache`, cooperative cancellation, and fail-open calibration.
+  private static func survivingPreDisplayHitTestIndices(
+    items: [AdmittedTarget],
+    application: AXUIElement,
+    environment: WalkEnvironment
+  ) -> [Int] {
+    guard !items.isEmpty, !environment.isCancelled else { return [] }
+    let parentCache = AXParentCache()
+    let screenH = environment.screenH
+    let windowFrame = environment.visible
+    let total = items.count
+    var outcomes = [HintHitTestOutcome?](repeating: nil, count: total)
+
+    func runBatch(_ indices: [Int]) {
+      guard !indices.isEmpty, !environment.isCancelled else { return }
+      if indices.count == 1 {
+        let idx = indices[0]
+        outcomes[idx] = probePreDisplayHitTest(
+          item: items[idx], application: application, screenH: screenH,
+          windowFrame: windowFrame, parentCache: parentCache)
+        return
+      }
+      let width = min(indices.count, Self.maxWalkWorkers)
+      let cursor = OSAllocatedUnfairLock(initialState: 0)
+      outcomes.withUnsafeMutableBufferPointer { buf in
+        nonisolated(unsafe) let slots = buf
+        DispatchQueue.concurrentPerform(iterations: width) { _ in
+          while !environment.isCancelled {
+            let i = cursor.withLock { next -> Int in
+              let current = next
+              next += 1
+              return current
+            }
+            guard i < indices.count else { break }
+            let idx = indices[i]
+            slots[idx] = Self.probePreDisplayHitTest(
+              item: items[idx], application: application, screenH: screenH,
+              windowFrame: windowFrame, parentCache: parentCache)
+          }
+        }
+      }
+    }
+
+    if total >= Self.hitTestCalibrationThreshold {
+      let calIndices = hitTestCalibrationIndices(
+        count: total, sampleCount: Self.hitTestCalibrationThreshold)
+      runBatch(calIndices)
+      if environment.isCancelled { return [] }
+      let matches = calIndices.reduce(0) { $0 + (outcomes[$1] == .matches ? 1 : 0) }
+      if calIndices.count >= Self.hitTestCalibrationThreshold && matches == 0 {
+        return Array(0..<total)
+      }
+      let calSet = Set(calIndices)
+      let remaining = (0..<total).filter { !calSet.contains($0) }
+      runBatch(remaining)
+    } else {
+      runBatch(Array(0..<total))
+    }
+
+    if environment.isCancelled { return [] }
+    var kept: [Int] = []
+    kept.reserveCapacity(total)
+    for idx in 0..<total {
+      if outcomes[idx] != .foreign {
+        kept.append(idx)
+      }
+    }
+    return kept
   }
 
   /// The window a walk of `pid` covers — its focused, main or first top-level
@@ -811,24 +1425,63 @@ public final class AccessibilityProvider: FlashSource, Sendable {
   public struct WalkedWindow {
     public let element: AXUIElement
     public let frame: CGRect
+    /// WindowServer `CGWindowID` (`AXWindowNumber`), batched into
+    /// `windowSurfaceAttrs` with zero extra AX IPCs.
+    public let windowNumber: CGWindowID?
+
+    public init(element: AXUIElement, frame: CGRect, windowNumber: CGWindowID? = nil) {
+      self.element = element
+      self.frame = frame
+      self.windowNumber = windowNumber
+    }
   }
 
   public static func walkedWindow(
     pid: pid_t, bundleIdentifier: String?, screenH: CGFloat
   ) -> WalkedWindow? {
     GeckoAccessibility.withTree(pid: pid, bundleIdentifier: bundleIdentifier) { app in
-      guard let window = focusedOrFirstWindow(in: app) else { return nil }
-      var pos: CFTypeRef?
-      var size: CFTypeRef?
-      guard
-        AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &pos) == .success,
-        AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
-        let pos, let size, CFGetTypeID(pos) == AXValueGetTypeID(),
-        CFGetTypeID(size) == AXValueGetTypeID(),
-        let frame = frameFromAX(pos: pos as! AXValue, size: size as! AXValue, screenH: screenH)
-      else { return nil }
-      return WalkedWindow(element: window, frame: frame)
+      walkedWindow(in: app, screenH: screenH)
     }
+  }
+
+  /// Resolve the walked window, its frame, and its `AXWindowNumber` inside an
+  /// already-open `GeckoAccessibility.withTree` scope, combining the top-level
+  /// surface check, position/size, and window number read into one 5-attribute
+  /// batch IPC.
+  public static func walkedWindow(in app: AXUIElement, screenH: CGFloat) -> WalkedWindow? {
+    if let values = AXBatchValues.read(app, attributes: windowLookupAttrs, expectedCount: 2) {
+      for index in 0..<2 {
+        if let window = values.element(index),
+          let info = topLevelSurfaceInfo(of: window, screenH: screenH)
+        {
+          if let overlay = activeModalSheet(
+            of: window, parentWindowNumber: info.windowNumber, screenH: screenH)
+          {
+            return overlay
+          }
+          return WalkedWindow(
+            element: window, frame: info.frame, windowNumber: info.windowNumber)
+        }
+      }
+    }
+    var windowsRaw: CFTypeRef?
+    if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw)
+      == .success,
+      let windows = windowsRaw as? [AXUIElement]
+    {
+      for window in windows {
+        if let info = topLevelSurfaceInfo(of: window, screenH: screenH) {
+          if let overlay = activeModalSheet(
+            of: window, parentWindowNumber: info.windowNumber, screenH: screenH)
+          {
+            return overlay
+          }
+          return WalkedWindow(
+            element: window, frame: info.frame, windowNumber: info.windowNumber)
+        }
+      }
+    }
+    return nil
   }
 
   /// The open menus to walk, with their frames: `recorded` (the menus the
@@ -844,34 +1497,176 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     var seen: [AXUIElement] = []
     for menu in recorded + children where !seen.contains(menu) { seen.append(menu) }
     return seen.compactMap { menu in
-      guard let origin = AXAttribute.point(menu, kAXPositionAttribute as String),
-        let size = AXAttribute.size(menu, kAXSizeAttribute as String),
-        size.width > 0, size.height > 0
-      else { return nil }
-      // Accessibility is top-left; Flash's frames are NSScreen bottom-left.
-      return (
-        menu,
-        ScreenRect<AXSpace>(CGRect(origin: origin, size: size)).toNS(primaryHeight: screenH).cgRect
-      )
+      guard let frame = axFrame(of: menu, screenH: screenH, minimumSide: 0) else { return nil }
+      return (menu, frame)
     }
   }
 
   static func focusedOrFirstWindow(in app: AXUIElement) -> AXUIElement? {
-    for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-      if let window = elementAttribute(app, attribute as String),
-        isTopLevelInteractionSurface(window)
-      {
-        return window
+    if let values = AXBatchValues.read(app, attributes: windowLookupAttrs, expectedCount: 2) {
+      for index in 0..<2 {
+        if let window = values.element(index), isTopLevelInteractionSurface(window) {
+          return activeModalSheet(of: window) ?? window
+        }
       }
     }
     var windowsRaw: CFTypeRef?
     if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw)
       == .success,
-      let windows = windowsRaw as? [AXUIElement]
+      let windows = windowsRaw as? [AXUIElement],
+      let window = windows.first(where: { isTopLevelInteractionSurface($0) })
     {
-      return windows.first { isTopLevelInteractionSurface($0) }
+      return activeModalSheet(of: window) ?? window
     }
     return nil
+  }
+
+  private static func activeModalSheet(of window: AXUIElement, depth: Int = 0) -> AXUIElement? {
+    activeModalSheet(
+      of: window, parentWindowNumber: nil, screenH: ScreenSpace.primaryHeight, depth: depth)?
+      .element
+  }
+
+  /// Minimum dimensions for a visible `AXPopover` or `AXModal == true` dialog
+  /// child to scope native window discovery.
+  static let minimumNativeOverlayWidth: CGFloat = 40
+  static let minimumNativeOverlayHeight: CGFloat = 30
+
+  private static func activeModalSheet(
+    of window: AXUIElement,
+    parentWindowNumber: CGWindowID?,
+    screenH: CGFloat,
+    depth: Int = 0
+  ) -> WalkedWindow? {
+    guard depth < 4 else { return nil }
+    var sheetsRaw: CFTypeRef?
+    let status = AXUIElementCopyAttributeValue(
+      window, "AXSheets" as CFString, &sheetsRaw)
+    let sheets: [AXUIElement]? =
+      status == .success ? (sheetsRaw as? [AXUIElement] ?? []) : nil
+    var resolvedFrame: CGRect?
+    var resolvedWindowNumber: CGWindowID?
+
+    let selected: AXUIElement? = selectModalOverlay(
+      sheets: sheets,
+      directChildren: {
+        let children = AXAttribute.children(window)
+        return children.count <= 32 ? children : []
+      },
+      isVisibleSheet: { element in
+        if let info = Self.visibleOverlayInfo(
+          element, acceptAnySheet: true, screenH: screenH)
+        {
+          resolvedFrame = info.frame
+          resolvedWindowNumber = info.windowNumber
+          return true
+        }
+        return false
+      },
+      isVisibleChildOverlay: { element, includeSheets in
+        if let info = Self.visibleOverlayInfo(
+          element, acceptAnySheet: false, includeSheets: includeSheets, screenH: screenH)
+        {
+          resolvedFrame = info.frame
+          resolvedWindowNumber = info.windowNumber
+          return true
+        }
+        return false
+      })
+    guard let selected else { return nil }
+    let effectiveWindowNumber = resolvedWindowNumber ?? parentWindowNumber
+    if let nested = activeModalSheet(
+      of: selected, parentWindowNumber: effectiveWindowNumber, screenH: screenH, depth: depth + 1)
+    {
+      return nested
+    }
+    guard let frame = resolvedFrame ?? axFrame(of: selected, screenH: screenH) else { return nil }
+    return WalkedWindow(element: selected, frame: frame, windowNumber: effectiveWindowNumber)
+  }
+
+  /// Pure sheet selection: prefers visible elements reported in `AXSheets`
+  /// (topmost / last first); falls back to direct `AXSheet` children only when
+  /// `AXSheets` is unsupported (`nil`).
+  static func selectModalSheet<Element>(
+    sheets: [Element]?,
+    directChildren: () -> [Element],
+    isVisibleSheet: (Element, _ requireSheetRole: Bool) -> Bool
+  ) -> Element? {
+    if let sheets {
+      return sheets.reversed().first { isVisibleSheet($0, false) }
+    }
+    return directChildren().reversed().first { isVisibleSheet($0, true) }
+  }
+
+  /// Pure Stage A native modal & popover overlay selector: checks visible
+  /// `AXSheets` first (topmost first), then scans direct children for a visible
+  /// `AXPopover`, `AXModal == true` dialog, or (when `AXSheets` is unsupported)
+  /// direct `AXSheet`.
+  static func selectModalOverlay<Element>(
+    sheets: [Element]?,
+    directChildren: () -> [Element],
+    isVisibleSheet: (Element) -> Bool,
+    isVisibleChildOverlay: (Element, _ includeSheets: Bool) -> Bool
+  ) -> Element? {
+    if let sheets, let visibleSheet = sheets.reversed().first(where: isVisibleSheet) {
+      return visibleSheet
+    }
+    let includeSheets = sheets == nil
+    return directChildren().reversed().first { isVisibleChildOverlay($0, includeSheets) }
+  }
+
+  /// Pure qualification predicate for native modal/popover child overlays.
+  static func isQualifyingNativeOverlay(
+    role: String?,
+    subrole: String?,
+    isModal: Bool,
+    hidden: Bool,
+    frame: CGRect?,
+    acceptAnySheet: Bool,
+    includeSheets: Bool
+  ) -> Bool {
+    guard !hidden, let frame, !frame.isNull, !frame.isEmpty else { return false }
+    if acceptAnySheet { return true }
+    if includeSheets && (role == (kAXSheetRole as String) || subrole == "AXSheet") {
+      return true
+    }
+    let isPopover = role == "AXPopover" || subrole == "AXPopover"
+    if isPopover || isModal {
+      return frame.width >= minimumNativeOverlayWidth && frame.height >= minimumNativeOverlayHeight
+    }
+    return false
+  }
+
+  private static func visibleOverlayInfo(
+    _ element: AXUIElement,
+    acceptAnySheet: Bool,
+    includeSheets: Bool = false,
+    screenH: CGFloat
+  ) -> (frame: CGRect, windowNumber: CGWindowID?)? {
+    guard let vals = AXBatchValues.read(element, attributes: sheetCheckAttrs, expectedCount: 7)
+    else { return nil }
+    let hidden = vals.bool(4) == true
+    let role = vals.string(0)
+    let subrole = vals.string(1)
+    let isModal = vals.bool(5) == true
+    let frame: CGRect? =
+      if let posValue = vals.axValue(2), let sizeValue = vals.axValue(3) {
+        frameFromAX(pos: posValue, size: sizeValue, screenH: screenH)
+      } else {
+        nil
+      }
+    guard
+      let frame,
+      isQualifyingNativeOverlay(
+        role: role,
+        subrole: subrole,
+        isModal: isModal,
+        hidden: hidden,
+        frame: frame,
+        acceptAnySheet: acceptAnySheet,
+        includeSheets: includeSheets)
+    else { return nil }
+    return (frame, vals.windowNumber(6))
   }
 
   /// The app's windows whose frames meet `clip` — at least half of the
@@ -901,25 +1696,43 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     return children.filter { role(of: $0) != (kAXMenuBarRole as String) && meetsClip($0) }
   }
 
-  private static func axFrame(of element: AXUIElement, screenH: CGFloat) -> CGRect? {
-    var pos: CFTypeRef?
-    var size: CFTypeRef?
-    guard
-      AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &pos) == .success,
-      AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
-      let pos, let size, CFGetTypeID(pos) == AXValueGetTypeID(),
-      CFGetTypeID(size) == AXValueGetTypeID()
+  private static func axFrame(
+    of element: AXUIElement, screenH: CGFloat, minimumSide: CGFloat = 3
+  ) -> CGRect? {
+    guard let values = AXBatchValues.read(element, attributes: posSizeAttrs, expectedCount: 2),
+      let pos = values.axValue(0), let size = values.axValue(1)
     else { return nil }
-    return frameFromAX(pos: pos as! AXValue, size: size as! AXValue, screenH: screenH)
+    return frameFromAX(pos: pos, size: size, screenH: screenH, minimumSide: minimumSide)
+  }
+
+  private static func topLevelSurfaceInfo(
+    of element: AXUIElement, screenH: CGFloat
+  ) -> (frame: CGRect, windowNumber: CGWindowID?)? {
+    guard let values = AXBatchValues.read(element, attributes: windowSurfaceAttrs, expectedCount: 5)
+    else { return nil }
+    let matchesSurface: Bool
+    if let role = values.string(0), topLevelInteractionSurfaceRoles.contains(role) {
+      matchesSurface = true
+    } else if let subrole = values.string(1), topLevelInteractionSurfaceSubroles.contains(subrole) {
+      matchesSurface = true
+    } else {
+      matchesSurface = false
+    }
+    guard matchesSurface, let pos = values.axValue(2), let size = values.axValue(3),
+      let frame = frameFromAX(pos: pos, size: size, screenH: screenH)
+    else {
+      return nil
+    }
+    return (frame, values.windowNumber(4))
   }
 
   private static func isTopLevelInteractionSurface(_ element: AXUIElement) -> Bool {
-    if let role = role(of: element), topLevelInteractionSurfaceRoles.contains(role) {
+    guard let values = AXBatchValues.read(element, attributes: roleSubroleAttrs, expectedCount: 2)
+    else { return false }
+    if let role = values.string(0), topLevelInteractionSurfaceRoles.contains(role) {
       return true
     }
-    guard let subrole = stringAttribute(element, kAXSubroleAttribute as String) else {
-      return false
-    }
+    guard let subrole = values.string(1) else { return false }
     return topLevelInteractionSurfaceSubroles.contains(subrole)
   }
 
@@ -944,29 +1757,167 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     "AXCloseButton", "AXHelpButton", "AXDefaultButton", "AXCancelButton",
   ]
 
-  private static let windowChromeAttributes: [String] = [
-    kAXCloseButtonAttribute as String,
-    kAXDefaultButtonAttribute as String,
-    kAXCancelButtonAttribute as String,
+  /// Container roles that may hold descendant targets and therefore warrant a
+  /// single-attribute `kAXChildrenAttribute` retry when a batched IPC returns
+  /// a transient error placeholder (Firefox's `AXTabPanel`). Leaves never pay
+  /// a second IPC.
+  static let containerRolesForChildrenRetry: Set<String> = [
+    "AXWindow", "AXSheet", "AXDrawer", "AXPopover", "AXApplication",
+    "AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXBrowser",
+    "AXWebArea", "AXDocument", "AXTabGroup", "AXTabPanel", "AXToolbar",
+    "AXTable", "AXOutline", "AXList", "AXListItem", "AXRow", "AXCell",
+    "AXColumn", "AXGrid", "AXRadioGroup", "AXMenu", "AXMenuBar",
+    "AXMenuBarItem", "AXMenuItem", "AXSection", "AXHeading", "AXUnknown",
   ]
+
+  static func shouldRetryMissingChildren(role: String?) -> Bool {
+    guard let role else { return false }
+    return containerRolesForChildrenRetry.contains(role)
+  }
 
   /// Title-bar and dialog buttons sit on the window's edge. A clip that is
   /// the content rect leaves their centre a few points outside; a real
   /// control is still within a title bar of the clip.
   static func acceptsHintCenter(_ center: CGPoint, visible: CGRect, subrole: String?) -> Bool {
+    guard !visible.isNull, !visible.isEmpty else { return false }
     if visible.containsInclusive(center) { return true }
     guard let subrole, windowChromeSubroles.contains(subrole) else { return false }
     return visible.insetBy(dx: -28, dy: -28).containsInclusive(center)
   }
 
-  /// Close, default, and cancel buttons the window exposes only as attributes.
-  /// A button that is already a child is left to the ordinary walk.
+  /// Narrow the active viewport clip when descending into a scrollable or
+  /// document viewport:
+  /// - `AXWebArea` (top-level page and nested `<iframe>`), preventing scrolled-off
+  ///   web links from ghosting over browser toolbars or tab strips.
+  /// - `AXScrollArea` across native, Electron, and browser fallback walks so
+  ///   scrolled-off items inside overflow containers never leak outside them.
+  static func childClipRect(
+    currentClip: CGRect,
+    role: String?,
+    frame: CGRect?,
+    insideWebArea: Bool,
+    webAreasArePages: Bool
+  ) -> CGRect {
+    _ = insideWebArea
+    _ = webAreasArePages
+    guard !currentClip.isNull, !currentClip.isEmpty,
+      let frame, frame.width >= 3, frame.height >= 3
+    else { return currentClip }
+    let clipsDescendants = role == "AXWebArea" || role == "AXScrollArea"
+    guard clipsDescendants else { return currentClip }
+    let narrowed = currentClip.intersection(frame)
+    return narrowed.isNull ? .null : narrowed
+  }
+
+  /// Visibility gate for Tier-1 admission, returning the clipped visible frame
+  /// (or the unclipped frame for title-bar window chrome outside the content
+  /// clip) when admitted, or nil when offscreen.
+  static func admittedVisibleFrame(
+    for frame: CGRect,
+    in clip: CGRect,
+    subrole: String?,
+    depth: Int,
+    insideScrollOrWeb: Bool,
+    isTextInput: Bool
+  ) -> CGRect? {
+    guard !clip.isNull, !clip.isEmpty else { return nil }
+    let center = CGPoint(x: frame.midX, y: frame.midY)
+    let clipped = frame.intersection(clip)
+    let chromeSubrole = (depth <= 2 && !insideScrollOrWeb) ? subrole : nil
+    if acceptsHintCenter(center, visible: clip, subrole: chromeSubrole) {
+      if clipped.isNull || (!clip.containsInclusive(center) && chromeSubrole != nil) {
+        return frame
+      }
+      return clipped
+    }
+    let allowsPartial =
+      isTextInput
+      || frame.height > clip.height * 0.4
+      || frame.width > clip.width * 0.4
+    guard allowsPartial,
+      !clipped.isNull,
+      clipped.width >= 12,
+      clipped.height >= 12
+    else { return nil }
+    return clipped
+  }
+
+  /// Whether an `AXList` represents an interactive ARIA `role="listbox"`
+  /// (Chromium uses no subrole; Gecko uses `AXUnknown`), as opposed to a
+  /// static content/description list (`AXContentList`, `AXDescriptionList`).
+  static func isListboxContainer(role: String?, subrole: String?) -> Bool {
+    guard role == "AXList" else { return false }
+    guard let subrole, !subrole.isEmpty else { return true }
+    return subrole == "AXUnknown"
+  }
+
+  /// Pure Tier-1 admission rule for confirmed vs pending targets.
+  static func admissionDecision(
+    role: String,
+    subrole: String? = nil,
+    enabled: Bool,
+    insideWebArea: Bool,
+    insideAdmittedRow: Bool,
+    insideIOSContent: Bool,
+    isTextInput: Bool,
+    isEditableGroup: Bool,
+    isExtensionPopupPressRole: Bool,
+    isAppWebPressContainer: Bool,
+    isListboxOption: Bool = false
+  ) -> AdmissionDecision {
+    let isRowOrCell = role == "AXRow" || role == "AXCell"
+    let isOutlineRow = role == "AXRow" && subrole == "AXOutlineRow"
+    if enabled {
+      if isOutlineRow || isListboxOption {
+        return .confirmed
+      }
+      if !isEditableGroup
+        && (role == "AXImage"
+          || (insideWebArea && isRowOrCell)
+          || (!insideWebArea && insideAdmittedRow && role == "AXCell")
+          || isExtensionPopupPressRole
+          || isAppWebPressContainer)
+      {
+        return .pending(.pressAction)
+      }
+      if isTextInput, insideIOSContent {
+        return .pending(.keyboardFocus)
+      }
+      return .confirmed
+    }
+    if isRowOrCell {
+      return .pending(.pressAction)
+    }
+    return .reject
+  }
+
+  /// Anchor rect for a wrapped multi-line web link using its first character's
+  /// bounds intersected with `visibleFrame`, so badge placement and click aim
+  /// land on the visible first line instead of empty union whitespace.
+  static func multilineAnchorRect(
+    frame: CGRect, visibleFrame: CGRect, firstChar: CGRect?
+  ) -> CGRect? {
+    guard let firstChar,
+      frame.height > firstChar.height * 1.5
+    else { return nil }
+    let visFirst = firstChar.intersection(visibleFrame)
+    guard !visFirst.isNull, visFirst.width > 0, visFirst.height >= 4 else { return nil }
+    let width = min(visibleFrame.maxX - visFirst.minX, max(visFirst.width, 40))
+    guard width > 0 else { return nil }
+    return CGRect(x: visFirst.minX, y: visFirst.minY, width: width, height: visFirst.height)
+  }
+
+  /// Close, default, and cancel buttons the window exposes only as attributes,
+  /// read in one batched IPC instead of three. A button that is already a
+  /// child is left to the ordinary walk.
   private static func windowChromeButtons(
     missingFrom children: [AXUIElement], of window: AXUIElement
   ) -> [AXUIElement] {
+    guard let values = AXBatchValues.read(window, attributes: windowChromeAttrs, expectedCount: 3)
+    else { return [] }
     var extra: [AXUIElement] = []
-    for name in windowChromeAttributes {
-      guard let button = elementAttribute(window, name) else { continue }
+    for index in 0..<3 {
+      guard let button = values.element(index) else { continue }
       let alreadyListed =
         children.contains { CFEqual($0, button) } || extra.contains { CFEqual($0, button) }
       if alreadyListed { continue }
@@ -975,121 +1926,300 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     return extra
   }
 
-  private func walk(
-    _ element: AXUIElement,
-    depth: Int,
-    environment: WalkEnvironment,
-    insideClickable: Bool,
-    insideWebArea: Bool,
-    insideExtensionDocument: Bool,
-    insideIOSContent: Bool,
-    idPrefix: String,
-    fanoutBudget: Int,
-    state: inout WalkState
+  /// Flat bounded parallel walk preserving exact DFS pre-order.
+  ///
+  /// Selectively expands structural container chains (`AXWindow -> AXGroup ->
+  /// AXTabPanel -> AXScrollArea -> AXWebArea`) up to depth 8 — ignoring leaf /
+  /// tab-strip counts in sibling subtrees like `AXTabGroup` — so `AXWebArea`'s
+  /// direct children fan out evenly across all `maxWalkWorkers` (6) workers
+  /// while preserving exact DFS pre-order.
+  private func walkRootsFlat(
+    _ roots: [AXUIElement], environment: WalkEnvironment
+  ) -> WalkState {
+    var frontier: [FrontierEntry] = roots.enumerated().map { index, root in
+      .pending(
+        WalkItem(
+          element: root,
+          depth: 0,
+          insideClickable: false,
+          insideWebArea: false,
+          insideScrollArea: false,
+          insideExtensionDocument: false,
+          insideIOSContent: false,
+          insideAdmittedRow: false,
+          insideTextInput: false,
+          insideListbox: false,
+          clipRect: environment.visible,
+          idPrefix: index == 0 ? "r" : "r\(index)",
+          expandableInFrontier: true))
+    }
+
+    for round in 0..<Self.maxFrontierExpandDepth {
+      if environment.isCancelled { return WalkState() }
+      var expandPositions: [Int] = []
+      var webAreaPendingCount = 0
+      for (idx, entry) in frontier.enumerated() {
+        if case .pending(let item) = entry {
+          if item.insideWebArea { webAreaPendingCount += 1 }
+          if item.expandableInFrontier && item.depth < Self.maxFrontierExpandDepth {
+            expandPositions.append(idx)
+          }
+        }
+      }
+      if expandPositions.isEmpty { break }
+      // Stop expanding if the structural container frontier itself fans out
+      // past 48 nodes (sibling tab strips and toolbars are already excluded
+      // via `expandableInFrontier == false`).
+      if round > 0, expandPositions.count > 48 { break }
+      // Once `AXWebArea` content is already split across at least
+      // `maxWalkWorkers` pending subtrees, stop expanding `insideWebArea`
+      // containers so workers immediately start draining them in parallel.
+      if webAreaPendingCount >= Self.maxWalkWorkers {
+        expandPositions.removeAll { pos in
+          if case .pending(let item) = frontier[pos], item.insideWebArea { return true }
+          return false
+        }
+        if expandPositions.isEmpty { break }
+      }
+
+      let itemsToExpand = expandPositions.map { pos -> WalkItem in
+        guard case .pending(let item) = frontier[pos] else {
+          preconditionFailure("expected pending frontier entry")
+        }
+        return item
+      }
+
+      var expanded = [
+        (confirmed: [AdmittedTarget], pending: [AdmittedTarget], children: [WalkItem])
+      ](
+        repeating: ([], [], []), count: itemsToExpand.count)
+      if itemsToExpand.count == 1 {
+        expanded[0] = visitSingleNode(
+          itemsToExpand[0], environment: environment, idSlot: "r\(round)")
+      } else {
+        let width = min(itemsToExpand.count, Self.maxWalkWorkers)
+        let cursor = OSAllocatedUnfairLock(initialState: 0)
+        expanded.withUnsafeMutableBufferPointer { buf in
+          nonisolated(unsafe) let slots = buf
+          DispatchQueue.concurrentPerform(iterations: width) { _ in
+            while !environment.isCancelled {
+              let i = cursor.withLock { next -> Int in
+                let current = next
+                next += 1
+                return current
+              }
+              guard i < itemsToExpand.count else { break }
+              slots[i] = self.visitSingleNode(
+                itemsToExpand[i], environment: environment, idSlot: "e\(round)n\(i)")
+            }
+          }
+        }
+      }
+      if environment.isCancelled { return WalkState() }
+
+      var nextFrontier: [FrontierEntry] = []
+      nextFrontier.reserveCapacity(frontier.count + expanded.reduce(0) { $0 + $1.children.count })
+      var expandIdx = 0
+      for (pos, entry) in frontier.enumerated() {
+        if expandIdx < expandPositions.count, expandPositions[expandIdx] == pos {
+          let result = expanded[expandIdx]
+          expandIdx += 1
+          if !result.confirmed.isEmpty || !result.pending.isEmpty {
+            nextFrontier.append(.resolved(confirmed: result.confirmed, pending: result.pending))
+          }
+          for (childIdx, child) in result.children.enumerated() {
+            let childPrefix =
+              child.idPrefix == "r" ? "f\(round)c\(childIdx)" : "\(child.idPrefix)c\(childIdx)"
+            nextFrontier.append(
+              .pending(
+                WalkItem(
+                  element: child.element,
+                  depth: child.depth,
+                  insideClickable: child.insideClickable,
+                  insideWebArea: child.insideWebArea,
+                  insideScrollArea: child.insideScrollArea,
+                  insideExtensionDocument: child.insideExtensionDocument,
+                  insideIOSContent: child.insideIOSContent,
+                  insideAdmittedRow: child.insideAdmittedRow,
+                  insideTextInput: child.insideTextInput,
+                  insideListbox: child.insideListbox,
+                  clipRect: child.clipRect,
+                  idPrefix: childPrefix,
+                  expandableInFrontier: child.expandableInFrontier)))
+          }
+        } else {
+          nextFrontier.append(entry)
+        }
+      }
+      frontier = nextFrontier
+    }
+
+    if environment.isCancelled { return WalkState() }
+
+    var remainingPositions: [Int] = []
+    var remainingItems: [WalkItem] = []
+    for (pos, entry) in frontier.enumerated() {
+      if case .pending(let item) = entry {
+        remainingPositions.append(pos)
+        remainingItems.append(item)
+      }
+    }
+
+    var subtreeResults = [WalkState](repeating: WalkState(), count: remainingItems.count)
+    if remainingItems.count == 1 {
+      var local = WalkState()
+      walkSubtreeSerial(remainingItems[0], environment: environment, idPrefix: "w0", state: &local)
+      subtreeResults[0] = local
+    } else if remainingItems.count > 1 {
+      let workItems = remainingItems
+      let width = min(workItems.count, Self.maxWalkWorkers)
+      let cursor = OSAllocatedUnfairLock(initialState: 0)
+      subtreeResults.withUnsafeMutableBufferPointer { buf in
+        nonisolated(unsafe) let slots = buf
+        DispatchQueue.concurrentPerform(iterations: width) { _ in
+          while !environment.isCancelled {
+            let i = cursor.withLock { next -> Int in
+              let current = next
+              next += 1
+              return current
+            }
+            guard i < workItems.count else { break }
+            var local = WalkState()
+            self.walkSubtreeSerial(
+              workItems[i], environment: environment, idPrefix: "w\(i)", state: &local)
+            slots[i] = local
+          }
+        }
+      }
+    }
+    if environment.isCancelled { return WalkState() }
+
+    var merged = WalkState()
+    var subIdx = 0
+    for (pos, entry) in frontier.enumerated() {
+      if subIdx < remainingPositions.count, remainingPositions[subIdx] == pos {
+        merged.confirmed.append(contentsOf: subtreeResults[subIdx].confirmed)
+        merged.pending.append(contentsOf: subtreeResults[subIdx].pending)
+        subIdx += 1
+      } else if case .resolved(let confirmed, let pending) = entry {
+        merged.confirmed.append(contentsOf: confirmed)
+        merged.pending.append(contentsOf: pending)
+      }
+    }
+    return merged
+  }
+
+  /// Visit one node during shallow frontier expansion, returning any admitted
+  /// target on that node plus its direct children to walk.
+  private func visitSingleNode(
+    _ item: WalkItem, environment: WalkEnvironment, idSlot: String
+  ) -> (confirmed: [AdmittedTarget], pending: [AdmittedTarget], children: [WalkItem]) {
+    var local = WalkState()
+    let children = inspectNode(item, environment: environment, idPrefix: idSlot, state: &local)
+    return (local.confirmed, local.pending, children)
+  }
+
+  private func walkSubtreeSerial(
+    _ root: WalkItem, environment: WalkEnvironment, idPrefix: String, state: inout WalkState
   ) {
-    var worklist = AXTraversalWorklist(
-      root: WalkItem(
-        element: element,
-        depth: depth,
-        insideClickable: insideClickable,
-        insideWebArea: insideWebArea,
-        insideExtensionDocument: insideExtensionDocument,
-        insideIOSContent: insideIOSContent,
-        idPrefix: idPrefix,
-        fanoutBudget: fanoutBudget))
-    while let item = worklist.pop() {
-      walkNode(item, environment: environment, worklist: &worklist, state: &state)
+    var worklist = AXTraversalWorklist(root: root)
+    while !environment.isCancelled, let item = worklist.pop() {
+      let children = inspectNode(item, environment: environment, idPrefix: idPrefix, state: &state)
+      if !children.isEmpty {
+        worklist.appendForDepthFirstVisit(children) { $0 }
+      }
     }
   }
 
-  private func walkNode(
+  /// Tier-1 inspection of a single AX node: reads only lightweight geometry and
+  /// structure attributes (`walkAttrs`), prunes `hidden == true` and offscreen
+  /// native subtrees before descending, admits targets without fetching ARIA
+  /// strings, and returns child `WalkItem`s to visit.
+  private func inspectNode(
     _ item: WalkItem,
     environment: WalkEnvironment,
-    worklist: inout AXTraversalWorklist<WalkItem>,
+    idPrefix: String,
     state: inout WalkState
-  ) {
+  ) -> [WalkItem] {
     let screenH = environment.screenH
     let visible = environment.visible
+    let currentClip = item.clipRect
     let pid = environment.pid
-    let bundleIdentifier = environment.bundleIdentifier
     let element = item.element
     let depth = item.depth
     let insideClickable = item.insideClickable
     let insideWebArea = item.insideWebArea
+    let insideScrollArea = item.insideScrollArea
+    let insideScrollOrWeb = insideWebArea || insideScrollArea
     let insideExtensionDocument = item.insideExtensionDocument
     let insideIOSContent = item.insideIOSContent
-    let idPrefix = item.idPrefix
-    let fanoutBudget = item.fanoutBudget
+    let insideAdmittedRow = item.insideAdmittedRow
+    let insideTextInput = item.insideTextInput
+    let insideListbox = item.insideListbox
 
-    if depth > Self.maxDepth { return }
-    if state.confirmedTargets.count >= Self.maxTargets { return }
+    if depth > Self.maxDepth { return [] }
+    if state.confirmed.count >= Self.maxTargets { return [] }
 
-    var valuesRef: CFArray?
-    let err = AXUIElementCopyMultipleAttributeValues(
-      element,
-      Self.batchAttrs,
-      AXCopyMultipleAttributeOptions(rawValue: 0),
-      &valuesRef
-    )
-    guard err == .success, let vals = AXBatchValues(valuesRef) else { return }
+    guard let vals = AXBatchValues.read(element, attributes: Self.walkAttrs, expectedCount: 8)
+    else { return [] }
 
-    // Every per-node read below is a type-ID check on the batched CFArray;
-    // nothing is bridged into Swift until the role gate admits the node.
+    // Prune hidden subtrees before decoding geometry or descending.
+    if vals.bool(5) == true { return [] }
+
     let role = vals.string(0)
     let posValue = vals.axValue(1)
     let sizeValue = vals.axValue(2)
     let enabled = vals.bool(3) ?? true
     let allChildren = vals.elements(4)
-    let hidden = vals.bool(9) ?? false
-    let subrole = vals.string(10)
-    // Decoded once; every gate below and the offscreen prune read this.
+    let subrole = vals.string(6)
+    let editable = vals.bool(7)
+    let isEditable = editable == true
+
     let frame: CGRect? =
       if let posValue, let sizeValue {
         Self.frameFromAX(pos: posValue, size: sizeValue, screenH: screenH)
       } else {
         nil
       }
-    // The URL is read for every node: an extension document's scheme marks
-    // the subtree, and the AXWebArea that carries it is visited before
-    // `insideWebArea` is set. It is one CFURL type check plus a prefix test.
-    let url = vals.url(8) ?? vals.url(11)
-    let currentOrAncestorInsideExtensionDocument =
-      insideExtensionDocument || Self.isExtensionDocumentURL(url)
 
-    // Role allowlist: web pages use the narrower Vimium-equivalent set
-    // (true semantic controls only); native apps use the broader set
-    // (rows, cells, disclosure triangles, icon-only AXImage buttons).
-    // Disabled elements never hint — they're visible but inert, and
-    // the user would just click into a no-op.
-    //
-    // Electron apps (Slack, Discord, etc.) render their entire UI inside
-    // an `AXWebArea`, so the strict web allowlist would skip their
-    // list/row chrome. Admit `AXRow`/`AXCell` here too — the
-    // `isRowOrCell` branch below routes them through the deferred
-    // `AXPress` check, so decorative HTML table cells (no press action)
-    // are filtered out while genuine click targets like Slack channels
-    // come through.
+    // Only inspect URL/Document on the window root or top-level document
+    // containers (`AXWebArea` / `AXDocument`) outside an already-entered web
+    // area — nested `<iframe>` documents inside a regular page are never
+    // browser-extension popups.
+    let currentOrAncestorInsideExtensionDocument: Bool
+    if insideExtensionDocument {
+      currentOrAncestorInsideExtensionDocument = true
+    } else if !insideWebArea && (depth == 0 || role == "AXWebArea" || role == "AXDocument") {
+      currentOrAncestorInsideExtensionDocument = Self.isExtensionDocumentURL(
+        Self.readURLOrDocument(of: element))
+    } else {
+      currentOrAncestorInsideExtensionDocument = false
+    }
+
     let isRowOrCellRole = role == "AXRow" || role == "AXCell"
+    let isOutlineRow = role == "AXRow" && subrole == "AXOutlineRow"
+    let isListboxOption =
+      insideWebArea && insideListbox
+      && (role == "AXStaticText" || role == "AXGroup" || role == "AXListItem"
+        || role == "AXOption")
+    let isEditableGroup = role == "AXGroup" && !insideTextInput && isEditable
+    let isSearchFieldStaticText = role == "AXStaticText" && subrole == "AXSearchField"
+    let isTextInput =
+      isEditableGroup
+      || EditableTextClassifier.isTextInput(
+        role: role,
+        subrole: subrole,
+        editable: role.map(EditableTextClassifier.textInputRoles.contains) == true ? editable : nil)
     let isExtensionPopupPressRole =
       insideWebArea
       && currentOrAncestorInsideExtensionDocument
       && (role.map { Self.webExtensionPopupPressRoles.contains($0) } ?? false)
-    // An app whose whole UI is a web view (Electron and other wrappers) makes
-    // its cards, list entries and clickable rows plain `AXGroup`/`AXListItem`
-    // elements with a press action — Slack's Activity feed, for one. A
-    // browser page keeps the Vimium-style allowlist above; an app's own web UI
-    // admits these through the deferred press check, sized like a control
-    // rather than a page region, and ranked below every semantic control in
-    // dedup so a wrapper never displaces the link it wraps.
     var isAppWebPressContainer = false
-    if insideWebArea, !environment.webAreasArePages,
+    if insideWebArea, !isListboxOption,
       let role, Self.webAppPressContainerRoles.contains(role), let frame
     {
       isAppWebPressContainer = Self.pressContainerFits(frame, in: visible)
     }
-    // A UIKit app (Mac Catalyst, iPad) makes each conversation row or message
-    // one leaf `AXStaticText` (`IOSContent.cellRole`); sized like a control,
-    // it is the click target, ranked below semantic controls in dedup.
     var isIOSContentCell = false
     if insideIOSContent, !insideWebArea, role == IOSContent.cellRole,
       allChildren?.isEmpty ?? true, let frame
@@ -1099,130 +2229,172 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     let baseAllowlist = insideWebArea ? Self.webClickableRoles : Self.roles
     var roleAllowed =
       role.map { baseAllowlist.contains($0) } ?? false
-      || (insideWebArea && isRowOrCellRole)
+      || (insideWebArea && isOutlineRow)
+      || (insideWebArea && !environment.webAreasArePages && isRowOrCellRole)
+      || isListboxOption
       || isExtensionPopupPressRole
       || isAppWebPressContainer
       || isIOSContentCell
-    // An image or UIKit text cell inside a button or link is that control's
-    // own content, already covered by its hint.
-    if roleAllowed, role == "AXImage" || isIOSContentCell, insideClickable {
+      || isEditableGroup
+      || isSearchFieldStaticText
+    if roleAllowed, !isSearchFieldStaticText, role == "AXImage" || isIOSContentCell,
+      insideClickable
+    {
       roleAllowed = false
     }
-    // Vimium-parity heuristic for AXLink-only: drop anchors smaller
-    // than 13x13. These are virtually always wrappers around a
-    // decorative CSS sprite or a hidden hit-region — HN-style upvote
-    // arrows, "..." pagination dots, etc. Firefox AX often propagates
-    // the child element's `title` attribute to the link, so an
-    // accessible-name check doesn't discriminate. Vimium skips them
-    // because the visible content (computed style) renders as
-    // invisible or non-pointer; we can't see CSS but the size is a
-    // reliable proxy (real icon links are 16x16+, real text links
-    // are taller than 13px).
     if roleAllowed, insideWebArea, role == "AXLink", let frame,
       frame.width < 13, frame.height < 13
     {
       roleAllowed = false
     }
-    // `enabled` is checked per-branch below rather than in this gate: a
-    // disabled row/cell can still be the real click target (see the
-    // row/cell branch), whereas every other disabled element stays inert.
-    if let frame,
-      Self.acceptsHintCenter(
-        CGPoint(x: frame.midX, y: frame.midY), visible: visible, subrole: subrole),
-      roleAllowed, !hidden
+
+    var admittedConfirmed = false
+    if let frame, roleAllowed,
+      let visibleFrame = Self.admittedVisibleFrame(
+        for: frame, in: currentClip, subrole: subrole, depth: depth,
+        insideScrollOrWeb: insideScrollOrWeb, isTextInput: isTextInput)
     {
-      state.idCounter += 1
-      // Only an admitted target bridges its strings out of the batch.
-      let title = vals.trimmedString(5)
-      let description = vals.trimmedString(6)
-      let valueText = vals.trimmedString(7)
-      let label = title ?? description ?? valueText
-      let captured = element
       let capturedRole = role ?? "AXUnknown"
-      // Browser tab strips report their entries either as native `AXTab` or as
-      // `AXRadioButton` / `AXButton` with subrole `AXTabButton` (Firefox +
-      // Chromium). Raising their priority signals the renderer to paint them in
-      // the accent style so the user can pick out tabs from a dense element grid
-      // at a glance.
       let isTabAnchor =
         capturedRole == "AXTab"
         || (subrole == "AXTabButton"
           && (capturedRole == "AXRadioButton" || capturedRole == "AXButton"))
-      let snapshot = AXHintTargetSnapshot(
-        role: capturedRole, subrole: subrole,
-        title: title, description: description,
-        value: valueText ?? vals.numberString(7),
-        url: url, enabled: enabled, hidden: hidden, frame: frame)
-      let resolveClickPoint: (CGPoint) -> CGPoint? = { preferred in
-        GeckoAccessibility.withTree(
-          pid: pid,
-          bundleIdentifier: bundleIdentifier
-        ) { _ in
-          Self.resolveHintPoint(
-            element: captured, captured: snapshot, preferred: preferred,
-            pid: pid, screenH: screenH, insideWebArea: insideWebArea)
-        }
-      }
-      let isTextInput = JumpTarget.isTextInput(role: capturedRole, subrole: subrole)
-      let candidate = JumpTarget(
-        id: "ax-\(pid)-\(idPrefix)-\(state.idCounter)",
-        frame: frame,
+      let isWindowChrome =
+        depth <= 2 && !insideScrollOrWeb
+        && (subrole.map { Self.windowChromeSubroles.contains($0) } ?? false)
+
+      let decision = Self.admissionDecision(
         role: capturedRole,
-        accessibilityLabel: label,
-        url: url,
-        pid: pid,
-        resolveClickPoint: resolveClickPoint,
+        subrole: subrole,
+        enabled: enabled,
+        insideWebArea: insideWebArea,
+        insideAdmittedRow: insideAdmittedRow,
+        insideIOSContent: insideIOSContent,
         isTextInput: isTextInput,
-        priority: isTabAnchor ? .urgent : .normal,
-        providerID: identifier
-      )
-      let isRowOrCell = capturedRole == "AXRow" || capturedRole == "AXCell"
-      if enabled {
-        // Icon-only AXImage buttons defer to the AXPress check (decorative
-        // images report no press action); web-area rows do the same so
-        // HTML <tr>/<td> stays filtered while Slack/Discord/Electron
-        // channel rows (which expose AXPress) come through; everything
-        // else is confirmed.
-        if role == "AXImage" || (insideWebArea && isRowOrCell) || isExtensionPopupPressRole
-          || isAppWebPressContainer
-        {
-          state.pendingTargets.append(PendingTarget(candidate: candidate, element: captured))
-        } else if isTextInput, insideIOSContent {
-          state.pendingTargets.append(
-            PendingTarget(candidate: candidate, element: captured, check: .keyboardFocus))
-        } else {
-          state.confirmedTargets.append(candidate)
-        }
-      } else if isRowOrCell {
-        // Virtualised list rows/cells frequently report enabled=false even
-        // when they are the real click target — Messages conversation rows
-        // do exactly this, which is why `f` surfaced no hints over the chat
-        // list. Admit them only when they actually expose AXPress so we
-        // recover the actionable rows without hinting genuinely inert UI.
-        state.pendingTargets.append(PendingTarget(candidate: candidate, element: captured))
+        isEditableGroup: isEditableGroup,
+        isExtensionPopupPressRole: isExtensionPopupPressRole,
+        isAppWebPressContainer: isAppWebPressContainer,
+        isListboxOption: isListboxOption)
+
+      switch decision {
+      case .reject:
+        break
+      case .confirmed:
+        admittedConfirmed = true
+        state.idCounter += 1
+        state.confirmed.append(
+          AdmittedTarget(
+            id: "ax-\(pid)-\(idPrefix)-\(state.idCounter)",
+            element: element,
+            frame: frame,
+            visibleFrame: visibleFrame,
+            clipRect: currentClip,
+            role: capturedRole,
+            subrole: subrole,
+            enabled: enabled,
+            insideWebArea: insideWebArea,
+            isTabAnchor: isTabAnchor,
+            isTextInput: isTextInput,
+            isWindowChrome: isWindowChrome,
+            pendingCheck: nil))
+      case .pending(let check):
+        state.idCounter += 1
+        state.pending.append(
+          AdmittedTarget(
+            id: "ax-\(pid)-\(idPrefix)-\(state.idCounter)",
+            element: element,
+            frame: frame,
+            visibleFrame: visibleFrame,
+            clipRect: currentClip,
+            role: capturedRole,
+            subrole: subrole,
+            enabled: enabled,
+            insideWebArea: insideWebArea,
+            isTabAnchor: isTabAnchor,
+            isTextInput: isTextInput,
+            isWindowChrome: isWindowChrome,
+            pendingCheck: check))
       }
     }
 
     // Descent pruning (`skipsOffscreenSubtree`): a native container wholly
-    // outside the visible clip is not walked; a web container always is.
+    // outside its active clip is not walked; a web container always is.
     if Self.skipsOffscreenSubtree(
-      frame: frame, visible: visible, depth: depth, insideWebArea: insideWebArea)
+      frame: frame, visible: currentClip, depth: depth, insideWebArea: insideWebArea)
     {
-      return
+      return []
     }
 
-    // Walk `kAXChildrenAttribute`, with a table's or outline's rows narrowed to
-    // its visible ones (`tableChildren`).
-    //
-    // **Single-attribute children fallback**: the batched IPC can
-    // occasionally drop `kAXChildrenAttribute` (returns an error
-    // placeholder in vals[4] instead of the real child list — Firefox's
-    // a11y does this for `AXTabPanel` under concurrent IPC contention).
-    // Re-query that one attribute on its own only for a placeholder: a
-    // genuinely empty child array is authoritative for every leaf, and
-    // re-querying leaves doubled the IPC count of a whole walk.
+    let nextClip = Self.childClipRect(
+      currentClip: currentClip,
+      role: role,
+      frame: frame,
+      insideWebArea: insideWebArea,
+      webAreasArePages: environment.webAreasArePages)
+
+    // Stage A web modal scoping: inside a top-level `AXWebArea`, when a
+    // topmost visible `AXApplicationDialog` / `AXApplicationAlertDialog` with
+    // `AXModal == true` covers non-trivial area, scope web discovery strictly
+    // to that modal subtree (both browsers and Electron web apps).
+    if role == "AXWebArea", !insideWebArea {
+      if nextClip.isNull || nextClip.isEmpty { return [] }
+      if let modal = Self.findActiveWebModal(
+        in: element,
+        directChildren: allChildren,
+        clipRect: nextClip,
+        screenH: screenH,
+        cancellationToken: environment.cancellationToken)
+      {
+        return [
+          WalkItem(
+            element: modal,
+            depth: depth + 1,
+            insideClickable: false,
+            insideWebArea: true,
+            insideScrollArea: insideScrollArea,
+            insideExtensionDocument: currentOrAncestorInsideExtensionDocument,
+            insideIOSContent: insideIOSContent,
+            insideAdmittedRow: false,
+            insideTextInput: false,
+            insideListbox: false,
+            clipRect: nextClip,
+            idPrefix: idPrefix,
+            expandableInFrontier: true)
+        ]
+      }
+    }
+
+    // In-process browser search fast path: when reaching a top-level browser
+    // page `AXWebArea` (outside extension popups), ask the browser engine for
+    // visible interactive controls and links via `AXUIElementsForSearchPredicate`
+    // in one IPC instead of traversing thousands of non-interactive DOM wrappers.
+    if role == "AXWebArea", !insideWebArea, environment.webAreasArePages,
+      !currentOrAncestorInsideExtensionDocument
+    {
+      if nextClip.isNull || nextClip.isEmpty { return [] }
+      if let found = Self.searchWebAreaTargets(
+        webArea: element,
+        clipRect: nextClip,
+        depth: depth + 1,
+        environment: environment,
+        idPrefix: idPrefix,
+        startCounter: state.idCounter)
+      {
+        state.idCounter += found.confirmed.count + found.pending.count
+        state.confirmed.append(contentsOf: found.confirmed)
+        state.pending.append(contentsOf: found.pending)
+        return []
+      }
+    }
+
+    // Single-attribute children fallback: restricted strictly to container
+    // roles and non-`.attributeUnsupported` placeholders so leaves never pay a
+    // wasted second IPC.
     var children: [AXUIElement] = allChildren ?? []
-    if allChildren == nil {
+    if allChildren == nil,
+      Self.shouldRetryMissingChildren(role: role),
+      vals.axError(4) != .attributeUnsupported
+    {
       var raw: CFTypeRef?
       if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &raw)
         == .success,
@@ -1235,120 +2407,394 @@ public final class AccessibilityProvider: FlashSource, Sendable {
       of: element,
       role: role,
       insideWebArea: insideWebArea,
+      webAreasArePages: environment.webAreasArePages,
       children: children)
-    // Only the window root carries the standard button attributes. Deeper
-    // nodes are controls and groups; asking them is a wasted IPC per element.
     if depth == 0 {
       children = Self.windowChromeButtons(missingFrom: children, of: element) + children
     }
+    guard !children.isEmpty else { return [] }
+
     let nowInsideClickable =
       insideClickable || (role.map { Self.clickableContainerRoles.contains($0) } ?? false)
     let nowInsideWebArea = insideWebArea || role == "AXWebArea"
+    let nowInsideScrollArea = insideScrollArea || role == "AXScrollArea"
     let nowInsideExtensionDocument = currentOrAncestorInsideExtensionDocument
     let nowInsideIOSContent = insideIOSContent || subrole == IOSContent.groupSubrole
+    let nowInsideAdmittedRow = insideAdmittedRow || (admittedConfirmed && role == "AXRow")
+    let nowInsideTextInput = insideTextInput || isTextInput
+    // Only direct children of an ARIA `role="listbox"` (`AXList` with no
+    // `AXContentList`/`AXDescriptionList` subrole; Gecko uses `AXUnknown`) are
+    // listbox options.
+    let childrenInsideListbox =
+      nowInsideWebArea && Self.isListboxContainer(role: role, subrole: subrole)
+    let nextDepth = depth + 1
+    let childrenExpandable: Bool
+    if let role, Self.frontierContainerRoles.contains(role) {
+      if nowInsideWebArea {
+        childrenExpandable = children.count < Self.maxWalkWorkers
+      } else {
+        childrenExpandable = true
+      }
+    } else {
+      childrenExpandable = false
+    }
 
-    // Concurrent fan-out fires at the first multi-child node on each
-    // walk path, up to `maxFanoutLevels` times per path. The original
-    // version fanned out only at depth 0 (the focused window's direct
-    // children), which left big subtrees serial — Firefox's content
-    // AXGroup, AWS Console's web area. Allowing one more fan-out level
-    // inside each depth-0 worker pipelines the IPC against the target
-    // app's main thread for those big subtrees too.
-    //
-    // The bottleneck is still the target app's main thread, so each
-    // fan-out level pays for itself only if the children would each
-    // generate a meaningful IPC stream. Two levels covers the typical
-    // case; deeper than that the dispatch overhead dominates. Single-
-    // child case falls through to the serial loop below.
-    if fanoutBudget > 0, children.count > 1 {
-      let captureInsideClickable = nowInsideClickable
-      let captureInsideWebArea = nowInsideWebArea
-      let captureInsideExtensionDocument = nowInsideExtensionDocument
-      let captureInsideIOSContent = nowInsideIOSContent
-      let captureDepth = depth
-      let captureIdPrefix = idPrefix
-      let captureNewBudget = fanoutBudget - 1
-      let childrenSnapshot = children
-      // Each worker writes only its own slot: the indices are disjoint so this
-      // is lock-free (mirrors `resolvePendingActionChecks`), AND the merge below
-      // runs in child order regardless of completion order. That determinism
-      // matters — `TargetFinalizer`'s dedup tiebreak keys off this ordering, so
-      // the old lock-based append (order = worker scheduling) could flip which
-      // of two equal-area overlapping targets survived dedup run-to-run.
-      var workerStates = [WalkState](repeating: WalkState(), count: childrenSnapshot.count)
-      // Bounded width: the target's AX server is single-threaded, so more
-      // than a handful of concurrent IPC streams only queue behind each
-      // other while exploding GCD threads. Each worker owns a strided set of
-      // child slots; the merge below still runs in child order.
-      let width = min(childrenSnapshot.count, Self.maxFanoutWidth)
-      workerStates.withUnsafeMutableBufferPointer { buf in
-        nonisolated(unsafe) let slots = buf
-        DispatchQueue.concurrentPerform(iterations: width) { worker in
-          for i in stride(from: worker, to: childrenSnapshot.count, by: width) {
-            var workerState = WalkState()
-            // Encode the fan-out level into the id prefix so ids stay
-            // unique across nested fan-out points. Outer fan-out emits
-            // "w0", "w1", ..., inner fan-out emits "<outerPrefix>w0", etc.
-            let childPrefix = captureIdPrefix == "r" ? "w\(i)" : "\(captureIdPrefix)w\(i)"
-            self.walk(
-              childrenSnapshot[i],
-              depth: captureDepth + 1,
-              environment: environment,
-              insideClickable: captureInsideClickable,
-              insideWebArea: captureInsideWebArea,
-              insideExtensionDocument: captureInsideExtensionDocument,
-              insideIOSContent: captureInsideIOSContent,
-              idPrefix: childPrefix,
-              fanoutBudget: captureNewBudget,
-              state: &workerState
-            )
-            slots[i] = workerState
+    return children.map { child in
+      WalkItem(
+        element: child,
+        depth: nextDepth,
+        insideClickable: nowInsideClickable,
+        insideWebArea: nowInsideWebArea,
+        insideScrollArea: nowInsideScrollArea,
+        insideExtensionDocument: nowInsideExtensionDocument,
+        insideIOSContent: nowInsideIOSContent,
+        insideAdmittedRow: nowInsideAdmittedRow,
+        insideTextInput: nowInsideTextInput,
+        insideListbox: childrenInsideListbox,
+        clipRect: nextClip,
+        idPrefix: idPrefix,
+        expandableInFrontier: childrenExpandable)
+    }
+  }
+
+  /// Predicate passed to `AXUIElementsForSearchPredicate` on browser page
+  /// `AXWebArea`s (`AXVisibleOnly: true`). Using `AXAnyTypeSearchKey` executes
+  /// a single in-process visible-element pass inside Gecko/WebKit/Chromium so
+  /// controls omitted by narrower search keys (no-tabindex `AXMenuItem`,
+  /// plain `contenteditable` `AXTextArea`, `AXRow/AXOutlineRow` treeitems,
+  /// `AXList` listbox options, and `onclick` `AXGroup`/`AXListItem` targets)
+  /// are never silently dropped before Tier-1 filtering.
+  nonisolated(unsafe) private static let webAreaSearchPredicate: CFDictionary =
+    [
+      "AXDirection": "AXDirectionNext",
+      "AXImmediateDescendantsOnly": false,
+      "AXResultsLimit": -1,
+      "AXSearchKey": "AXAnyTypeSearchKey",
+      "AXVisibleOnly": true,
+    ] as CFDictionary
+
+  static let webModalSubroles: Set<String> = [
+    "AXApplicationDialog",
+    "AXApplicationAlertDialog",
+  ]
+  static let minimumWebModalWidth: CGFloat = 100
+  static let minimumWebModalHeight: CGFloat = 60
+
+  /// Pure Stage A web-modal qualification predicate: requires non-hidden,
+  /// `AXModal == true`, dialog/alertdialog subrole, and non-trivial visible
+  /// area inside `clipRect`.
+  static func isQualifyingWebModal(
+    subrole: String?,
+    isModal: Bool,
+    hidden: Bool,
+    frame: CGRect?,
+    clipRect: CGRect
+  ) -> Bool {
+    guard !hidden, isModal,
+      let subrole, webModalSubroles.contains(subrole),
+      let frame, !frame.isNull, !frame.isEmpty
+    else { return false }
+    let visible = frame.intersection(clipRect)
+    return !visible.isNull
+      && visible.width >= minimumWebModalWidth
+      && visible.height >= minimumWebModalHeight
+  }
+
+  /// Pure topmost web-modal selector over an ordered list of candidates (DOM
+  /// paint order: later entries sit on top of earlier ones).
+  static func selectTopmostWebModal<Element>(
+    candidates: [Element],
+    qualifies: (Element) -> Bool
+  ) -> Element? {
+    candidates.reversed().first(where: qualifies)
+  }
+
+  private static let webModalScanWrapperRoles: Set<String> = [
+    "AXGroup", "AXGenericContainer", "AXSection", "AXUnknown", "AXWebArea",
+    "AXLandmarkMain", "AXLandmarkRegion", "AXDialog", "AXSheet", "AXScrollArea",
+  ]
+
+  /// Bounded reverse-order scan of shallow `AXWebArea` container descendants
+  /// to locate a topmost visible `AXApplicationDialog` / `AXApplicationAlertDialog`
+  /// with `AXModal == true` (covering native `<dialog>`, React/Radix/MUI portals).
+  private static func findActiveWebModal(
+    in webArea: AXUIElement,
+    directChildren: [AXUIElement]?,
+    clipRect: CGRect,
+    screenH: CGFloat,
+    cancellationToken: WalkCancellationToken?
+  ) -> AXUIElement? {
+    let initialChildren = directChildren ?? AXAttribute.children(webArea)
+    guard !initialChildren.isEmpty else { return nil }
+    var budget = 32
+
+    func sampledReversed(_ children: [AXUIElement]) -> [AXUIElement] {
+      guard children.count > 10 else { return Array(children.reversed()) }
+      // Portals almost always append at the end of `body`; also check the first
+      // two root wrappers (e.g. `#root` / `#app`) in case a modal lives there.
+      var out: [AXUIElement] = []
+      out.reserveCapacity(10)
+      for element in children.suffix(8).reversed() {
+        out.append(element)
+      }
+      for element in children.prefix(2).reversed() {
+        out.append(element)
+      }
+      return out
+    }
+
+    func scan(children: [AXUIElement], depth: Int) -> AXUIElement? {
+      guard depth <= 4, budget > 0, cancellationToken?.isCancelled != true else { return nil }
+      for child in sampledReversed(children) {
+        guard budget > 0, cancellationToken?.isCancelled != true else { return nil }
+        budget -= 1
+        guard
+          let vals = AXBatchValues.read(
+            child, attributes: Self.webModalScanAttrs, expectedCount: 7)
+        else { continue }
+        let hidden = vals.bool(4) == true
+        if hidden { continue }
+        let role = vals.string(0)
+        let subrole = vals.string(1)
+        let isModal = vals.bool(5) == true
+        let frame: CGRect? =
+          if let pos = vals.axValue(2), let size = vals.axValue(3) {
+            Self.frameFromAX(pos: pos, size: size, screenH: screenH)
+          } else {
+            nil
+          }
+        let grandChildren = vals.elements(6) ?? []
+        if isQualifyingWebModal(
+          subrole: subrole, isModal: isModal, hidden: hidden, frame: frame, clipRect: clipRect)
+        {
+          if !grandChildren.isEmpty, let nested = scan(children: grandChildren, depth: depth + 1) {
+            return nested
+          }
+          return child
+        }
+        if depth < 4, !grandChildren.isEmpty,
+          let role, Self.webModalScanWrapperRoles.contains(role)
+        {
+          if let nested = scan(children: grandChildren, depth: depth + 1) {
+            return nested
           }
         }
       }
-      for workerState in workerStates {
-        state.confirmedTargets.append(contentsOf: workerState.confirmedTargets)
-        state.pendingTargets.append(contentsOf: workerState.pendingTargets)
-      }
-      return
+      return nil
     }
 
-    worklist.appendForDepthFirstVisit(children) { child in
-      WalkItem(
-        element: child,
-        depth: depth + 1,
-        insideClickable: nowInsideClickable,
-        insideWebArea: nowInsideWebArea,
-        insideExtensionDocument: nowInsideExtensionDocument,
-        insideIOSContent: nowInsideIOSContent,
-        idPrefix: idPrefix,
-        fanoutBudget: fanoutBudget)
+    return scan(children: initialChildren, depth: 1)
+  }
+
+  /// Pure `!insideTextInput` ancestor check for editable `AXGroup` candidates
+  /// returned by flat `AXUIElementsForSearchPredicate` queries.
+  static func hasTextInputAncestor<Element>(
+    of element: Element,
+    maxHops: Int = 12,
+    info: (Element) -> (role: String?, parent: Element?, editable: Bool)?
+  ) -> Bool {
+    var cursor = element
+    for _ in 0..<maxHops {
+      guard let current = info(cursor), let parent = current.parent else { return false }
+      guard let parentInfo = info(parent) else { return false }
+      if parentInfo.role == "AXWebArea" || parentInfo.role == "AXWindow"
+        || parentInfo.role == "AXApplication"
+      {
+        return false
+      }
+      if EditableTextClassifier.isTextInput(role: parentInfo.role, subrole: nil)
+        || (parentInfo.role == "AXGroup" && parentInfo.editable)
+      {
+        return true
+      }
+      cursor = parent
     }
+    return false
+  }
+
+  /// Query visible interactive web targets in-process via
+  /// `AXUIElementsForSearchPredicate` and read their lightweight geometry/role
+  /// batch in parallel across `maxWalkWorkers` workers (no `AXChildren`).
+  /// Returns `nil` when the browser engine does not support the parameterized
+  /// attribute so the caller seamlessly falls back to `walkRootsFlat`.
+  private static func searchWebAreaTargets(
+    webArea: AXUIElement,
+    clipRect: CGRect,
+    depth: Int,
+    environment: WalkEnvironment,
+    idPrefix: String,
+    startCounter: Int
+  ) -> (confirmed: [AdmittedTarget], pending: [AdmittedTarget])? {
+    var raw: CFTypeRef?
+    let status = AXUIElementCopyParameterizedAttributeValue(
+      webArea,
+      "AXUIElementsForSearchPredicate" as CFString,
+      webAreaSearchPredicate,
+      &raw)
+    guard status == .success, let found = raw as? [AXUIElement] else {
+      return nil
+    }
+    if found.isEmpty || environment.isCancelled { return ([], []) }
+
+    // Deduplicate identical AXUIElement handles while preserving document order.
+    var seen: [UInt: [AXUIElement]] = [:]
+    seen.reserveCapacity(found.count)
+    var unique: [AXUIElement] = []
+    unique.reserveCapacity(found.count)
+    for element in found {
+      let hash = CFHash(element)
+      if let bucket = seen[hash], bucket.contains(where: { CFEqual($0, element) }) {
+        continue
+      }
+      seen[hash, default: []].append(element)
+      unique.append(element)
+    }
+
+    let uniqueElements = unique
+    let screenH = environment.screenH
+    let pid = environment.pid
+    let editableParentCache = AXEditableParentCache()
+    var slots = [[AdmittedTarget]](repeating: [], count: uniqueElements.count)
+    let width = min(uniqueElements.count, Self.maxWalkWorkers)
+    let cursor = OSAllocatedUnfairLock(initialState: 0)
+    slots.withUnsafeMutableBufferPointer { buf in
+      nonisolated(unsafe) let targetSlots = buf
+      DispatchQueue.concurrentPerform(iterations: width) { _ in
+        while !environment.isCancelled {
+          let idx = cursor.withLock { next -> Int in
+            let current = next
+            next += 1
+            return current
+          }
+          guard idx < uniqueElements.count else { break }
+          let element = uniqueElements[idx]
+          guard
+            let vals = AXBatchValues.read(
+              element, attributes: Self.webSearchAttrs, expectedCount: 7)
+          else { continue }
+          if vals.bool(4) == true { continue }
+          guard let role = vals.string(0) else { continue }
+          let enabled = vals.bool(3) ?? true
+          guard enabled else { continue }
+          let subrole = vals.string(5)
+          let editable = vals.bool(6)
+          let isEditable = editable == true
+
+          // ARIA `role="listbox"` (`AXList` with nil/empty/`AXUnknown` subrole):
+          // Chromium and Gecko expose `<div role="option">` children as
+          // `AXStaticText`/`AXGroup` rather than `AXOption`. Admit direct
+          // non-allowlisted option children here without paying parent lookups
+          // on every text node.
+          if Self.isListboxContainer(role: role, subrole: subrole) {
+            var listboxTargets: [AdmittedTarget] = []
+            for (childIdx, child) in AXAttribute.children(element).enumerated() {
+              guard
+                let childVals = AXBatchValues.read(
+                  child, attributes: Self.webSearchAttrs, expectedCount: 7)
+              else { continue }
+              if childVals.bool(4) == true { continue }
+              guard let childRole = childVals.string(0),
+                !Self.webClickableRoles.contains(childRole),
+                childRole == "AXStaticText" || childRole == "AXGroup" || childRole == "AXListItem"
+                  || childRole == "AXOption",
+                childVals.bool(3) ?? true,
+                let cPos = childVals.axValue(1), let cSize = childVals.axValue(2),
+                let cFrame = Self.frameFromAX(pos: cPos, size: cSize, screenH: screenH),
+                let cVis = Self.admittedVisibleFrame(
+                  for: cFrame, in: clipRect, subrole: childVals.string(5), depth: depth + 1,
+                  insideScrollOrWeb: true, isTextInput: false)
+              else { continue }
+              listboxTargets.append(
+                AdmittedTarget(
+                  id: "ax-\(pid)-\(idPrefix)-s\(startCounter + idx + 1)o\(childIdx + 1)",
+                  element: child,
+                  frame: cFrame,
+                  visibleFrame: cVis,
+                  clipRect: clipRect,
+                  role: childRole,
+                  subrole: childVals.string(5),
+                  enabled: true,
+                  insideWebArea: true,
+                  isTabAnchor: false,
+                  isTextInput: false,
+                  isWindowChrome: false,
+                  pendingCheck: nil))
+            }
+            if !listboxTargets.isEmpty {
+              targetSlots[idx] = listboxTargets
+            }
+            continue
+          }
+
+          let isOutlineRow = role == "AXRow" && subrole == "AXOutlineRow"
+          let isEditableGroup =
+            role == "AXGroup" && isEditable
+            && !Self.hasTextInputAncestor(of: element, info: editableParentCache.info(of:))
+          let isSearchFieldStaticText = role == "AXStaticText" && subrole == "AXSearchField"
+          let isTextInput =
+            isEditableGroup
+            || EditableTextClassifier.isTextInput(
+              role: role,
+              subrole: subrole,
+              editable: EditableTextClassifier.textInputRoles.contains(role) ? editable : nil)
+          let isConfirmedRole =
+            Self.webClickableRoles.contains(role)
+            || isOutlineRow
+            || isEditableGroup
+            || isSearchFieldStaticText
+          let isPressCandidate =
+            !isConfirmedRole && Self.webAppPressContainerRoles.contains(role)
+          guard isConfirmedRole || isPressCandidate else { continue }
+          guard let posValue = vals.axValue(1), let sizeValue = vals.axValue(2),
+            let frame = Self.frameFromAX(pos: posValue, size: sizeValue, screenH: screenH)
+          else { continue }
+          if isPressCandidate, !Self.pressContainerFits(frame, in: clipRect) { continue }
+          if role == "AXLink", frame.width < 13, frame.height < 13 { continue }
+          guard
+            let visibleFrame = Self.admittedVisibleFrame(
+              for: frame, in: clipRect, subrole: subrole, depth: depth,
+              insideScrollOrWeb: true, isTextInput: isTextInput)
+          else { continue }
+          let isTabAnchor =
+            role == "AXTab"
+            || (subrole == "AXTabButton" && (role == "AXRadioButton" || role == "AXButton"))
+          targetSlots[idx] = [
+            AdmittedTarget(
+              id: "ax-\(pid)-\(idPrefix)-s\(startCounter + idx + 1)",
+              element: element,
+              frame: frame,
+              visibleFrame: visibleFrame,
+              clipRect: clipRect,
+              role: role,
+              subrole: subrole,
+              enabled: enabled,
+              insideWebArea: true,
+              isTabAnchor: isTabAnchor,
+              isTextInput: isTextInput,
+              isWindowChrome: false,
+              pendingCheck: isPressCandidate ? .pressAction : nil)
+          ]
+        }
+      }
+    }
+    if environment.isCancelled { return ([], []) }
+    var confirmed: [AdmittedTarget] = []
+    var pending: [AdmittedTarget] = []
+    confirmed.reserveCapacity(uniqueElements.count)
+    for bucket in slots {
+      for item in bucket {
+        if item.pendingCheck == nil {
+          confirmed.append(item)
+        } else {
+          pending.append(item)
+        }
+      }
+    }
+    return (confirmed, pending)
   }
 
   /// Whether the walk skips an element and its whole subtree for lying outside
   /// the visible clip.
-  ///
-  /// A native element whose frame lies wholly outside the clip cannot contain
-  /// an on-screen target: a native container lays its children out within its
-  /// own bounds, and the capture gate already rejects anything outside
-  /// `visible` — so skipping the subtree changes no hint output, it only
-  /// avoids the per-node batch IPC for descendants that would all be discarded
-  /// anyway. This is what makes Notes (and any long native list) usable: Notes
-  /// exposes its whole note list — ~300 rows, ~2500 AX nodes — and answers AX
-  /// ~0.4ms a node, so an unpruned walk pinned Notes' AX main thread for 1–2s
-  /// on every focus change. Pruning the scrolled-off rows cuts the walk
-  /// ~2500 → ~470 nodes.
-  ///
-  /// Never inside a web area: fixed positioning, CSS transforms and
-  /// `overflow: visible` let a web node render outside its ancestor's reported
-  /// frame. Gecko reports a footer's own box far below the page while the
-  /// `position: fixed` link inside it sits on screen, and Chromium clips
-  /// offscreen nodes to the viewport, zero-height strips along its edge that
-  /// are never skippable (see "Experiment: pruning offscreen web subtrees" in
-  /// docs/performance.md). The root (`depth == 0`) and a frameless or
-  /// zero-size container are always walked: their children may carry the real
-  /// geometry.
   static func skipsOffscreenSubtree(
     frame: CGRect?, visible: CGRect, depth: Int, insideWebArea: Bool
   ) -> Bool {
@@ -1356,53 +2802,235 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     return !visible.intersects(frame)
   }
 
-  /// Parallel resolution of the one IPC each tentative target the walker
-  /// bookkept during tree descent still needs (see `PendingCheck`). Each
-  /// read is independent so they can run concurrently, bounded by the
-  /// target app's main-thread service rate (and
-  /// `DispatchQueue.concurrentPerform`'s thread pool sizing).
-  ///
-  /// The walk previously paid this IPC inline per element — for AWS
-  /// Console (every page-tree AXGroup exposes `AXPress`) that doubled
-  /// the IPC count. Deferring and parallelising trims ~30–40 % off the
-  /// web-heavy-app walk wall time.
-  private func resolvePendingActionChecks(_ pending: [PendingTarget]) -> [JumpTarget] {
-    if pending.isEmpty { return [] }
-    // Per-iteration write into a one-byte enum buffer is byte-aligned and
-    // the indices are disjoint, so this is safe without locking.
-    // (Concurrent reads of `pending` are also safe — it's a value
-    // type, never mutated during the parallel pass.)
-    var outcomes = [PendingOutcome](repeating: .drop, count: pending.count)
-    outcomes.withUnsafeMutableBufferPointer { buf in
-      nonisolated(unsafe) let slots = buf
-      DispatchQueue.concurrentPerform(iterations: pending.count) { i in
-        switch pending[i].check {
-        case .pressAction:
-          slots[i] = AXClick.hasPressAction(pending[i].element) ? .keep : .drop
-        case .keyboardFocus:
-          slots[i] =
-            IOSContent.canTakeKeyboardFocus(pending[i].element) ? .keep : .keepAsText
+  struct PreDedupCandidate {
+    let frame: CGRect
+    let semanticTier: Int
+    let isGenericContainer: Bool
+    let isTextInput: Bool
+    let isPressAction: Bool
+
+    init(frame: CGRect, semanticTier: Int, isPressAction: Bool) {
+      self.frame = frame
+      self.semanticTier = semanticTier
+      self.isGenericContainer = semanticTier >= 4
+      self.isTextInput = semanticTier == 0
+      self.isPressAction = isPressAction
+    }
+
+    init(
+      frame: CGRect,
+      isGenericContainer: Bool,
+      isTextInput: Bool,
+      isPressAction: Bool
+    ) {
+      let tier = isTextInput ? 0 : (isGenericContainer ? 4 : 1)
+      self.init(frame: frame, semanticTier: tier, isPressAction: isPressAction)
+    }
+  }
+
+  /// Indexes in `pending` that are NOT already strictly shadowed by a
+  /// confirmed target under `TargetFinalizer`'s 5-tier substantial-overlap and
+  /// padded-wrapper rules. Dropping shadowed `.pressAction` candidates before
+  /// calling `AXUIElementCopyActionNames` saves hundreds of AX IPCs on
+  /// Electron/web wrappers without altering finalizer output.
+  static func unshadowedPendingIndices(
+    confirmed: [PreDedupCandidate],
+    pending: [PreDedupCandidate]
+  ) -> [Int] {
+    guard !confirmed.isEmpty, !pending.isEmpty else { return Array(pending.indices) }
+    let cellSize: CGFloat = 256
+    func gridKey(_ x: Int, _ y: Int) -> Int64 {
+      (Int64(x) << 32) | (Int64(y) & 0xffff_ffff)
+    }
+    func bucketRange(_ rect: CGRect) -> (xMin: Int, xMax: Int, yMin: Int, yMax: Int)? {
+      let left = (rect.minX / cellSize).rounded(.down)
+      let right = (rect.maxX / cellSize).rounded(.down)
+      let bottom = (rect.minY / cellSize).rounded(.down)
+      let top = (rect.maxY / cellSize).rounded(.down)
+      guard (right - left + 1) * (top - bottom + 1) <= 256,
+        let xMin = Int(exactly: left), let xMax = Int(exactly: right),
+        let yMin = Int(exactly: bottom), let yMax = Int(exactly: top)
+      else { return nil }
+      return (xMin, xMax, yMin, yMax)
+    }
+    func confirmedBeats(_ c: PreDedupCandidate, _ p: PreDedupCandidate) -> Bool {
+      // Never pre-drop a semantic pending candidate when both are tier <= 1:
+      // Tier-2 URL/label/PopUpButton protections haven't been read yet.
+      if c.semanticTier <= 1 && p.semanticTier <= 1 { return false }
+      let inter = c.frame.intersection(p.frame)
+      guard !inter.isNull else { return false }
+      let cArea = max(0, c.frame.width) * max(0, c.frame.height)
+      let pArea = max(0, p.frame.width) * max(0, p.frame.height)
+      let smaller = min(cArea, pArea)
+      let larger = max(cArea, pArea)
+      guard smaller > 0, larger > 0, larger.isFinite else { return false }
+      let interArea = inter.width * inter.height
+      if interArea / smaller > 0.6 && smaller / larger > 0.5 {
+        if c.semanticTier != p.semanticTier {
+          return c.semanticTier < p.semanticTier
+        }
+        return cArea <= pArea
+      }
+      if p.semanticTier == 4 && c.semanticTier <= 1 {
+        if interArea / cArea > 0.85,
+          p.frame.width - c.frame.width <= 32,
+          p.frame.height - c.frame.height <= 24
+        {
+          return true
+        }
+      }
+      return false
+    }
+
+    var buckets: [Int64: [PreDedupCandidate]] = [:]
+    var oversized: [PreDedupCandidate] = []
+    for c in confirmed {
+      guard let range = bucketRange(c.frame) else {
+        oversized.append(c)
+        continue
+      }
+      for x in range.xMin...range.xMax {
+        for y in range.yMin...range.yMax {
+          buckets[gridKey(x, y), default: []].append(c)
         }
       }
     }
-    var out: [JumpTarget] = []
-    out.reserveCapacity(pending.count)
-    for (i, outcome) in outcomes.enumerated() {
-      switch outcome {
-      case .drop: continue
-      case .keep: out.append(pending[i].candidate)
-      case .keepAsText: out.append(pending[i].candidate.withTextInput(false))
+
+    var kept: [Int] = []
+    kept.reserveCapacity(pending.count)
+    for (index, p) in pending.enumerated() {
+      guard p.isPressAction else {
+        kept.append(index)
+        continue
       }
+      var shadowed = oversized.contains { confirmedBeats($0, p) }
+      if !shadowed, let range = bucketRange(p.frame) {
+        outer: for x in range.xMin...range.xMax {
+          for y in range.yMin...range.yMax {
+            guard let list = buckets[gridKey(x, y)] else { continue }
+            for c in list where confirmedBeats(c, p) {
+              shadowed = true
+              break outer
+            }
+          }
+        }
+      }
+      if !shadowed { kept.append(index) }
+    }
+    return kept
+  }
+
+  /// Tier-2 resolution: confirms pending targets (`AXPress` or UIKit keyboard
+  /// focus) and batch-fetches `Title`/`Description`/`Value`/`URL`/`Document`
+  /// ONLY for surviving targets in one flat bounded worker pool.
+  private func resolveTargets(
+    confirmed: [AdmittedTarget],
+    pending: [AdmittedTarget],
+    environment: WalkEnvironment
+  ) -> [JumpTarget] {
+    let total = confirmed.count + pending.count
+    guard total > 0 else { return [] }
+    let confirmedCount = confirmed.count
+    var resolved = [JumpTarget?](repeating: nil, count: total)
+    let width = min(total, Self.maxWalkWorkers)
+    let cursor = OSAllocatedUnfairLock(initialState: 0)
+    resolved.withUnsafeMutableBufferPointer { buf in
+      nonisolated(unsafe) let slots = buf
+      DispatchQueue.concurrentPerform(iterations: width) { _ in
+        while !environment.isCancelled {
+          let idx = cursor.withLock { next -> Int in
+            let current = next
+            next += 1
+            return current
+          }
+          guard idx < total else { break }
+          let item = idx < confirmedCount ? confirmed[idx] : pending[idx - confirmedCount]
+          var isTextInput = item.isTextInput
+          if let check = item.pendingCheck {
+            switch check {
+            case .pressAction:
+              guard AXClick.hasPressAction(item.element) else { continue }
+            case .keyboardFocus:
+              if !IOSContent.canTakeKeyboardFocus(item.element) {
+                isTextInput = false
+              }
+            }
+          }
+          if environment.isCancelled { break }
+          slots[idx] = self.materializeTarget(
+            item, isTextInput: isTextInput, environment: environment)
+        }
+      }
+    }
+    if environment.isCancelled { return [] }
+    var out: [JumpTarget] = []
+    out.reserveCapacity(total)
+    for target in resolved {
+      if let target { out.append(target) }
     }
     return out
   }
 
-  private enum PendingOutcome: UInt8 {
-    case drop
-    case keep
-    /// Kept as read-only text: a UIKit typing role that takes no keyboard
-    /// focus (a message bubble) is no typing surface.
-    case keepAsText
+  private func materializeTarget(
+    _ item: AdmittedTarget, isTextInput: Bool, environment: WalkEnvironment
+  ) -> JumpTarget {
+    let details = AXBatchValues.read(item.element, attributes: Self.detailAttrs, expectedCount: 5)
+    let title = details?.trimmedString(0)
+    let description = details?.trimmedString(1)
+    let valueText = details?.trimmedString(2)
+    let url = details?.url(3) ?? details?.url(4)
+    let label = title ?? description ?? valueText
+    let snapshot = AXHintTargetSnapshot(
+      role: item.role,
+      subrole: item.subrole,
+      title: title,
+      description: description,
+      value: valueText ?? details?.numberString(2),
+      url: url,
+      enabled: item.enabled,
+      hidden: false,
+      frame: item.frame)
+    var anchorRect: CGRect?
+    if item.insideWebArea, item.role == "AXLink",
+      item.frame.height > Self.singleLineWebControlMaxHeight
+    {
+      let firstChar = AXAttribute.boundsForRange(
+        item.element, location: 0, length: 1, screenH: environment.screenH)
+      anchorRect = Self.multilineAnchorRect(
+        frame: item.frame, visibleFrame: item.visibleFrame, firstChar: firstChar)
+    }
+    let captured = item.element
+    let pid = environment.pid
+    let bundleIdentifier = environment.bundleIdentifier
+    let screenH = environment.screenH
+    let insideWebArea = item.insideWebArea
+    let capturedClip = item.clipRect
+    let windowFrame = environment.visible
+    let resolveClickPoint: (CGPoint) -> CGPoint? = { preferred in
+      GeckoAccessibility.withTree(
+        pid: pid,
+        bundleIdentifier: bundleIdentifier
+      ) { _ in
+        Self.resolveHintPoint(
+          element: captured, captured: snapshot, preferred: preferred,
+          pid: pid, screenH: screenH, insideWebArea: insideWebArea,
+          capturedClip: capturedClip, windowFrame: windowFrame)
+      }
+    }
+    return JumpTarget(
+      id: item.id,
+      frame: item.frame,
+      visibleFrame: item.visibleFrame == item.frame ? nil : item.visibleFrame,
+      anchorRect: anchorRect,
+      role: item.role,
+      accessibilityLabel: label,
+      url: url,
+      pid: pid,
+      resolveClickPoint: resolveClickPoint,
+      isTextInput: isTextInput,
+      isWindowChrome: item.isWindowChrome,
+      priority: item.isTabAnchor ? .urgent : .normal,
+      providerID: identifier)
   }
 
   /// Whether `value` is an extension document URL. A scheme prefix test on
@@ -1442,18 +3070,30 @@ public final class AccessibilityProvider: FlashSource, Sendable {
   /// read before the offscreen prune dropped it — a 5,000-row list paid 5,000.
   /// Two list reads replace them. Web tables keep every child: a page lays out
   /// and reports its rows its own way.
-  private static func tableChildren(
+  nonisolated(unsafe) private static let tableRowAttrs: CFArray =
+    [kAXVisibleRowsAttribute, kAXRowsAttribute] as CFArray
+
+  static func tableChildren(
     of element: AXUIElement,
     role: String?,
     insideWebArea: Bool,
+    webAreasArePages: Bool = false,
     children: [AXUIElement]
   ) -> [AXUIElement] {
-    guard role == "AXTable" || role == "AXOutline",
-      let visibleRows = elementsAttribute(element, kAXVisibleRowsAttribute as String),
-      !visibleRows.isEmpty
+    guard role == "AXTable" || role == "AXOutline" else { return children }
+    if insideWebArea {
+      // Browser HTML tables already expose all their rows in `children`; skip
+      // the extra `kAXVisibleRowsAttribute` IPC on web pages.
+      if webAreasArePages { return children }
+      guard let visibleRows = elementsAttribute(element, kAXVisibleRowsAttribute as String),
+        !visibleRows.isEmpty
+      else { return children }
+      return tableChildren(children: children, rows: nil, visibleRows: visibleRows)
+    }
+    guard let vals = AXBatchValues.read(element, attributes: tableRowAttrs, expectedCount: 2),
+      let visibleRows = vals.elements(0), !visibleRows.isEmpty
     else { return children }
-    let rows = insideWebArea ? nil : elementsAttribute(element, kAXRowsAttribute as String)
-    return tableChildren(children: children, rows: rows, visibleRows: visibleRows)
+    return tableChildren(children: children, rows: vals.elements(1), visibleRows: visibleRows)
   }
 
   /// `children` without the rows missing from `visibleRows`, then any visible
@@ -1486,7 +3126,9 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     return raw as? [AXUIElement]
   }
 
-  static func frameFromAX(pos: AXValue, size: AXValue, screenH: CGFloat) -> CGRect? {
+  static func frameFromAX(
+    pos: AXValue, size: AXValue, screenH: CGFloat, minimumSide: CGFloat = 3
+  ) -> CGRect? {
     guard AXValueGetType(pos) == .cgPoint, AXValueGetType(size) == .cgSize else { return nil }
     var origin = CGPoint.zero
     var sz = CGSize.zero
@@ -1496,7 +3138,12 @@ public final class AccessibilityProvider: FlashSource, Sendable {
     // pixel idiom that Vimium correctly skips (Utils.areClientRectsTooSmall);
     // 3x3 is the conservative threshold that drops them without
     // touching real icon-only buttons (16x16+).
-    if sz.width < 3 || sz.height < 3 { return nil }
+    if minimumSide > 0
+      ? (sz.width < minimumSide || sz.height < minimumSide)
+      : (sz.width <= 0 || sz.height <= 0)
+    {
+      return nil
+    }
     return ScreenRect<AXSpace>(CGRect(origin: origin, size: sz)).toNS(primaryHeight: screenH).cgRect
   }
 }

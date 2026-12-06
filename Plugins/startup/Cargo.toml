@@ -1,0 +1,22 @@
+[package]
+name = "flash-plugin-startup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "flash_plugin_startup"
+path = "src/lib.rs"
+
+[[bin]]
+name = "flash-plugin-startup"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+flash_plugin = { path = "../sdk/flash-plugin" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "sync", "time"] }

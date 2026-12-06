@@ -1,16 +1,17 @@
 # Flash and keyd
 
-[keyd](https://github.com/rvaiya/keyd) is "a key remapping daemon for
-linux" that remaps "using kernel level input primitives (evdev, uinput)",
-so one `/etc/keyd/default.conf` works in X, Wayland and the virtual
-console alike. Its ini-style files hold `[ids]` for the keyboards they
-apply to, a `[main]` layer and layers of your own, with `overload()`,
-`oneshot()`, `layer()`, `toggle()`, `swap()`, chords such as `j+k = esc`,
-macros and `command()`. It is MIT C, about 6,100 stars, v2.6.0 in December
-2025, by the author of [warpd](warpd.md). It is Linux only and has no macOS
-port. On a Mac its job splits in two: what a key sends goes to
-[Karabiner-Elements](karabiner-elements.md) or [kanata](kanata.md), and
-what a key does goes to Flash.
+[keyd](https://github.com/rvaiya/keyd) is "a key remapping daemon for linux"
+that remaps "using kernel level input primitives (evdev, uinput)", so one
+`/etc/keyd/default.conf` works in X, Wayland and the virtual console alike.
+Its ini-style files hold `[ids]` for the keyboards they apply to, a `[main]`
+layer and layers of your own, with `overload()`, `oneshot()`, `layer()`,
+`toggle()`, `swap()`, chords such as `j+k = esc`, macros and `command()`.
+
+It is MIT C, about 6,100 stars, v2.6.0 in December 2025, by the author of
+[warpd](warpd.md). It is Linux only and has no macOS port. On a Mac its job
+splits in two: what a key sends goes to
+[Karabiner-Elements](karabiner-elements.md) or [kanata](kanata.md), and what a
+key does goes to Flash.
 
 | | keyd | Flash |
 | --- | --- | --- |

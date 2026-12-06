@@ -1,0 +1,410 @@
+{
+  "id": "chromium",
+  "name": "Chromium",
+  "version": "1.0.0",
+  "description": "Chromium-family browser tab catalogs and AppleScript tab selection (Chrome, Chromium, Brave, Edge, Arc, Vivaldi, Opera), plus lazy on-demand Chrome history and bookmarks (@chrome.history, @chrome.bookmarks, !ch, !cb) through a private owner-only copy of Chrome's Default profile.",
+  "detect": {
+    "any": [
+      {
+        "bundle": "com.google.Chrome"
+      },
+      {
+        "bundle": "com.google.Chrome.canary"
+      },
+      {
+        "bundle": "com.google.Chrome.beta"
+      },
+      {
+        "bundle": "com.google.Chrome.dev"
+      },
+      {
+        "bundle": "org.chromium.Chromium"
+      },
+      {
+        "bundle": "com.brave.Browser"
+      },
+      {
+        "bundle": "com.brave.Browser.beta"
+      },
+      {
+        "bundle": "com.brave.Browser.nightly"
+      },
+      {
+        "bundle": "com.microsoft.edgemac"
+      },
+      {
+        "bundle": "com.microsoft.edgemac.Beta"
+      },
+      {
+        "bundle": "com.microsoft.edgemac.Dev"
+      },
+      {
+        "bundle": "com.microsoft.edgemac.Canary"
+      },
+      {
+        "bundle": "company.thebrowser.Browser"
+      },
+      {
+        "bundle": "com.vivaldi.Vivaldi"
+      },
+      {
+        "bundle": "com.operasoftware.Opera"
+      },
+      {
+        "bundle": "com.operasoftware.OperaNext"
+      },
+      {
+        "bundle": "com.operasoftware.OperaDeveloper"
+      }
+    ]
+  },
+  "binary": "flash-plugin-chromium",
+  "capabilities": [
+    "app_control",
+    "apple_events"
+  ],
+  "apple_events_targets": [
+    "com.google.Chrome",
+    "com.google.Chrome.canary",
+    "com.google.Chrome.beta",
+    "com.google.Chrome.dev",
+    "org.chromium.Chromium",
+    "com.brave.Browser",
+    "com.brave.Browser.beta",
+    "com.brave.Browser.nightly",
+    "com.microsoft.edgemac",
+    "com.microsoft.edgemac.Beta",
+    "com.microsoft.edgemac.Dev",
+    "com.microsoft.edgemac.Canary",
+    "company.thebrowser.Browser",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "com.operasoftware.OperaNext",
+    "com.operasoftware.OperaDeveloper"
+  ],
+  "navigation": [
+    "flash-chromium"
+  ],
+  "priority": 30,
+  "only_bundle_ids": [
+    "com.google.Chrome",
+    "com.google.Chrome.canary",
+    "com.google.Chrome.beta",
+    "com.google.Chrome.dev",
+    "org.chromium.Chromium",
+    "com.brave.Browser",
+    "com.brave.Browser.beta",
+    "com.brave.Browser.nightly",
+    "com.microsoft.edgemac",
+    "com.microsoft.edgemac.Beta",
+    "com.microsoft.edgemac.Dev",
+    "com.microsoft.edgemac.Canary",
+    "company.thebrowser.Browser",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "com.operasoftware.OperaNext",
+    "com.operasoftware.OperaDeveloper"
+  ],
+  "listen": [
+    "core:apps.changed",
+    "core:apps.launched",
+    "core:apps.terminated",
+    "core:focus.changed",
+    "core:window.focus.changed",
+    "core:ax.changed",
+    "core:session.opened"
+  ],
+  "sources": [
+    {
+      "name": "chrome.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "chromium.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "brave.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "edge.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "arc.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "vivaldi.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "opera.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "chrome.history",
+      "type": "history",
+      "priority": "normal",
+      "live": "per_query"
+    },
+    {
+      "name": "chrome.bookmarks",
+      "type": "bookmarks",
+      "priority": "normal",
+      "live": "per_query"
+    }
+  ],
+  "commands": [
+    {
+      "command": "tab",
+      "subcommand": "select"
+    }
+  ],
+  "bindings": {
+    "tab next": {
+      "": "cmd+shift+]"
+    },
+    "tab previous": {
+      "": "cmd+shift+["
+    },
+    "tab last": {
+      "": "cmd+9"
+    },
+    "tab new": {
+      "": "cmd+t"
+    },
+    "tab reopen": {
+      "": "cmd+shift+t"
+    },
+    "app reload": {
+      "": "cmd+r"
+    },
+    "app reload --force": {
+      "": "cmd+shift+r"
+    },
+    "app view_source": {
+      "": "cmd+option+u"
+    },
+    "scroll top": {
+      "": "cmd+up"
+    },
+    "scroll bottom": {
+      "": "cmd+down"
+    },
+    "tab move_previous": {
+      "": "ctrl+shift+pageup"
+    },
+    "tab move_next": {
+      "": "ctrl+shift+pagedown"
+    },
+    "url bookmark": {
+      "": "cmd+d",
+      "company.thebrowser.Browser": false,
+      "com.operasoftware.Opera": false,
+      "com.operasoftware.OperaNext": false,
+      "com.operasoftware.OperaDeveloper": false
+    },
+    "url edit": {
+      "": "cmd+l"
+    },
+    "history show": {
+      "": "cmd+y",
+      "com.operasoftware.Opera": "cmd+shift+h",
+      "com.operasoftware.OperaNext": "cmd+shift+h",
+      "com.operasoftware.OperaDeveloper": "cmd+shift+h"
+    },
+    "window new --private": {
+      "": "cmd+shift+n"
+    },
+    "app stop": {
+      "com.google.Chrome": "cmd+.",
+      "com.google.Chrome.canary": "cmd+.",
+      "com.google.Chrome.beta": "cmd+.",
+      "com.google.Chrome.dev": "cmd+.",
+      "org.chromium.Chromium": "cmd+.",
+      "com.brave.Browser": "cmd+.",
+      "com.brave.Browser.beta": "cmd+.",
+      "com.brave.Browser.nightly": "cmd+."
+    },
+    "app downloads": {
+      "com.google.Chrome": "cmd+shift+j",
+      "com.google.Chrome.canary": "cmd+shift+j",
+      "com.google.Chrome.beta": "cmd+shift+j",
+      "com.google.Chrome.dev": "cmd+shift+j",
+      "org.chromium.Chromium": "cmd+shift+j",
+      "com.brave.Browser": "cmd+shift+j",
+      "com.brave.Browser.beta": "cmd+shift+j",
+      "com.brave.Browser.nightly": "cmd+shift+j",
+      "com.microsoft.edgemac": "cmd+alt+l",
+      "com.microsoft.edgemac.Beta": "cmd+alt+l",
+      "com.microsoft.edgemac.Dev": "cmd+alt+l",
+      "com.microsoft.edgemac.Canary": "cmd+alt+l",
+      "com.vivaldi.Vivaldi": "cmd+alt+l",
+      "com.operasoftware.Opera": "cmd+j",
+      "com.operasoftware.OperaNext": "cmd+j",
+      "com.operasoftware.OperaDeveloper": "cmd+j"
+    },
+    "app developer_tools": {
+      "": "cmd+alt+i",
+      "com.operasoftware.Opera": false,
+      "com.operasoftware.OperaNext": false,
+      "com.operasoftware.OperaDeveloper": false
+    },
+    "window close_all": {
+      "": false,
+      "com.google.Chrome": "cmd+alt+shift+w",
+      "com.google.Chrome.canary": "cmd+alt+shift+w",
+      "com.google.Chrome.beta": "cmd+alt+shift+w",
+      "com.google.Chrome.dev": "cmd+alt+shift+w",
+      "org.chromium.Chromium": "cmd+alt+shift+w"
+    },
+    "tab duplicate": {
+      "com.google.Chrome": {
+        "menu": [
+          "Tab",
+          "Duplicate Tab"
+        ]
+      },
+      "com.google.Chrome.canary": {
+        "menu": [
+          "Tab",
+          "Duplicate Tab"
+        ]
+      },
+      "com.google.Chrome.beta": {
+        "menu": [
+          "Tab",
+          "Duplicate Tab"
+        ]
+      },
+      "com.google.Chrome.dev": {
+        "menu": [
+          "Tab",
+          "Duplicate Tab"
+        ]
+      },
+      "org.chromium.Chromium": {
+        "menu": [
+          "Tab",
+          "Duplicate Tab"
+        ]
+      }
+    },
+    "tab pin": {
+      "com.google.Chrome": {
+        "menu": [
+          "Tab",
+          "Pin Tab"
+        ]
+      },
+      "com.google.Chrome.canary": {
+        "menu": [
+          "Tab",
+          "Pin Tab"
+        ]
+      },
+      "com.google.Chrome.beta": {
+        "menu": [
+          "Tab",
+          "Pin Tab"
+        ]
+      },
+      "com.google.Chrome.dev": {
+        "menu": [
+          "Tab",
+          "Pin Tab"
+        ]
+      },
+      "org.chromium.Chromium": {
+        "menu": [
+          "Tab",
+          "Pin Tab"
+        ]
+      }
+    },
+    "tab mute": {
+      "com.microsoft.edgemac": "ctrl+m",
+      "com.microsoft.edgemac.Beta": "ctrl+m",
+      "com.microsoft.edgemac.Dev": "ctrl+m",
+      "com.microsoft.edgemac.Canary": "ctrl+m",
+      "com.brave.Browser": "ctrl+m",
+      "com.brave.Browser.beta": "ctrl+m",
+      "com.brave.Browser.nightly": "ctrl+m"
+    },
+    "tab detach": {
+      "com.google.Chrome": {
+        "menu": [
+          "Tab",
+          "Move Tab to New Window"
+        ]
+      },
+      "com.google.Chrome.canary": {
+        "menu": [
+          "Tab",
+          "Move Tab to New Window"
+        ]
+      },
+      "com.google.Chrome.beta": {
+        "menu": [
+          "Tab",
+          "Move Tab to New Window"
+        ]
+      },
+      "com.google.Chrome.dev": {
+        "menu": [
+          "Tab",
+          "Move Tab to New Window"
+        ]
+      },
+      "org.chromium.Chromium": {
+        "menu": [
+          "Tab",
+          "Move Tab to New Window"
+        ]
+      }
+    }
+  },
+  "bangs": [
+    {
+      "token": "ch",
+      "description": "Chrome history: !ch <query>",
+      "source": "chrome.history"
+    },
+    {
+      "token": "cb",
+      "description": "Chrome bookmarks: !cb <query>",
+      "source": "chrome.bookmarks"
+    }
+  ],
+  "sandbox": {
+    "fs_read": [
+      "~/Library/Application Support/Google/Chrome"
+    ]
+  },
+  "help": {
+    "topics": [
+      {
+        "name": "chromium",
+        "title": "Chromium",
+        "summary": "Tab catalogs, tab selection, and browser bindings for Chromium-family browsers, plus lazy Chrome history (!ch) and bookmarks (!cb).",
+        "body": "# Chromium\n\nPublishes open tab catalogs for Chrome, Chromium, Brave, Edge, Arc, Vivaldi, and Opera (`@chrome.tabs`, `@chromium.tabs`, `@brave.tabs`, `@edge.tabs`, `@arc.tabs`, `@vivaldi.tabs`, `@opera.tabs`) via Apple Events, performs numbered `tab select` jumps, and binds browser commands for each Chromium-family edition.\n\nChrome history (`@chrome.history`, `!ch <query>`) and bookmarks (`@chrome.bookmarks`, `!cb <query>`) are queried lazily on demand through a private owner-only copy of Chrome's `Default` profile.\n"
+      }
+    ]
+  }
+}

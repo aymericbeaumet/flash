@@ -6,7 +6,7 @@
   "properties" : {
     "app" : {
       "additionalProperties" : false,
-      "description" : "App-level integration with macOS. Both keys reconcile live on config reload: the menu-bar bolt (About / Open Configuration / Quit) appears or disappears immediately, and the login item (System Settings → General → Login Items → \"Flash\", via SMAppService) registers or unregisters.",
+      "description" : "App-level integration with macOS. Both keys reconcile live on config reload: the state-aware menu-bar icon (live mode/dictation/health icon and quick-action context menu) appears or disappears immediately, and the login item (System Settings → General → Login Items → \"Flash\", via SMAppService) registers or unregisters.",
       "properties" : {
         "autostart" : {
           "type" : "boolean"
@@ -30,15 +30,6 @@
             "off"
           ],
           "type" : "string"
-        }
-      },
-      "type" : "object"
-    },
-    "clipboard" : {
-      "additionalProperties" : false,
-      "properties" : {
-        "history_size" : {
-          "type" : "integer"
         }
       },
       "type" : "object"
@@ -80,6 +71,54 @@
         "show_hints_bounds" : {
           "description" : "Set to true to draw the raw detected rect for every target alongside its hint chip. Useful when diagnosing missing or misplaced hints.",
           "type" : "boolean"
+        }
+      },
+      "type" : "object"
+    },
+    "dictation" : {
+      "additionalProperties" : false,
+      "description" : "Native local speech-to-text dictation (opt-in; off by default). Uses local CoreML Parakeet Ultra + Silero VAD models and optional post-transcription cleanup via the `polisher` and `ollama` plugins (`[plugins.ollama]`). Trigger with `flash dictate toggle|start|stop|cancel`.",
+      "properties" : {
+        "enabled" : {
+          "description" : "Turn native dictation on. While false, no models load and the microphone is never accessed.",
+          "type" : "boolean"
+        },
+        "enhance" : {
+          "description" : "Clean up punctuation, fillers and casing after ASR via `dictation.postprocess.v1` (`polisher` -> `llm.v1` / `ollama` plugins; configure URL and model in `[plugins.ollama]`).",
+          "type" : "boolean"
+        },
+        "microphones" : {
+          "description" : "Preferred microphones in priority order (CoreAudio UID, model UID, or case-insensitive device name). Disconnected devices are skipped, falling back to macOS's default input without mutating it.",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "model_dir" : {
+          "description" : "Directory holding `parakeet-ultra/` and `silero-vad/` CoreML model bundles.",
+          "type" : "string"
+        },
+        "prewarm" : {
+          "description" : "Prewarm Silero VAD and Parakeet Ultra models in the background after launch and wake when `enabled = true`.",
+          "type" : "boolean"
+        },
+        "replacements" : {
+          "additionalProperties" : {
+            "type" : "string"
+          },
+          "description" : "Exact word-boundary text replacements applied after transcription.",
+          "type" : "object"
+        },
+        "sounds" : {
+          "description" : "Play subtle native system sounds on dictation start and stop.",
+          "type" : "boolean"
+        },
+        "vocabulary" : {
+          "description" : "Custom terms whose exact spellings should be preserved in transcripts.",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
         }
       },
       "type" : "object"
@@ -153,7 +192,7 @@
           "type" : "object"
         },
         "precedence_alive_bonus" : {
-          "description" : "The default flashlight pool is intentionally location-only: apps, tabs, tmux windows, and any plugin-provided location entities. Other sources are hidden unless the query names their type (@notes, @emojis). Bonus added to candidates backed by a running process, ordering them ahead of installed-but-not-running rows of the same source inside one match tier.",
+          "description" : "Bare flashlight searches every warm and per-scope source (apps, tabs, tmux windows, open windows, bookmarks, history, contacts, notes, reminders, emojis, clipboard, menus, processes, system actions, shortcuts, snippets, network) synchronously from a single open snapshot. Locations lead within each match tier and on an empty prompt; `@<type>` or a bound `!bang` narrows results to one source. Per-query Spotlight file search (`@files` / `!f`) and `!` search bangs stay behind their prefixes so bare typing never refreshes asynchronously. Bonus added to candidates backed by a running process, ordering them ahead of installed-but-not-running rows of the same source inside one match tier.",
           "type" : "integer"
         },
         "suggestion_count" : {
@@ -166,11 +205,11 @@
     "hints" : {
       "additionalProperties" : false,
       "properties" : {
-        "adjust_digits" : {
-          "description" : "What the digits do in `mouse target --adjust`. \"width\"  `1`-`9` place the point across the target's width, in tenths. \"grid\"   a numeric keypad: `7` `8` `9` across the top third of the target, `4` `5` `6` the middle, `1` `2` `3` the bottom.",
+        "grid_style" : {
+          "description" : "Which grid style `mouse grid` draws. \"grid\"    a 4x5 cell grid matching the left half of the keyboard. \"bisect\"  a recursive halving box (h/j/k/l halves, corners quarter).",
           "enum" : [
-            "width",
-            "grid"
+            "grid",
+            "bisect"
           ],
           "type" : "string"
         },
@@ -179,11 +218,11 @@
           "type" : "string"
         },
         "keys" : {
-          "description" : "Alphabet used to generate prefix-free hint labels. Either a layout selector token or a literal string of ASCII letters. Layout selector syntax: <$layout[_$row][_$hand]+...> layouts: qwerty, colemak, dvorak, bepo rows: homerow, toprow, bottomrow hands: lefthand, righthand One-key labels stay in front while the withheld keys can still spell the rest as left/right alternations. A hand change ranks first, then less travel between rows, then ease. Ease is the physical position, the same formula on every layout: home row, then bottom row, then top row; on a row, index, middle, the inward reach, ring, then pinky.",
+          "description" : "Alphabet used to generate prefix-free hint labels. Either a layout selector token or a literal string of ASCII letters. Layout selector syntax: <$layout[_$row][_$hand]+...> layouts: qwerty, colemak, dvorak, bepo rows: homerow, toprow, bottomrow hands: lefthand, righthand Labels come from a depth-capped, cost-weighted prefix-free tree (strict ceil(log_K(N)) width parity) scored over an ANSI-staggered 4x10 key geometry (home row first, top index/middle before bottom z/x/b, resting ring before inward index reach, zero left-hand bias) and a unified KxK transition table (hand alternation with zero cross-hand row penalty, home inward rolls, and penalties for same-finger, lateral-stretch, scissor, trigram-redirect and skip-same-finger bigrams). Bounded local-window dispersion keeps adjacent targets from getting transposed pairs (tn/nt).",
           "type" : "string"
         },
         "label_order" : {
-          "description" : "Which target gets the easiest label. \"reading\"  the first in reading order: top to bottom, left to right. \"center\"   the one nearest the centre of the window (or screen). \"zones\"    the first key of every label names the zone of the window the target sits in, laid out like your keyboard: with the default alphabet the window splits into two bands of ten columns, `q` top-left, `p` top-right, `a` to `;` below. The rest of the label is handed out as usual inside the zone, so a target's first key is predictable before the labels show.",
+          "description" : "Which target gets the easiest label. \"reading\"  the first in reading order: top to bottom, left to right. \"center\"   upper-center visual focus combined with target salience (prioritizes urgent/important targets, inputs and primary controls; softly demotes extreme top/bottom chrome edges). \"zones\"    the first key of every label names the zone of the window the target sits in, laid out like your keyboard: with the default alphabet the window splits into two bands of ten columns, `q` top-left, `p` top-right, `a` to `;` below. The rest of the label is prefix-conditioned on the zone key so no label repeats it (no `ff`/`tt`), and a target's first key is predictable before the labels show.",
           "enum" : [
             "reading",
             "center",
@@ -224,6 +263,18 @@
           "description" : "Selection steps for the `mouse grid` command. Each selection zooms into a cell and re-tiles it with the same keys; the last one clicks. Selection also clicks early once cells reach 18 points. Larger step counts give finer precision at the cost of more keystrokes. Valid range: 2–6.",
           "type" : "integer"
         },
+        "ocr_fallback" : {
+          "description" : "Fall back to 100%-local Apple Vision OCR on activation when Accessibility yields only window chrome or an opaque canvas (Figma, bare GPU terminals, remote desktops). Runs strictly on demand — never during background refreshes, while Secure Input is active, or over password managers. Requires macOS Screen Recording permission when triggered.",
+          "type" : "boolean"
+        },
+        "ocr_recognition_level" : {
+          "description" : "Vision OCR accuracy vs. latency trade-off when OCR fallback or `mouse target --ocr` runs. \"accurate\"  highest recognition fidelity for small text and URLs. \"fast\"      lower latency on very large windows.",
+          "enum" : [
+            "fast",
+            "accurate"
+          ],
+          "type" : "string"
+        },
         "pointer_acceleration" : {
           "type" : "integer"
         },
@@ -236,18 +287,6 @@
         },
         "pointer_step" : {
           "description" : "`mouse pointer` movement, in points: one keystroke at rest, what each autorepeat adds, and the ceiling. Shift always moves by 2 points.",
-          "type" : "integer"
-        },
-        "position_history_scope" : {
-          "description" : "\"global\" shares one list between every app; \"app\" keeps a list per app, so a position saved in one never shows in another.",
-          "enum" : [
-            "global",
-            "app"
-          ],
-          "type" : "string"
-        },
-        "position_history_size" : {
-          "description" : "`mouse position` saves pointer positions, labels them and cycles through them. This many are kept; past it the oldest is forgotten.",
           "type" : "integer"
         },
         "restore_pointer" : {
@@ -304,6 +343,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -312,9 +356,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -355,6 +428,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -363,9 +441,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -401,6 +508,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -409,9 +521,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -447,6 +588,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -455,9 +601,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -493,6 +668,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -501,9 +681,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -539,6 +748,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -547,9 +761,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -585,6 +828,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -593,9 +841,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -631,6 +908,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -639,9 +921,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -681,6 +992,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -689,9 +1005,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -727,6 +1072,11 @@
                               "minItems" : 1,
                               "type" : "array"
                             },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
                             "repeat" : {
                               "type" : "boolean"
                             }
@@ -735,9 +1085,38 @@
                             "command"
                           ],
                           "type" : "object"
+                        },
+                        {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "commands" : {
+                              "items" : {
+                                "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                                "items" : {
+                                  "type" : "string"
+                                },
+                                "minItems" : 1,
+                                "type" : "array"
+                              },
+                              "minItems" : 1,
+                              "type" : "array"
+                            },
+                            "label" : {
+                              "maxLength" : 64,
+                              "minLength" : 1,
+                              "type" : "string"
+                            },
+                            "repeat" : {
+                              "type" : "boolean"
+                            }
+                          },
+                          "required" : [
+                            "commands"
+                          ],
+                          "type" : "object"
                         }
                       ],
-                      "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                      "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                     },
                     "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                     "type" : "object"
@@ -751,7 +1130,7 @@
           "type" : "object"
         },
         "click_hold_ms" : {
-          "description" : "Mouse-down-to-up hold on synthesized clicks (ms); some apps need a non-zero press to register.",
+          "description" : "Mouse-down-to-up hold on synthesized clicks (ms) for declared terminals and modified clicks (20 ms hover settle); unmodified clicks on browsers and native apps use 2 ms hover settle and at most 3 ms hold.",
           "type" : "integer"
         },
         "command" : {
@@ -782,6 +1161,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -790,9 +1174,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -829,6 +1242,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -837,9 +1255,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -876,6 +1323,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -884,9 +1336,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -922,6 +1403,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -930,9 +1416,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -1021,6 +1536,11 @@
                           "minItems" : 1,
                           "type" : "array"
                         },
+                        "label" : {
+                          "maxLength" : 64,
+                          "minLength" : 1,
+                          "type" : "string"
+                        },
                         "repeat" : {
                           "type" : "boolean"
                         }
@@ -1029,9 +1549,38 @@
                         "command"
                       ],
                       "type" : "object"
+                    },
+                    {
+                      "additionalProperties" : false,
+                      "properties" : {
+                        "commands" : {
+                          "items" : {
+                            "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                            "items" : {
+                              "type" : "string"
+                            },
+                            "minItems" : 1,
+                            "type" : "array"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "label" : {
+                          "maxLength" : 64,
+                          "minLength" : 1,
+                          "type" : "string"
+                        },
+                        "repeat" : {
+                          "type" : "boolean"
+                        }
+                      },
+                      "required" : [
+                        "commands"
+                      ],
+                      "type" : "object"
                     }
                   ],
-                  "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                  "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
                 },
                 "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
                 "type" : "object"
@@ -1100,6 +1649,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -1108,9 +1662,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -1169,6 +1752,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -1177,9 +1765,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -1220,6 +1837,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -1228,9 +1850,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "NORMAL reads these keys before its own while a field is engaged: editable text (a text field or area, a search field, a combo box, a password field, a web input, never a terminal) you acted in. Leaving INSERT there, gi, a click or an f on a field, and v / V engage it; the focus moving elsewhere, Escape and any mode but INSERT and VISUAL disengage it. A field focused on its own (a page's search box, the address bar) is a page until then. They are Vim's motions, computed from the text Accessibility gives and set as the selection; where an app gives no text, the app's own chord runs where macOS has one (Option-Left / Option-Right, Cmd-Left / Cmd-Right, Cmd-Up / Cmd-Down), else nothing. A count measures the motion (3w, 5|, 10G is line 10, 50% half way). H / L (history) and t (new tab) are Vim's here and keep their meaning everywhere else; f / F stay the hints. h / j / k / l and the page keys are NORMAL's move, which moves the caret in text already. t and T read the next key as the character; ; and , repeat the search. p pastes after the cursor, P at it. gv selects the last VISUAL range of this field again.",
               "type" : "object"
@@ -1240,7 +1891,7 @@
         },
         "visual" : {
           "additionalProperties" : false,
-          "description" : "VISUAL (v, V in text) is a selection the motions grow from where it began: charwise through the cursor's character, linewise whole lines with their breaks. These keys are read first; the text table's and NORMAL's motions (h j k l, the page keys, w b e 0 $ gg G and the rest) move the selection's moving end, set through Accessibility, or, where the app gives no text, with its own Shift selection keys. Any other key is swallowed. y copies, p and P paste over the selection, each with the app's own keys; a register prefix (\"ay, \"ap) works as in NORMAL. Nothing cuts, deletes or changes it: Flash never edits text. o moves to the other end; Escape or v / V again deselect. Changing the focus, or a click, ends it.",
+          "description" : "VISUAL (v, V in text) is a selection the motions grow from where it began: charwise through the cursor's character, linewise whole lines with their breaks. These keys are read first; the text table's and NORMAL's motions (h j k l, the page keys, w b e 0 $ gg G and the rest) move the selection's moving end, set through Accessibility, or, where the app gives no text, with its own Shift selection keys. Any other key is swallowed. y copies, d and x delete, c and s change into INSERT, p and P paste over, r replaces characters, ~ / u / U change case, > / < indent/outdent, and J joins lines. Every edit uses the app's own keys or a transient pasteboard loan so native undo stays intact; a register prefix (\"ay, \"ad, \"_d, \"ap) works as in NORMAL. o and O move to the other end; i* and a* select Vim text objects (iw, aw, i\", a(, ip, is, ...); Escape or v / V again deselect. Changing focus or clicking ends it.",
           "properties" : {
             "mappings" : {
               "additionalProperties" : {
@@ -1267,6 +1918,11 @@
                         "minItems" : 1,
                         "type" : "array"
                       },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
                       "repeat" : {
                         "type" : "boolean"
                       }
@@ -1275,9 +1931,38 @@
                       "command"
                     ],
                     "type" : "object"
+                  },
+                  {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "commands" : {
+                        "items" : {
+                          "description" : "An argv array: [\"flash\", \"<topic>\", \"<action>\", …] runs a Flash command; any other head is an executable run without a shell.",
+                          "items" : {
+                            "type" : "string"
+                          },
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "minItems" : 1,
+                        "type" : "array"
+                      },
+                      "label" : {
+                        "maxLength" : 64,
+                        "minLength" : 1,
+                        "type" : "string"
+                      },
+                      "repeat" : {
+                        "type" : "boolean"
+                      }
+                    },
+                    "required" : [
+                      "commands"
+                    ],
+                    "type" : "object"
                   }
                 ],
-                "description" : "A command (argv array) for the key, false to remove an inherited one, or { command = [...], repeat = true } to repeat it on its final key."
+                "description" : "A command (argv array) for the key, false to remove an inherited one, { command = [...], repeat = true, label = \"...\" }, or { commands = [[...], [...]], label = \"...\" } to run commands in sequence."
               },
               "description" : "Key → command. Keys use Flash's key syntax (docs/mappings.md).",
               "type" : "object"
@@ -1512,7 +2197,7 @@
           "type" : "string"
         },
         "hint_placement" : {
-          "description" : "Where a hint chip sits relative to its target: \"corner\" (the target's top-left corner, centred on a target barely larger than the chip), \"center\", \"above\" (on the target's top edge) or \"below\" (under its bottom edge). Chips stay on the target's screen. Only the chip moves: the click aims at the same point whatever the placement.",
+          "description" : "Where a hint chip sits relative to its target: \"corner\" (role-aware top-left anchor, centred on tiny targets and hugging the top edge of inputs), \"center\", \"above\" (on the target's top edge) or \"below\" (under its bottom edge). Regular chips stay inside status-bar-safe display bounds with O(N) collision avoidance. Committed clicks move to the chip's centre, clamped inside the target's anchor rect when a chip sits outside.",
           "enum" : [
             "corner",
             "center",
@@ -1559,22 +2244,6 @@
         "type" : "object"
       },
       "properties" : {
-        "aiproviders" : {
-          "additionalProperties" : false,
-          "description" : "The aiproviders plugin's settings.",
-          "properties" : {
-            "grok_auth_file" : {
-              "default" : "~/.grok/auth.json",
-              "description" : "Grok's auth file, read for the access token its billing request sends: an absolute path, or one under ~/.",
-              "type" : "string"
-            },
-            "sandbox" : {
-              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
-              "type" : "boolean"
-            }
-          },
-          "type" : "object"
-        },
         "answers" : {
           "additionalProperties" : false,
           "description" : "The answers plugin's settings.",
@@ -1596,9 +2265,9 @@
           },
           "type" : "object"
         },
-        "browsers" : {
+        "antigravity" : {
           "additionalProperties" : false,
-          "description" : "The browsers plugin's settings.",
+          "description" : "The antigravity plugin's settings.",
           "properties" : {
             "sandbox" : {
               "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
@@ -1611,6 +2280,13 @@
           "additionalProperties" : false,
           "description" : "The caffeinate plugin's settings.",
           "properties" : {
+            "default_minutes" : {
+              "default" : 0,
+              "description" : "Default hold duration in minutes when `caffeinate on` or `toggle` omits `--minutes` (0 = indefinite).",
+              "maximum" : 1440,
+              "minimum" : 0,
+              "type" : "integer"
+            },
             "sandbox" : {
               "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
               "type" : "boolean"
@@ -1624,14 +2300,14 @@
           "properties" : {
             "all_day" : {
               "default" : false,
-              "description" : "Count all-day events.",
+              "description" : "Include all-day events.",
               "type" : "boolean"
             },
             "calendars" : {
               "default" : [
 
               ],
-              "description" : "Calendar titles to read, as Calendar shows them; empty reads every calendar.",
+              "description" : "Calendar titles to include (empty reads every calendar).",
               "items" : {
                 "type" : "string"
               },
@@ -1639,16 +2315,102 @@
             },
             "declined" : {
               "default" : false,
-              "description" : "Count events you declined.",
+              "description" : "Include declined events.",
+              "type" : "boolean"
+            },
+            "link_only" : {
+              "default" : false,
+              "description" : "Skip events without a joinable meeting link.",
               "type" : "boolean"
             },
             "lookahead_hours" : {
               "default" : 24,
-              "description" : "How far ahead the next event may start, in hours.",
+              "description" : "Hours ahead to look for the next event (1–168).",
               "maximum" : 168,
               "minimum" : 1,
               "type" : "integer"
             },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "chromium" : {
+          "additionalProperties" : false,
+          "description" : "The chromium plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "claude" : {
+          "additionalProperties" : false,
+          "description" : "The claude plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "clipboard" : {
+          "additionalProperties" : false,
+          "description" : "The clipboard plugin's settings.",
+          "properties" : {
+            "history_size" : {
+              "default" : 1000,
+              "description" : "Maximum number of clipboard history entries retained (pinned entries are never trimmed).",
+              "maximum" : 10000,
+              "minimum" : 1,
+              "type" : "integer"
+            },
+            "ignore_regex" : {
+              "default" : "",
+              "description" : "Regular expression matching text payloads that must not enter clipboard history.",
+              "type" : "string"
+            },
+            "ignore_universal_clipboard" : {
+              "default" : false,
+              "description" : "Ignore payloads arriving from Handoff / Universal Clipboard (com.apple.is-remote-clipboard).",
+              "type" : "boolean"
+            },
+            "ignored_apps" : {
+              "default" : [
+
+              ],
+              "description" : "Bundle IDs whose copies are never recorded into clipboard history (e.g. password managers).",
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "ignored_types" : {
+              "default" : [
+
+              ],
+              "description" : "Additional pasteboard UTI type names to ignore beside ConcealedType, TransientType, and AutoGeneratedType.",
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "codex" : {
+          "additionalProperties" : false,
+          "description" : "The codex plugin's settings.",
+          "properties" : {
             "sandbox" : {
               "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
               "type" : "boolean"
@@ -1678,13 +2440,6 @@
           },
           "type" : "object"
         },
-        "disabled" : {
-          "description" : "Official bundled plugins are enabled unless listed in `disabled`. Disable `defaults` for a raw host-only experience: it carries the macOS conventions apps share for Flash's commands (Cmd-T new tab, Cmd-Z undo, Cmd-S save, Cmd-C copy…), so without it those commands do nothing.",
-          "items" : {
-            "type" : "string"
-          },
-          "type" : "array"
-        },
         "emojis" : {
           "additionalProperties" : false,
           "description" : "The emojis plugin's settings.",
@@ -1696,6 +2451,14 @@
           },
           "type" : "object"
         },
+        "enabled" : {
+          "description" : "Explicit flat list of enabled official plugin ids. Omit to enable all bundled plugins, or run 'flash plugins audit --write' to commit installed ones.",
+          "items" : {
+            "pattern" : "^[a-z0-9._-]+$",
+            "type" : "string"
+          },
+          "type" : "array"
+        },
         "feed" : {
           "additionalProperties" : false,
           "description" : "The feed plugin's settings.",
@@ -1704,6 +2467,13 @@
               "default" : 30,
               "description" : "Seconds each headline stays in the carousel.",
               "maximum" : 86400,
+              "minimum" : 1,
+              "type" : "integer"
+            },
+            "max_items" : {
+              "default" : 20,
+              "description" : "Maximum number of most recent articles to rotate in the carousel.",
+              "maximum" : 200,
               "minimum" : 1,
               "type" : "integer"
             },
@@ -1726,9 +2496,58 @@
           },
           "type" : "object"
         },
+        "firefox" : {
+          "additionalProperties" : false,
+          "description" : "The firefox plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "grok" : {
+          "additionalProperties" : false,
+          "description" : "The grok plugin's settings.",
+          "properties" : {
+            "auth_file" : {
+              "default" : "~/.grok/auth.json",
+              "description" : "Grok's auth file, read read-only for the access token its billing request sends: an absolute path, or one under ~/.",
+              "type" : "string"
+            },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
         "install_timeout" : {
           "description" : "Hard kill for a third-party plugin's install script — a cold cargo build on a slow machine can legitimately take minutes.",
           "type" : "integer"
+        },
+        "kitty" : {
+          "additionalProperties" : false,
+          "description" : "The kitty plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "marks" : {
+          "additionalProperties" : false,
+          "description" : "The marks plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
         },
         "media" : {
           "additionalProperties" : false,
@@ -1752,6 +2571,17 @@
           },
           "type" : "object"
         },
+        "monitors" : {
+          "additionalProperties" : false,
+          "description" : "The monitors plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
         "notes" : {
           "additionalProperties" : false,
           "description" : "The notes plugin's settings.",
@@ -1759,6 +2589,91 @@
             "sandbox" : {
               "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
               "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "ollama" : {
+          "additionalProperties" : false,
+          "description" : "The ollama plugin's settings.",
+          "properties" : {
+            "allow_remote" : {
+              "default" : false,
+              "description" : "Allow a non-loopback Ollama url (false keeps inference strictly local).",
+              "type" : "boolean"
+            },
+            "context_window" : {
+              "default" : 2048,
+              "description" : "Default num_ctx token context window passed to Ollama.",
+              "maximum" : 131072,
+              "minimum" : 256,
+              "type" : "integer"
+            },
+            "keep_alive" : {
+              "default" : "30m",
+              "description" : "Duration Ollama keeps the model warm in memory.",
+              "type" : "string"
+            },
+            "model" : {
+              "default" : "ministral-3:8b",
+              "description" : "Ollama model name used for llm.v1 completions and prewarm.",
+              "type" : "string"
+            },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            },
+            "timeout_ms" : {
+              "default" : 5000,
+              "description" : "Default HTTP timeout in milliseconds for Ollama completions.",
+              "maximum" : 30000,
+              "minimum" : 50,
+              "type" : "integer"
+            },
+            "url" : {
+              "default" : "http://127.0.0.1:11434",
+              "description" : "Base URL for the Ollama HTTP API (loopback enforced unless allow_remote is true).",
+              "pattern" : "^(https?://\\S+)?$",
+              "type" : "string"
+            }
+          },
+          "type" : "object"
+        },
+        "polisher" : {
+          "additionalProperties" : false,
+          "description" : "The polisher plugin's settings.",
+          "properties" : {
+            "context_window" : {
+              "default" : 2048,
+              "description" : "Context window passed to llm.v1.",
+              "maximum" : 131072,
+              "minimum" : 256,
+              "type" : "integer"
+            },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            },
+            "temperature" : {
+              "default" : 0.10000000000000001,
+              "description" : "Sampling temperature passed to llm.v1.",
+              "maximum" : 2,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "timeout_ms" : {
+              "default" : 5000,
+              "description" : "Default timeout in milliseconds for transcript polishing.",
+              "maximum" : 30000,
+              "minimum" : 50,
+              "type" : "integer"
+            },
+            "top_p" : {
+              "default" : 0.90000000000000002,
+              "description" : "Nucleus sampling top_p passed to llm.v1.",
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
             }
           },
           "type" : "object"
@@ -1773,7 +2688,7 @@
             },
             "top_count" : {
               "default" : 5,
-              "description" : "Rows of #{flash.plugin.processes.top_cpu} and #{flash.plugin.processes.top_mem}: aligned tables of the busiest processes by CPU and by resident memory (conky's ${top}), sampled every 2 seconds only while the bar, a popup or a widget shows one of them.",
+              "description" : "Number of rows shown in top_cpu and top_mem.",
               "maximum" : 20,
               "minimum" : 1,
               "type" : "integer"
@@ -1784,6 +2699,28 @@
         "reminders" : {
           "additionalProperties" : false,
           "description" : "The reminders plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "safari" : {
+          "additionalProperties" : false,
+          "description" : "The safari plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "scratchpad" : {
+          "additionalProperties" : false,
+          "description" : "The scratchpad plugin's settings.",
           "properties" : {
             "sandbox" : {
               "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
@@ -1830,9 +2767,20 @@
           "description" : "The snippets plugin's settings.",
           "properties" : {
             "file" : {
-              "description" : "A TOML or JSON file of name = text entries, typed by @snippets. The host watches it.",
+              "description" : "A TOML or JSON file of flat or nested folder snippet tables typed by @snippets; supports {date}, {iso_date}, {time}, {datetime}, {timestamp}, and {uuid}.",
               "type" : "string"
             },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "startup" : {
+          "additionalProperties" : false,
+          "description" : "The startup plugin's settings.",
+          "properties" : {
             "sandbox" : {
               "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
               "type" : "boolean"
@@ -1866,9 +2814,184 @@
           },
           "type" : "object"
         },
-        "terminals" : {
+        "telemetry" : {
           "additionalProperties" : false,
-          "description" : "The terminals plugin's settings.",
+          "description" : "The telemetry plugin's settings.",
+          "properties" : {
+            "enabled" : {
+              "default" : false,
+              "description" : "Start the loopback OTLP/HTTP JSON listener on 127.0.0.1.",
+              "type" : "boolean"
+            },
+            "max_logs" : {
+              "default" : 1000,
+              "description" : "Maximum log records retained in memory.",
+              "maximum" : 100000,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "max_points" : {
+              "default" : 60,
+              "description" : "History points kept per metric series.",
+              "maximum" : 10000,
+              "minimum" : 1,
+              "type" : "integer"
+            },
+            "max_series" : {
+              "default" : 1000,
+              "description" : "Maximum distinct metric series retained in memory.",
+              "maximum" : 100000,
+              "minimum" : 1,
+              "type" : "integer"
+            },
+            "max_spans" : {
+              "default" : 1000,
+              "description" : "Maximum trace spans retained in memory.",
+              "maximum" : 100000,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "port" : {
+              "default" : 4318,
+              "description" : "TCP port bound on 127.0.0.1 for OTLP/HTTP JSON ingestion.",
+              "maximum" : 65535,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            },
+            "token" : {
+              "default" : "",
+              "description" : "Optional Bearer token required on incoming OTLP/HTTP requests.",
+              "type" : "string"
+            }
+          },
+          "type" : "object"
+        },
+        "third_party" : {
+          "description" : "Third-party plugins are loaded only when listed here. Supported references: github:user/project@<40-char commit sha> file:<path> GitHub references must pin a full 40-char commit SHA — branches and tags are rejected because third-party install/start scripts run as the user, and a moving ref would let a compromised plugin author land arbitrary code on each config reload.",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "tiling" : {
+          "additionalProperties" : false,
+          "description" : "The tiling plugin's settings.",
+          "properties" : {
+            "accordion_padding" : {
+              "default" : 30,
+              "description" : "Visible strip width in points for stacked siblings in accordion containers.",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_inner" : {
+              "default" : 0,
+              "description" : "Default space in points between adjacent tiled windows.",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_inner_horizontal" : {
+              "description" : "Horizontal space in points between tiled windows (overrides gap_inner).",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_inner_vertical" : {
+              "description" : "Vertical space in points between tiled windows (overrides gap_inner).",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_outer" : {
+              "default" : 0,
+              "description" : "Default outer margin in points between tiled windows and display edges.",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_outer_bottom" : {
+              "description" : "Bottom outer margin in points (overrides gap_outer).",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_outer_left" : {
+              "description" : "Left outer margin in points (overrides gap_outer).",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_outer_right" : {
+              "description" : "Right outer margin in points (overrides gap_outer).",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "gap_outer_top" : {
+              "description" : "Top outer margin in points (overrides gap_outer).",
+              "maximum" : 200,
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "layout" : {
+              "default" : "tiles",
+              "description" : "Default root container layout for new workspaces.",
+              "enum" : [
+                "tiles",
+                "accordion"
+              ],
+              "type" : "string"
+            },
+            "monitors" : {
+              "default" : [
+
+              ],
+              "description" : "Workspace monitor pins as \"<workspace>=<main|secondary|1..N>\" entries.",
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "orientation" : {
+              "default" : "auto",
+              "description" : "Default root container orientation (auto follows display aspect ratio).",
+              "enum" : [
+                "auto",
+                "horizontal",
+                "vertical"
+              ],
+              "type" : "string"
+            },
+            "persist" : {
+              "default" : true,
+              "description" : "Save and restore workspace trees and display assignments across restarts.",
+              "type" : "boolean"
+            },
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            },
+            "workspaces" : {
+              "default" : [
+
+              ],
+              "description" : "Persistent workspace names always listed in order.",
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            }
+          },
+          "type" : "object"
+        },
+        "tmux" : {
+          "additionalProperties" : false,
+          "description" : "The tmux plugin's settings.",
           "properties" : {
             "sandbox" : {
               "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
@@ -1884,16 +3007,31 @@
           },
           "type" : "object"
         },
-        "third_party" : {
-          "description" : "Third-party plugins are loaded only when listed here. Supported references: github:user/project@<40-char commit sha> file:<path> GitHub references must pin a full 40-char commit SHA — branches and tags are rejected because third-party install/start scripts run as the user, and a moving ref would let a compromised plugin author land arbitrary code on each config reload.",
-          "items" : {
-            "type" : "object"
-          },
-          "type" : "array"
-        },
         "watching_enabled" : {
           "description" : "When true (the default), each plugin's directory tree is watched and a file change triggers a plugin reload. Set to false to disable hot-reload across every plugin.",
           "type" : "boolean"
+        },
+        "webai" : {
+          "additionalProperties" : false,
+          "description" : "The webai plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
+        },
+        "wezterm" : {
+          "additionalProperties" : false,
+          "description" : "The wezterm plugin's settings.",
+          "properties" : {
+            "sandbox" : {
+              "description" : "false launches the plugin without its sandbox profile; a kill switch for a profile that blocks the plugin's work.",
+              "type" : "boolean"
+            }
+          },
+          "type" : "object"
         }
       },
       "type" : "object"
@@ -2075,13 +3213,29 @@
           "type" : "array",
           "uniqueItems" : true
         },
+        "modules" : {
+          "additionalProperties" : {
+            "type" : "string"
+          },
+          "description" : "Reusable named status-format fragments expanded via #{module:user.<name>}.",
+          "type" : "object"
+        },
         "monitor" : {
-          "description" : "Which displays show the bar: \"all\" (default, every screen's top band) or \"primary\" (only the main / menu-bar display).",
-          "enum" : [
-            "all",
-            "primary"
+          "anyOf" : [
+            {
+              "enum" : [
+                "all",
+                "primary"
+              ],
+              "type" : "string"
+            },
+            {
+              "maximum" : 64,
+              "minimum" : 1,
+              "type" : "integer"
+            }
           ],
-          "type" : "string"
+          "description" : "Which displays show the bar: \"all\" (default, every screen's top band), \"primary\" (only the main / menu-bar display), or a 1-based display number counted left to right (matching [widgets.<name>] screen; falls back to \"primary\" if that display is disconnected)."
         },
         "notch_margin" : {
           "description" : "Points kept clear on each side of a notch — the real camera housing on a notched screen, and the recess the bar draws behind its centred lane elsewhere. 4pt rather than 6: on the 16-inch housing a 6pt margin overlaps the next cell by under a point and that whole glyph is dropped. Both notches are the same width and use this same margin, so the lane lays out the same way on a notched Mac and an external display. #[align=centre] and #[align=notch] are that lane: a housing at the middle of the bar. It hides entirely on notched screens, where the hardware supplies the gap.",
@@ -2170,9 +3324,8 @@
               "type" : "integer"
             },
             "protocol" : {
-              "description" : "\"http/protobuf\" or \"http/json\".",
+              "description" : "\"http/json\".",
               "enum" : [
-                "http/protobuf",
                 "http/json"
               ],
               "type" : "string"
@@ -2197,7 +3350,7 @@
         },
         "receiver" : {
           "additionalProperties" : false,
-          "description" : "OpenTelemetry in and out; both are off. See docs/telemetry.md. The receiver takes OTLP/HTTP (protobuf or JSON, gzip or not) on 127.0.0.1 only, and keeps what it receives in memory, never on disk. Status formats read its metrics anywhere a value goes, the bar, widgets and [monitors.<name>] alike: #{flash.otel:<metric>}                         latest value, all series added #{flash.otel.<field>:<metric>[<attribute>=<value>]...} Fields: latest, rate (per second), total, count, sum, min, max, mean and pNN percentiles (p50, p99.9). [attribute!=value] excludes; * matches any run. The help's telemetry page (flash telemetry show) lists everything received.",
+          "description" : "OpenTelemetry in and out; both are off. See docs/telemetry.md. The receiver takes OTLP/HTTP JSON (gzip or not) on 127.0.0.1 only, and keeps what it receives in memory, never on disk. Status formats read its metrics anywhere a value goes, the bar, widgets and [monitors.<name>] alike: #{flash.otel:<metric>}                         latest value, all series added #{flash.otel.<field>:<metric>[<attribute>=<value>]...} Fields: latest, rate (per second), total, count, sum, min, max, mean and pNN percentiles (p50, p99.9). [attribute!=value] excludes; * matches any run. The help's telemetry page (flash telemetry show) lists everything received.",
           "properties" : {
             "enabled" : {
               "type" : "boolean"
@@ -2224,111 +3377,6 @@
             }
           },
           "type" : "object"
-        }
-      },
-      "type" : "object"
-    },
-    "tiling" : {
-      "additionalProperties" : false,
-      "description" : "Tiling and workspaces, as AeroSpace and i3 do it, without macOS Spaces or disabling System Integrity Protection (docs/tiling.md). Off by default: with it on, every standard window is tiled in its display's workspace, dialogs float, and the windows of hidden workspaces wait at the bottom-right corner of their display. Quitting Flash or turning it off puts them back.",
-      "properties" : {
-        "accordion_padding" : {
-          "description" : "How much of each window an accordion leaves visible behind the focused one, in points (0-200).",
-          "type" : "integer"
-        },
-        "enabled" : {
-          "type" : "boolean"
-        },
-        "gaps" : {
-          "additionalProperties" : false,
-          "properties" : {
-            "inner" : {
-              "type" : "integer"
-            },
-            "inner_horizontal" : {
-              "type" : "integer"
-            },
-            "inner_vertical" : {
-              "type" : "integer"
-            },
-            "outer" : {
-              "type" : "integer"
-            },
-            "outer_bottom" : {
-              "type" : "integer"
-            },
-            "outer_left" : {
-              "type" : "integer"
-            },
-            "outer_right" : {
-              "type" : "integer"
-            },
-            "outer_top" : {
-              "type" : "integer"
-            }
-          },
-          "type" : "object"
-        },
-        "layout" : {
-          "description" : "The root layout of a new workspace: \"tiles\" or \"accordion\".",
-          "type" : "string"
-        },
-        "monitors" : {
-          "additionalProperties" : {
-            "anyOf" : [
-              {
-                "enum" : [
-                  "main",
-                  "secondary"
-                ],
-                "type" : "string"
-              },
-              {
-                "minimum" : 1,
-                "type" : "integer"
-              }
-            ]
-          },
-          "type" : "object"
-        },
-        "orientation" : {
-          "description" : "\"auto\" lays out along a display's long side; or \"horizontal\", \"vertical\".",
-          "type" : "string"
-        },
-        "persist" : {
-          "description" : "Keep workspace layouts across restarts in a private tiling.json file.",
-          "type" : "boolean"
-        },
-        "rules" : {
-          "items" : {
-            "additionalProperties" : false,
-            "properties" : {
-              "bundle_id" : {
-                "type" : "string"
-              },
-              "float" : {
-                "type" : "boolean"
-              },
-              "title_contains" : {
-                "type" : "string"
-              },
-              "workspace" : {
-                "type" : "string"
-              }
-            },
-            "required" : [
-              "bundle_id"
-            ],
-            "type" : "object"
-          },
-          "type" : "array"
-        },
-        "workspaces" : {
-          "description" : "Workspaces always listed (#{flash.workspaces}), in this order; others are made by `workspace switch --name=` and dropped once empty and hidden.",
-          "items" : {
-            "type" : "string"
-          },
-          "type" : "array"
         }
       },
       "type" : "object"
@@ -2426,23 +3474,60 @@
       "type" : "object"
     },
     "window_rules" : {
-      "description" : "Placement rules ([[window_rules]]); see docs/windows.md.",
+      "description" : "Window placement and tiling rules ([[window_rules]]); see docs/windows.md and docs/tiling.md.",
       "items" : {
         "additionalProperties" : false,
         "properties" : {
+          "app" : {
+            "type" : "string"
+          },
           "bundle_id" : {
             "type" : "string"
+          },
+          "float" : {
+            "type" : "boolean"
           },
           "height" : {
             "maximum" : 100,
             "minimum" : 0,
             "type" : "number"
           },
+          "layout" : {
+            "enum" : [
+              "tiles",
+              "accordion"
+            ],
+            "type" : "string"
+          },
           "position" : {
+            "enum" : [
+              "topleft",
+              "topright",
+              "bottomleft",
+              "bottomright",
+              "lefthalf",
+              "righthalf",
+              "tophalf",
+              "bottomhalf",
+              "leftthird",
+              "centerthird",
+              "rightthird",
+              "lefttwothirds",
+              "righttwothirds",
+              "maximized",
+              "centered",
+              "center"
+            ],
+            "type" : "string"
+          },
+          "role" : {
             "type" : "string"
           },
           "screen" : {
             "type" : "integer"
+          },
+          "subrole" : {
+            "type" : "string"
           },
           "title_contains" : {
             "type" : "string"
@@ -2451,6 +3536,16 @@
             "maximum" : 100,
             "minimum" : 0,
             "type" : "number"
+          },
+          "workspace" : {
+            "anyOf" : [
+              {
+                "type" : "string"
+              },
+              {
+                "type" : "integer"
+              }
+            ]
           },
           "x" : {
             "maximum" : 100,

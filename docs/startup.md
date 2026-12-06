@@ -56,9 +56,12 @@ this is your login script.
   command and every process it started get `SIGTERM` and, five seconds later,
   `SIGKILL`; the next command then runs. Quitting Flash stops a command still
   running, with every process it started, and starts none after it.
-- **Off the keyboard.** The list runs on a queue of its own, never on the
-  main thread, so Flash is ready for keys while it runs; a Flash command in
-  it runs as a mapping would.
+- **Off the keyboard.** The list runs inside the dedicated `startup` plugin
+  process (on demand when `[startup] run` is non-empty or when you invoke
+  `flash startup run`), never on Flash's main thread, so Flash is ready for
+  keys while it runs; a Flash command in it runs in process through allowlisted
+  `host.command` (rejecting `resident quit`, `config reload`, recursive
+  `startup run`, and confirmation-gated destructive verbs).
 
 ## Run them again
 

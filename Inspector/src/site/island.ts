@@ -5,6 +5,7 @@
 
 import type { Attachment } from "svelte/attachments";
 import { copyButton, followHeadings } from "../lib/article";
+import { copyText } from "../lib/toasts.svelte";
 
 /** The article's nodes, kept so the reading area can take them back after a search. */
 let article: Node[] | undefined;
@@ -28,6 +29,13 @@ export const island: Attachment<HTMLElement> = (host) => {
   if (article) host.replaceChildren(...article);
   else {
     for (const block of host.querySelectorAll(".article-body pre")) block.append(copyButton());
+    for (const button of host.querySelectorAll<HTMLButtonElement>(".copy-install")) {
+      button.addEventListener("click", () => {
+        const command =
+          button.closest(".hero-install")?.querySelector<HTMLElement>("code")?.dataset.copy ?? "";
+        if (command) void copyText(command, "the install command");
+      });
+    }
     article = Array.from(host.childNodes);
   }
   return followOutline(host);

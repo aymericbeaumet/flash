@@ -42,7 +42,7 @@ calendar still shows and the agenda stays empty.
 ## `dev-corner.toml`
 
 A bottom-left corner for development: the tmux session, window and pane of
-the attached client (the bundled `terminals` plugin), the branch and number of
+the attached client (the bundled `tmux` plugin), the branch and number of
 changed files of one repository through `#()` shell jobs, and the last five
 lines of a log file through a named source. Set the repository path in the
 two `git -C` jobs and the log path in `[statusbar.sources.log]` first.

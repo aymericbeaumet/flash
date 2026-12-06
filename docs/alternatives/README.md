@@ -1,22 +1,32 @@
 # Alternatives
 
-One page per tool Flash is compared with, each in the same shape: what the
-tool is, a side-by-side table, where it is stronger than Flash, where Flash
-is stronger, the Flash features a user of that tool tends to like, how to
-move a setup over, and how to run the two side by side. The pages try to be
-fair: several of these tools do things Flash does not and never will, and
-many of them run fine next to it.
+Looking for a free, open-source macOS alternative to Raycast, Homerow,
+AeroSpace, SketchyBar, AltTab, Maccy, kindaVim, or Wispr Flow — or migrating a
+Linux desktop setup to the Mac?
+
+Every page below compares one tool with Flash in the same honest format: what
+the tool is, a side-by-side table, where it is stronger than Flash, where
+Flash is stronger, what carries over, how to move a setup, and how to run both
+side by side. Several tools here do things Flash does not and never will, and
+many run happily alongside it.
+
+**Coming from…** [Everyday macOS shortcuts](../macos.md) ·
+[Vim or Vimium](../vim.md) ·
+[Hint & pointer tools](#hint-and-pointer-tools) ·
+[Voice dictation](#voice-dictation-and-speech-to-text) ·
+[Browser extensions](#browser-extensions) ·
+[Vim in text fields](#vim-in-text-fields) ·
+[Launchers](#launchers) ·
+[Clipboard managers](#clipboard-managers) ·
+[Bars & widgets](#bars-and-widgets) ·
+[Linux desktops](#coming-from-linux)
 
 Facts were checked on 2026-10-14 against each project's own README, site,
-changelog or GitHub data, on 2026-10-20 for the monitoring pages, and on
-2026-10-23 for the launcher, keyboard, clipboard, menu bar, utility,
-switcher and window manager pages, and for the Linux pages.
-
-Coming from a Linux desktop? [Coming from Linux](#coming-from-linux) says
-what macOS does differently and links a page for each tool, from i3, sway
-and Hyprland to rofi, Waybar, kanata and dunst.
-Versions and prices move; the source links on each page are the place to
-re-check.
+changelog or GitHub data, on 2026-10-20 for the monitoring pages, on 2026-10-23
+for the launcher, keyboard, clipboard, menu bar, utility, switcher, window
+manager, and Linux pages, and on 2026-12-01 for the voice dictation /
+speech-to-text pages. Versions and prices move; check each page's source links
+for the latest numbers.
 
 ## Hint and pointer tools
 
@@ -34,6 +44,25 @@ re-check.
 | Neverclick | No, free, Windows only | A screen capture; accessibility as a fallback | Path, sticky, words, drag, text selection | [neverclick](neverclick.md) |
 | mousemaster | No license stated; Windows, and macOS as root | Accessibility, grids, a screen capture | Combos and remapping, position history, zoom | [mousemaster](mousemaster.md) |
 
+## Voice dictation and speech-to-text
+
+Flash ships native, hardware-accelerated local [dictation](../dictation.md) on
+Apple Silicon (macOS 14+): `ParakeetUltraSTT` INT8 CoreML on the Apple Neural
+Engine (~100× real-time / ~46 ms per 5 s speech) + `SileroVAD` (256 ms
+chunker) + optional sandboxed `polisher`/`ollama` plugins (`ministral-3:8b`,
+loopback-only by default).
+Thanks to lazy `FlashModule` loading, a dictation-only `flash.toml` leaves
+hints, clipboard polling, the status bar, and plugins completely dormant.
+
+| | Open source | Price | Processing | Strongest at | Page |
+| --- | --- | --- | --- | --- | --- |
+| VoiceInk | GPL-3.0 | Free from source; $25–$49 one-time signed | Local + BYOK cloud | ~100-language Whisper zoo, per-app Modes with screen context, push-to-talk, transcript history; Flash reuses VoiceInk's exact CoreML model folder | [voiceink](voiceink.md) |
+| Superwhisper | No | Free (local Whisper); Pro $8.49/mo, $84.99/yr, $249.99 lifetime | Local + cloud | Custom per-app AI Modes, Meetings, file transcription, cross-platform & Intel | [superwhisper](superwhisper.md) |
+| MacWhisper | No | Free (Tiny/Base files); Pro €64 one-time | Local + BYOK cloud LLM | Audio/video/YouTube files, watch folders, speaker diarization, SRT/VTT/DOCX/PDF export | [macwhisper](macwhisper.md) |
+| Wispr Flow | No | Free (~2,000 words/wk); Pro $15/mo ($12/mo annual) | Cloud-only | Command Mode spoken edits, per-app tone, cross-device sync, zero local setup | [wispr-flow](wispr-flow.md) |
+| whisper.cpp | MIT | Free | 100% local | Batch CLI pipelines, subtitles, `--translate`, ~100 languages, embeddable C API, Intel/Linux/Windows | [whisper-cpp](whisper-cpp.md) |
+| Flash | MIT | Free | 100% local on Apple Silicon (macOS 14+) | ~46 ms ANE latency, dotfiles TOML, zero floating recorder window, transient clipboard restore, direct `!claude`/`!chatgpt` Flashlight insertion | [dictation](../dictation.md) |
+
 ## Browser extensions
 
 They work inside the page, from its DOM; Flash works from Accessibility, so
@@ -49,9 +78,13 @@ its hints also reach the browser's own interface and every other app.
 
 ## Vim in text fields
 
-Flash is Vim for the desktop around a text field, with Vim's motions inside
-it; these two bring the rest of Vim into the field, operators included, and
-fit with Flash rather than replace it.
+Flash is Vim for the desktop around a text field — and inside engaged editable
+fields, it now includes Vim motions, operators (`d`/`c`/`y`/`>`/`<`/`gu`/`gU`/`g~`),
+text objects, counts, registers, insert placements (`a`/`A`/`I`/`o`/`O`), and
+`VISUAL` editing powered by each app's native keys (keeping Undo intact; see
+[Coming from Vim](../vim.md)). These two tools still go further when you want
+full editor internals like `.` replay of typed text, blockwise `ctrl+v`, or a
+real libvim buffer, and can run alongside Flash when needed.
 
 | | In one line | Page |
 | --- | --- | --- |
@@ -139,17 +172,18 @@ tidy; with it off, these tools and Flash's hints work together.
 | Netdata | GPL-3 agent | Free; Cloud has paid tiers | Hundreds built in; e-mail, chat, paging | SMC sensors, NVMe health | Per-second, tiered, on disk | Web dashboard | [netdata](netdata.md) |
 | Flash | MIT | Free | `[monitors.<name>]` warning and error thresholds; the centred alert, and a macOS notification with `notify = true` | Battery temperature only | 20 samples per plugin, up to 512 per named source | Its own bar, desktop widgets, popups | [monitors](../monitors.md) |
 
-Flash is not a hardware monitor. Its [monitors](../monitors.md) put a
-warning and an error threshold, with a direction, on a value Flash already
-has: a status plugin's CPU, memory, disk, network or battery figure, or a
-named source printing a number from any command. They are evaluated beside
-the status bar and widgets on Flash's one clock, whether the bar is on or
-off. A monitor raises Flash's centred alert, amber or red, as its value
-rises into warning or error, at most once per level every five minutes, and
-says nothing on recovery; `notify = true` also posts the rise to
-Notification Center. Built-in monitors cover low battery, a nearly full
-disk, memory pressure, plugin failures and slow process spawns, and
-`flash monitors show` opens the help's monitors page with each one's state.
+Flash is not a hardware monitor. Its [monitors](../monitors.md) put a warning
+and an error threshold, with a direction, on a value Flash already has: a
+status plugin's CPU, memory, disk, network or battery figure, or a named
+source printing a number from any command. They are evaluated beside the
+status bar and widgets on Flash's one clock, whether the bar is on or off.
+
+A monitor raises Flash's centred alert, amber or red, as its value rises into
+warning or error, at most once per level every five minutes, and says nothing
+on recovery; `notify = true` also posts the rise to Notification Center.
+Built-in monitors cover low battery, a nearly full disk, memory pressure,
+plugin failures and slow process spawns, and `flash monitors show` opens the
+help's monitors page with each one's state.
 
 What that is good for:
 
@@ -196,13 +230,13 @@ can read and raises the alerts it can.
 | Witch | No, paid | App, window and tab lists with live search | Held-modifier cycling, search | [witch](witch.md) |
 | Contexts | No, paid; no release since 2022 | Windows, searched by typing; a sidebar by Space | Search, held-modifier cycling, Fast Search letters | [contexts](contexts.md) |
 | rcmd | No, free with a paid Pro | Apps by their first letter | Right Command and a letter | [rcmd](rcmd.md) |
-| Flash | MIT | Icon, app, title and a minimized, hidden or other-Space badge; no thumbnails | One hint label key, or Tab and the arrows; `@windows` to search by title | [windows](../windows.md#switch-to-any-window) |
+| Flash | MIT | Icon, app, title and a minimized, hidden or other-Space badge; no thumbnails | Hold-to-cycle modifier release, one hint label key, `Cmd+1..9` instant jump, or Tab/arrows + Return; `@windows` to search by title | [windows](../windows.md#switch-to-any-window) |
 
 ## Window managers
 
 Flash places and focuses windows, and tiles them, opt-in, with emulated
 workspaces ([tiling](../tiling.md)). These pages say where each tool is
-stronger, and how to run it next to Flash with `[tiling]` off.
+stronger, and how to run it next to Flash with the `tiling` plugin disabled.
 
 | | In one line | Page |
 | --- | --- | --- |
@@ -306,7 +340,7 @@ A few things are different on macOS whatever you used:
 | | Runs on macOS | In one line | Page |
 | --- | --- | --- | --- |
 | keynav | No | Its bisection is `mouse grid --bisect`, on keynav's own keys; composed command lines and recordings are not | [keynav](keynav.md) |
-| hints | No | The same idea, labels from the accessibility tree; Flash adds no screenshot fallback, the grid covers apps without a tree | [hints](hints.md) |
+| hints | No | The same idea, labels from the accessibility tree; Flash adds an optional activation-only local Apple Vision OCR fallback (macOS 14+) and the keyboard grid for apps without a tree | [hints](hints.md) |
 | warpd | Yes, unmaintained | `mouse pointer`, `mouse grid --bisect` and element hints in one maintained app | [warpd](warpd.md) |
 
 ### Notifications, clipboard, scripting and idle
@@ -327,15 +361,20 @@ A few things are different on macOS whatever you used:
 
 ## What Flash does not do, whoever you come from
 
-- It reads no pixels. An app that exposes nothing to Accessibility (a
-  canvas, a game, a remote desktop) gets the keyboard grid, not labels.
-- It runs on macOS 13 or later only. There is no Linux or Windows build.
-- It has no preferences window. Everything is one TOML file.
+- It never persists or uploads screen content or audio. Accessibility comes
+  first for hints; the optional activation-only local Apple Vision OCR fallback
+  (macOS 14+, `[hints] ocr_fallback`) drops its pixel buffer immediately in RAM
+  and never runs in the background or over password fields, and the keyboard
+  grid covers any coordinate without Screen Recording.
+- It runs on macOS 13 or later only (macOS 14+ on Apple Silicon for native
+  dictation and local Vision OCR). There is no Linux or Windows build.
+- It has no preferences window. Everything is one TOML file, and unused
+  `FlashModule` subsystems stay completely dormant until configured.
 - It does not remap hardware keys or expand text, and its tiling stops at
-  what macOS allows without SIP changes: no native Spaces control.
+  what macOS allows without SIP changes: no native Spaces control (though
+  single-key `scratchpad toggle` works natively without SIP).
 - It reads no temperature, fan or S.M.A.R.T. sensor and controls no
   hardware; its alerts stay on this Mac.
-- Version 1.0.0 shipped in October 2026 from one maintainer. Configuration
-  keys that get renamed receive no compatibility shims.
+- Configuration keys that get renamed receive no compatibility shims.
 
 The [comparison table and FAQ](../comparison.md) is the one-screen summary.

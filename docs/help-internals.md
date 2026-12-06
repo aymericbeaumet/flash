@@ -6,17 +6,18 @@ copies of the documentation are built. For using the help, see
 
 ## Writing pages
 
-Every link stays on its own site. In the help, the sidebar, a page's
-relative `.md` links, `:help <page>` code, search results, the live pages'
-Documentation links and plugin guides' references all lead to `/docs/<page>` and
-navigate in place
-from the bundle the page loaded once; a link written as a published-site URL
-becomes the local page too. On the published site the same links lead to
-`/flash/<page>/` and work without JavaScript; client-side navigation takes
-over once the whole documentation has loaded. Only genuinely external links, such as
-the repository or "Edit on GitHub", leave either site; the resident's copy
-pins a link into the repository's `main` (a source file that is not a page,
-such as `AGENTS.md`) to the commit it was built from.
+Every link stays on its own site. In the help, the sidebar, a page's relative
+`.md` links, `:help <page>` code, search results, the live pages'
+Documentation links and plugin guides' references all lead to `/docs/<page>`
+and navigate in place from the bundle the page loaded once; a link written as
+a published-site URL becomes the local page too.
+
+On the published site the same links lead to `/flash/<page>/` and work without
+JavaScript; client-side navigation takes over once the whole documentation has
+loaded. Only genuinely external links, such as the repository or "Edit on
+GitHub", leave either site; the resident's copy pins a link into the
+repository's `main` (a source file that is not a page, such as `AGENTS.md`) to
+the commit it was built from.
 
 A page may link the help's live pages as absolute paths (`[key mappings](/mappings)`,
 `/state`, `/plugins`, `/logs`, `/monitors`, `/clipboard`, `/commands`, `/`):
@@ -46,23 +47,28 @@ the browser commands needs it, or at launch with
 Every account and process on the Mac shares the loopback address, so every
 `/api/` route except `/api/docs` answers only a request carrying the access
 token (`HelpAccess`), 401 otherwise: `Authorization: Bearer <token>`, or
-`?token=<token>` for an event stream or an image. The token is 32 random
-bytes in `~/Library/Application Support/Flash/help-token` (`0600`), kept
-across launches. The address Flash opens carries it once; the page moves it
-into `localStorage`, which is per origin and so per port (never a cookie,
-which every port of the host would receive), and drops it from the address.
-The page shell and the bundled documentation need no token. Scripts and
-oracles read the file and send the header. A connection sends its whole request within 10 seconds,
-or it is closed, and at most 32 may be waiting to: a process holding
-connections open cannot use up Flash's file descriptors.
-Finite responses advertise `Connection: close` because the server handles one
-request per connection. Text and byte replies share the same header builder;
-the event stream keeps its separate `keep-alive` connection. The page shell
-and the bundled documentation change only with the app: they carry an `ETag`
-and `Cache-Control: no-cache`, so a browser keeps its copy, revalidates it on
-each load, and an unchanged one is a bodiless 304. Runtime data is
-`no-store`. Nothing is compressed: over loopback, compressing only adds
-time ([performance](performance.md#browser-help)).
+`?token=<token>` for an event stream or an image. The token is 32 random bytes
+in `~/Library/Application Support/Flash/help-token` (`0600`), kept across
+launches.
+
+The address Flash opens carries it once; the page moves it into
+`localStorage`, which is per origin and so per port (never a cookie, which
+every port of the host would receive), and drops it from the address. The page
+shell and the bundled documentation need no token. Scripts and oracles read
+the file and send the header.
+
+A connection sends its whole request within 10 seconds, or it is closed, and
+at most 32 may be waiting to: a process holding connections open cannot use up
+Flash's file descriptors. Finite responses advertise `Connection: close`
+because the server handles one request per connection. Text and byte replies
+share the same header builder; the event stream keeps its separate
+`keep-alive` connection.
+
+The page shell and the bundled documentation change only with the app: they
+carry an `ETag` and `Cache-Control: no-cache`, so a browser keeps its copy,
+revalidates it on each load, and an unchanged one is a bodiless 304. Runtime
+data is `no-store`. Nothing is compressed: over loopback, compressing only
+adds time ([performance](performance.md#browser-help)).
 
 | Path | Destination |
 | --- | --- |
@@ -106,20 +112,25 @@ modules the panel only wires together:
 
 The page routes itself with the History API: same-origin page links navigate
 in place, back/forward restore each page's scroll position, and modified,
-middle or new-window clicks keep the browser's behavior. The top bar shows
-the path as a breadcrumb (page › group › page), hidden on Home, and the tab title
-names the page. After a navigation focus moves to the main region and the
-new title is announced to assistive technology. Shortcuts outside a text
-field: `/` or `⌘K` search, `[` and `]` previous and next page, `g` then a
-letter jumps to a page, `?` opens the shortcut sheet. Escape blurs a focused
-field so these page shortcuts work again. The server answers
-a direct load or reload of any page with the app, an unknown path with the
-app's not-found page and a 404 status, and an unknown `/api/` path with a
-plain 404. `DebugServer.Page.Name` is the one page table: `mise run
-build:schema` writes it to `Inspector/src/lib/help-routes.json`, which the
-app's router, the manual's live-link check and the site build read, and
-`HelpRoutesTests` fails while the committed copy is stale. A new page is a
-case there, its `Page` case, and its `PageName` and panel in the app.
+middle or new-window clicks keep the browser's behavior. The top bar shows the
+path as a breadcrumb (page › group › page), hidden on Home, and the tab title
+names the page.
+
+After a navigation focus moves to the main region and the new title is
+announced to assistive technology. Shortcuts outside a text field: `/` or `⌘K`
+search, `[` and `]` previous and next page, `g` then a letter jumps to a page,
+`?` opens the shortcut sheet. Escape blurs a focused field so these page
+shortcuts work again.
+
+The server answers a direct load or reload of any page with the app, an
+unknown path with the app's not-found page and a 404 status, and an unknown
+`/api/` path with a plain 404. `DebugServer.Page.Name` is the one page table:
+`mise run build:schema` writes it to `Inspector/src/lib/help-routes.json`,
+which the app's router, the manual's live-link check and the site build read,
+and `HelpRoutesTests` fails while the committed copy is stale.
+
+A new page is a case there, its `Page` case, and its `PageName` and panel in
+the app.
 
 Two more files of the page are written by `mise run build:schema`, never by
 hand, and a test fails while a committed copy is stale:
@@ -144,21 +155,16 @@ dropped, a repeated heading suffixed `_1`), so
 `/docs/input-internals#input-capture-and-latency` opens a page at a section on
 either site, and `#heading` and `other-page.md#heading` references resolve.
 
-Everything Flash documents is this documentation; there is no help prose in the
-Swift sources. The build writes `routes.json` beside the bundled documentation: every
-page path and alias, which the resident reads once at launch
-(`HelpDocs.manualNames`) for `:help` completion. A plugin's `help.topics[]`
-are the only other help: the snapshot carries them, a topic named like a page
-path or alias the documentation routes stays the documentation's and the first plugin
-claiming a name keeps it
-(`HelpDocs.pluginTopics`), and the browser renders them at `/docs/<topic>`
-as untrusted Markdown. The browser also remembers, in its own localStorage, a
-hash of each page and plugin guide it has shown: one whose text changed since
-is marked updated and an unknown one new, in the sidebar and the
-Documentation count, until opened. While any is, the documentation view shows
-a toast explaining the mark, with Mark all as read; its dismissal is stored
-under a hash of every page and guide (`readingKey`), so it returns only when
-the documentation changes.
+Everything Flash documents is this documentation; there is no help prose in
+the Swift sources. The build writes `routes.json` beside the bundled
+documentation: every page path and alias, which the resident reads once at
+launch (`HelpDocs.manualNames`) for `:help` completion.
+
+A plugin's `help.topics[]` are the only other help: the snapshot carries them,
+a topic named like a page path or alias the documentation routes stays the
+documentation's and the first plugin claiming a name keeps it
+(`HelpDocs.pluginTopics`), and the browser renders them at `/docs/<topic>` as
+untrusted Markdown.
 
 Command and mapping inventories derive from the effective runtime
 definitions; do not maintain parallel hard-coded reference tables. When
@@ -174,34 +180,38 @@ page, endpoint and not-found routing.
 The help is dark only: deep ink surfaces with parchment text, brass for
 emphasis and links, verdigris for what is healthy, amber for warnings and an
 oxidised red for errors. The interface uses the system sans and values, keys
-and code the system monospace, so the page loads no fonts. Panels are hairline
-bordered and lightly engraved; brass rivets mark page and section heads, a
-short tick ruler sits under each title, and the monitors draw gauge dials.
-Motion is limited to short colour and opacity changes, all off under
-`prefers-reduced-motion`.
+and code the system monospace, so the page loads no fonts.
+
+Panels are hairline bordered and lightly engraved; brass rivets mark page and
+section heads, a short tick ruler sits under each title, and the monitors draw
+gauge dials. Motion is limited to short colour and opacity changes, all off
+under `prefers-reduced-motion`.
 
 A report that needs no answer is a toast, never a popup (Flash's popups are
 terminal surfaces) and never a banner in the page. `Toaster.svelte`, mounted
 once by the app shell on both sites, draws the page's one stack
-(`toasts.svelte.ts`) in a polite live region that is always present, and is
-a Notifications landmark while it holds a toast; `Toast.svelte` draws one,
-and `toast.ts` is the stack with its clock and storage passed in. A caller
-gives a message, an optional icon with or without an accessible label, a
-tone, actions (label and handler, closing the toast unless kept open), the
-dismiss control's name, an optional `persist` key under which the reader's
-dismissal sticks in localStorage, an optional timeout that pointing or
-focus holds, and an optional group whose next toast replaces the last. The
-shared wording lives beside the stack: `copyText` and `copiedToast`
+(`toasts.svelte.ts`) in a polite live region that is always present, and is a
+Notifications landmark while it holds a toast; `Toast.svelte` draws one, and
+`toast.ts` is the stack with its clock and storage passed in.
+
+A caller gives a message, an optional icon with or without an accessible
+label, a tone, actions (label and handler, closing the toast unless kept
+open), the dismiss control's name, an optional `persist` key under which the
+reader's dismissal sticks in localStorage, an optional timeout that pointing
+or focus holds, and an optional group whose next toast replaces the last.
+
+The shared wording lives beside the stack: `copyText` and `copiedToast`
 (`Copied <subject>.`), `doneToast` for a confirmation on one five-second
-clock, `failedToast` for a failure that stays until dismissed. A toast
-never takes focus; one closing with focus inside hands it to the toast now
-in its place, else back where it came from, else to the main region. While
-a toast that stays is up, the shell leaves the stack's height free under the
-last line of every page, so it covers nothing for good; a passing toast
-leaves by itself and moves nothing. A caller closes its toasts when what they say
-stops being true and when it unmounts, so no action outlives its owner.
-Toasts sit under scrims and dialogs; a modal dialog makes them inert, so
-what happens inside one is reported inside it.
+clock, `failedToast` for a failure that stays until dismissed. A toast never
+takes focus; one closing with focus inside hands it to the toast now in its
+place, else back where it came from, else to the main region.
+
+While a toast that stays is up, the shell leaves the stack's height free under
+the last line of every page, so it covers nothing for good; a passing toast
+leaves by itself and moves nothing. A caller closes its toasts when what they
+say stops being true and when it unmounts, so no action outlives its owner.
+Toasts sit under scrims and dialogs; a modal dialog makes them inert, so what
+happens inside one is reported inside it.
 
 Every page leads with its data. Its head is a title, one line of purpose, the
 page's controls and a Help toggle: the explanation folds behind it, with a
@@ -210,24 +220,34 @@ link to the page of the documentation that covers it (`Documentation →`). Sect
 
 ## Frontend changes
 
-`Inspector/` is a Svelte app. Run `mise run test:inspector` (the lint, the type check
-of the app, its build scripts and its tests, then the unit tests), then `mise run build:inspector` to update the
-committed `Sources/flash/Resources/inspector.html`. Plain SwiftPM builds serve
-that resource; CI checks that it matches the frontend source. A dev install
-builds a separate unminified page and stages it into the app at
+`Inspector/` is a Svelte app. Run `mise run test:inspector` (the lint, the
+type check of the app, its build scripts and its tests, then the unit tests),
+then `mise run build:inspector` to update the committed
+`Sources/flash/Resources/inspector.html`. Plain SwiftPM builds serve that
+resource; CI checks that it matches the frontend source.
+
+A dev install builds a separate unminified page and stages it into the app at
 `Contents/Resources/Flash_flash.bundle/inspector.html`. The resident reads
 that copy. The generated `Bundle.module` path does not, so leaving the new
 page only in `.build` does not change what the installed app serves.
 
 The page is two products over one shell. `src/Shell.svelte` is what they
-share: the sidebar, the top bar with its path and search, the search and
-not-found pages, the shortcuts sheet, the toasts, the router and the
-keyboard. `src/HelpApp.svelte` (mounted by `src/main.ts`) fills it with the
-live pages, the manual and the plugins' guides, and owns the stream, the
-connection mark and the offline banner. `src/SiteApp.svelte` (hydrated by
-`src/site/client.ts`) fills it with the manual alone. A page that shows
-resident state heads itself with `LivePageHeader.svelte`, which marks it
-stale while Flash is unreachable; `PageHeader.svelte` knows no resident.
+share: one sidebar (pinned brand, scrollable navigation, pinned footer), the
+top bar with its path and search, the search and not-found pages, the
+shortcuts sheet, the toasts, the router and the keyboard.
+
+`src/lib/DocsNav.svelte` draws the documentation tree inside that single
+sidebar on both sites (folding nested groups into native `<details>`
+disclosures), and `src/lib/DocsLayout.svelte` frames the reading area and
+outline beside it so neither site ever shows a double left sidebar.
+
+`src/HelpApp.svelte` (mounted by `src/main.ts`) adds a **Live / Docs**
+switcher under the brand to flip the sidebar between live pages and `DocsNav`,
+and owns the stream, the connection mark and the offline banner.
+`src/SiteApp.svelte` (hydrated by `src/site/client.ts`) puts `DocsNav`
+directly in the sidebar with no resident chrome. A page that shows resident
+state heads itself with `LivePageHeader.svelte`, which marks it stale while
+Flash is unreachable; `PageHeader.svelte` knows no resident.
 
 Prettier formats the sources: `mise run fmt:inspector` rewrites them and
 `mise run lint:inspector` checks them. It runs whitespace-strict
@@ -236,26 +256,33 @@ template never adds or removes a text node of the page. The lint also runs
 ESLint with a short list of rules (`Inspector/eslint.config.js`), none about
 style: no string is parsed as HTML or run as code, no debugging leftover
 stays, nothing escapes the type check and the page never writes to the
-console. It also holds the import boundaries: only `src/lib/markdown.ts`
-imports the Markdown lexer, nothing under `src/` imports the build
-scripts, and the modules that read a resident (`residentOnly` in the
-configuration: the live pages, the store and what they alone use) are
-imported only by one another, so the published site loads none of them. A
-module that starts importing one joins that list.
+console.
+
+It also holds the import boundaries: only `src/lib/markdown.ts` imports the
+Markdown lexer, nothing under `src/` imports the build scripts, and the
+modules that read a resident (`residentOnly` in the configuration: the live
+pages, the store and what they alone use) are imported only by one another, so
+the published site loads none of them. A module that starts importing one
+joins that list.
 
 Check browser routes (direct loads, back/forward, heading anchors, aliases),
-search, page links, live/disconnected states, narrow layouts and print preview after
-UI changes. Below 1300 px the outline folds into a disclosure above the
-article; below 1000 px the page list becomes a drawer under a toggle; below
-700 px the sidebar becomes a scrimmed drawer and the breadcrumb keeps its
-last crumb. Nothing is set below 12 px except the 11 px notes printed on
-the mapping keyboard's keycaps. List rows and navigation links are at least
-36 px tall and every other control at least 26 px, so dense pages stay dense.
-`mise run test:inspector` runs the pure tests (search,
-reading state, onboarding, mapping search, keyboard, request retry, clipboard
-history paging and resume, monitors, toasts, state patches, the configuration editor's check, key path and schema help, and the documentation: rendering, routes on
-both sites, every link of every page, and the published site's search files and their loader), renders the toast components on the server and holds the
-committed page (`Inspector/budget.test.ts`) and the published site (`Inspector/site-budget.test.ts`) to their size budgets. The page must remain
+search, page links, live/disconnected states, narrow layouts and print preview
+after UI changes. Below 1240 px the outline folds into a disclosure above the
+article; below 820 px the sidebar becomes a scrimmed drawer and the breadcrumb
+keeps its last crumb.
+
+Nothing is set below 12 px except the 11 px notes printed on the mapping
+keyboard's keycaps. List rows and navigation links are at least 36 px tall and
+every other control at least 26 px, so dense pages stay dense.
+
+`mise run test:inspector` runs the pure tests (search, onboarding, mapping
+search, keyboard, request retry, clipboard history paging and resume,
+monitors, toasts, state patches, the configuration editor's check, key path
+and schema help, and the documentation: rendering, routes on both sites, every
+link of every page, and the published site's search files and their loader),
+renders the toast components on the server and holds the committed page
+(`Inspector/budget.test.ts`) and the published site
+(`Inspector/site-budget.test.ts`) to their size budgets. The page must remain
 self-contained and must render plugin-authored Markdown as untrusted content.
 
 ## Keeping it fast
@@ -269,8 +296,7 @@ has the numbers and how to measure them. What keeps it there:
   per animation frame. Never copy a whole section to change one field.
 - Work that depends only on the data is prepared when the data arrives, not
   per keystroke or per render: the mapping search's normalized fields, the
-  command and clipboard search text, log search text, and the reading state's
-  page hashes, which the build writes into `docs.json` (`ManualPage.hash`).
+  command and clipboard search text, and log search text.
 - The resident's help builds a page's Markdown tree with plain DOM calls
   (`Markdown.svelte`); the server render and the published site, which
   hydrates it, use the template. Neither parses a string as HTML.
@@ -288,7 +314,7 @@ has the numbers and how to measure them. What keeps it there:
 the inspector's own renderer and components:
 
 - `mise run build:inspector` bundles it into `build/docs` (`docs.json`,
-  with each page's Markdown and its hash, `search.json` and `files/`), which
+  with each page's Markdown, `search.json` and `files/`), which
   the app assembly copies to `Contents/Resources/docs` for `/api/docs` and
   `/docs/<file>`.
 - `mise run build:site` builds the published site into `build/site`:

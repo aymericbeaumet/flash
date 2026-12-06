@@ -1,0 +1,85 @@
+{
+  "id": "grok",
+  "name": "Grok",
+  "version": "1.0.0",
+  "description": "Prompt Grok (!grok), list Grok CLI sessions (@grok), and publish Grok's weekly quota as flash.grok.quota.",
+  "detect": {
+    "any": [
+      { "cli": "grok" },
+      { "file": "~/.grok/auth.json" }
+    ]
+  },
+  "sandbox": false,
+  "binary": "flash-plugin-grok",
+  "settings": {
+    "auth_file": {
+      "type": "string",
+      "description": "Grok's auth file, read read-only for the access token its billing request sends: an absolute path, or one under ~/.",
+      "default": "~/.grok/auth.json"
+    }
+  },
+  "capabilities": [
+    "open",
+    "apple_events"
+  ],
+  "apple_events_targets": [
+    "com.apple.systemevents"
+  ],
+  "sources": [
+    {
+      "name": "sessions",
+      "type": "grok",
+      "live": "per_scope",
+      "default_pool": false
+    }
+  ],
+  "bangs": [
+    {
+      "token": "grok",
+      "description": "Prompt Grok (web chat)",
+      "bypasses_initial_barrier": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "grok",
+      "subcommand": "usage",
+      "description": "Show Grok weekly quota remaining"
+    },
+    {
+      "command": "grok",
+      "subcommand": "refresh",
+      "description": "Refresh Grok weekly quota now"
+    }
+  ],
+  "status": ["quota"],
+  "modules": [
+    {
+      "id": "prompt",
+      "on_bang": ["grok"],
+      "idle_ttl_ms": 60000
+    },
+    {
+      "id": "quota",
+      "on_status": ["quota"]
+    },
+    {
+      "id": "sessions",
+      "on_source": ["sessions"],
+      "idle_ttl_ms": 60000
+    }
+  ],
+  "listen": [
+    "core:status.observed"
+  ],
+  "help": {
+    "topics": [
+      {
+        "name": "grok",
+        "title": "Grok",
+        "summary": "Prompt Grok (!grok), search Grok CLI sessions (@grok), and track Grok weekly quota (#{flash.grok.quota}).",
+        "body": "# Grok\n\nPrompt Grok from the flashlight with `!grok <prompt>`, list recent CLI sessions with `@grok`, and publish Grok's weekly quota in the status bar with `#{flash.grok.quota}`.\n\nQuota is read via `grok usage --json` when available, falling back to a read-only billing query using the access token already stored in `[plugins.grok] auth_file` (`~/.grok/auth.json`). Tokens are never refreshed or written.\n"
+      }
+    ]
+  }
+}

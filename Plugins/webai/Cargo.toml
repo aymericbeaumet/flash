@@ -1,0 +1,21 @@
+[package]
+name = "flash-plugin-webai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "flash_plugin_webai"
+path = "src/lib.rs"
+
+[[bin]]
+name = "flash-plugin-webai"
+path = "src/main.rs"
+
+[dependencies]
+flash-ai-common = { path = "../crates/flash-ai-common" }
+flash_plugin = { path = "../sdk/flash-plugin" }
+tokio = { workspace = true, features = ["macros", "rt"] }

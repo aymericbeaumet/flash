@@ -79,8 +79,8 @@ sticky = false   # one key, then back where you were
 **5. Check it.** A mistake is reported when the file reloads, and
 `flash config check` lists the same diagnostics from a terminal. Then:
 
-- the [key mappings](/mappings) page shows the layer as a mode of its own,
-  with its keyboard drawn;
+- in [browser help](help.md), [key mappings](/mappings) shows the layer as a
+  mode of its own, with its keyboard drawn;
 - entering the layer turns the pill and the window border orange and shows
   its `label`;
 - pausing after entry lists its keys; pausing on a sequence lists what can

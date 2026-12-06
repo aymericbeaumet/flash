@@ -3,14 +3,16 @@
 [Interception Tools](https://gitlab.com/interception/linux/tools) is "a
 minimal composable infrastructure on top of libudev and libevdev": `udevmon`
 watches for input devices and starts a job for each, `intercept` grabs a
-device and writes its events to standard output, `uinput` writes events
-back as a virtual device, and `mux` joins streams. Between them sits any
-filter you like, as in `intercept -g $DEVNODE | caps2esc | uinput -d
-$DEVNODE`; the official plugins are caps2esc, space2meta, hideaway and
-dual-function-keys. It is GPL-3.0 C++, v0.6.8 from November 2021, which is
+device and writes its events to standard output, `uinput` writes events back
+as a virtual device, and `mux` joins streams.
+
+Between them sits any filter you like, as in `intercept -g $DEVNODE | caps2esc |
+uinput -d $DEVNODE`; the official plugins are caps2esc, space2meta, hideaway
+and dual-function-keys. It is GPL-3.0 C++, v0.6.8 from November 2021, which is
 also its latest commit, and Linux only: macOS has no evdev, no udev and no
-uinput. There, the remapping goes to [Karabiner-Elements](karabiner-elements.md)
-or [kanata](kanata.md), and Flash takes the keys after them.
+uinput. There, the remapping goes to
+[Karabiner-Elements](karabiner-elements.md) or [kanata](kanata.md), and Flash
+takes the keys after them.
 
 | | Interception Tools | Flash |
 | --- | --- | --- |

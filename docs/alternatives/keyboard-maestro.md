@@ -4,10 +4,11 @@
 your Mac Like a Pro!": macros assembled from "Hundreds of Built-In Actions",
 with conditions, loops and variables, fired by any of 39 kinds of trigger,
 from a hot key or a typed string to the time of day, an app launching, a USB
-device, a Wi-Fi network or a MIDI note. It is closed source from Stairways
-Software, $36 once ($25 to upgrade), with a free trial, for macOS 10.13 or
-later and outside the Mac App Store. 11.1 added OCR in more languages in July
-2026 and 11.1.1 followed on 30 July 2026.
+device, a Wi-Fi network or a MIDI note.
+
+It is closed source from Stairways Software, $36 once ($25 to upgrade), with a
+free trial, for macOS 10.13 or later and outside the Mac App Store. 11.1 added
+OCR in more languages in July 2026 and 11.1.1 followed on 30 July 2026.
 
 Keyboard Maestro is an automation language; Flash is a keyboard layer. They
 meet on hot keys and on a handful of event triggers, and the rest of each is
@@ -37,9 +38,12 @@ its own. Many people will keep both.
 - **Text and the clipboard as material.** Text expansion, named clipboards,
   clipboard filters. Flash keeps a clipboard history and registers, expands
   no text, and runs nothing when you copy.
-- **It reads the screen.** Found-image and OCR actions click and branch on
-  what is drawn. Flash reads no pixels, by design: an app with no
-  Accessibility tree gets the mouse grid.
+- **Found-image and OCR macro branching.** Keyboard Maestro can wait for,
+  click, and branch on arbitrary images and OCR text inside workflows. Flash
+  offers an optional activation-only local Apple Vision OCR fallback for
+  placing hint labels (`[hints] ocr_fallback`, macOS 14+), and drops the frame
+  immediately in RAM — it never exposes image matching or OCR branching to
+  automation rules.
 - **Older Macs.** macOS 10.13 onwards.
 
 ## Where Flash is stronger

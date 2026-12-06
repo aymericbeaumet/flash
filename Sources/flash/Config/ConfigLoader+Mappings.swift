@@ -17,17 +17,20 @@ extension ConfigLoader {
     var file: String?
   }
 
-  /// A mapping entry's value: a command, or `false`, which removes the key
-  /// from its table.
+  /// A mapping entry's value: a command (or sequence of commands), or `false`,
+  /// which removes the key from its table.
   enum ParsedModeMappingValue {
-    case mapping(MappingCommand, repeatsOnFinalKey: Bool)
+    case mapping(MappingCommand, repeatsOnFinalKey: Bool, label: String? = nil)
     case removal
   }
 
   enum ModeMappingValueError: Error {
     case invalidShape
     case invalidCommandValue
+    case invalidCommandsValue
+    case conflictingCommandAndCommands
     case invalidRepeat
+    case invalidLabel
     case invalidCommand(String)
     case queryCommand(String)
     case unknownOption(String)
@@ -37,23 +40,32 @@ extension ConfigLoader {
       case .invalidShape:
         return
           "mapping \"\(mappingKey)\" must be a non-empty string array, "
-          + "{ command = [\"flash\", \"<topic>\", \"<action>\", ...], repeat = true }, "
+          + "{ command = [...], repeat = true, label = \"...\" }, "
+          + "{ commands = [[...], [...]], label = \"...\" }, "
           + "or false to remove it"
       case .invalidCommandValue:
         return
           "mapping \"\(mappingKey)\".command must be a non-empty string array — "
           + "[\"flash\", \"<topic>\", \"<action>\", ...] or [<argv>...]; write "
           + "\"\(mappingKey)\" = false to remove it"
+      case .invalidCommandsValue:
+        return
+          "mapping \"\(mappingKey)\".commands must be a non-empty array of non-empty "
+          + "command arrays ([[...], [...]])"
+      case .conflictingCommandAndCommands:
+        return "mapping \"\(mappingKey)\" cannot set both command and commands"
       case .invalidCommand(let command):
         return "mapping \"\(mappingKey)\": " + URLEventHandler.rejectionMessage(command)
       case .queryCommand(let message):
         return "mapping \"\(mappingKey)\": \(message), not from a mapping"
       case .invalidRepeat:
         return "mapping \"\(mappingKey)\".repeat must be true or false"
+      case .invalidLabel:
+        return "mapping \"\(mappingKey)\".label must be a non-empty string (up to 64 characters)"
       case .unknownOption(let option):
         return
           "mapping \"\(mappingKey)\": unknown option '\(option)' — "
-          + "valid options are command and repeat"
+          + "valid options are command, commands, repeat and label"
       }
     }
   }
@@ -63,6 +75,7 @@ extension ConfigLoader {
     key: String,
     action: MappingCommand,
     repeatsOnFinalKey: Bool,
+    label: String?,
     origin: String,
     into config: inout Config
   ) {
@@ -70,6 +83,7 @@ extension ConfigLoader {
       key: key,
       action: action,
       repeatsOnFinalKey: repeatsOnFinalKey,
+      label: label,
       origin: origin)
     // Mapping a key a lower layer removed takes it back.
     if let removed = config.mode.unmapped[scope] {
@@ -80,35 +94,9 @@ extension ConfigLoader {
       }
       config.mode.unmapped[scope] = remaining.isEmpty ? nil : remaining
     }
-    switch scope {
-    case .all:
-      config.mode.all.removeAll { $0.key == key }
-      config.mode.all.append(mapping)
-    case .normal:
-      config.mode.normal.removeAll { $0.key == key }
-      config.mode.normal.append(mapping)
-    case .insert:
-      config.mode.insert.removeAll { $0.key == key }
-      config.mode.insert.append(mapping)
-    case .terminal:
-      config.mode.terminal.removeAll { $0.key == key }
-      config.mode.terminal.append(mapping)
-    case .command:
-      config.mode.command.removeAll { $0.key == key }
-      config.mode.command.append(mapping)
-    case .hyper:
-      config.mode.hyper.removeAll { $0.key == key }
-      config.mode.hyper.append(mapping)
-    case .hold:
-      config.mode.hold.removeAll { $0.key == key }
-      config.mode.hold.append(mapping)
-    case .text:
-      config.mode.text.removeAll { $0.key == key }
-      config.mode.text.append(mapping)
-    case .visual:
-      config.mode.visual.removeAll { $0.key == key }
-      config.mode.visual.append(mapping)
-    }
+    let kp = Config.Mode.keyPath(for: scope)
+    config.mode[keyPath: kp].removeAll { $0.key == key }
+    config.mode[keyPath: kp].append(mapping)
   }
 
   /// `"<key>" = false`: delete the key from its table, including a chord
@@ -117,19 +105,8 @@ extension ConfigLoader {
   private static func removeModeMapping(scope: ModeScope, key: String, into config: inout Config) {
     config.mode.unmapped[scope, default: []].insert(key)
     let chord = ModeMapping.parseNativeHotkey(key)
-    let removed: (ModeMapping) -> Bool = { mapping in
-      mapping.key == key || (chord != nil && mapping.nativeHotkey == chord)
-    }
-    switch scope {
-    case .all: config.mode.all.removeAll(where: removed)
-    case .normal: config.mode.normal.removeAll(where: removed)
-    case .insert: config.mode.insert.removeAll(where: removed)
-    case .terminal: config.mode.terminal.removeAll(where: removed)
-    case .command: config.mode.command.removeAll(where: removed)
-    case .hyper: config.mode.hyper.removeAll(where: removed)
-    case .hold: config.mode.hold.removeAll(where: removed)
-    case .text: config.mode.text.removeAll(where: removed)
-    case .visual: config.mode.visual.removeAll(where: removed)
+    config.mode[keyPath: Config.Mode.keyPath(for: scope)].removeAll {
+      $0.key == key || (chord != nil && $0.nativeHotkey == chord)
     }
   }
 
@@ -140,12 +117,17 @@ extension ConfigLoader {
     into config: inout Config
   ) {
     for mapping in mappings {
-      if case .mapping(.flashCommand(.layerMode(let name)), _) = mapping.value,
-        config.mode.layers[name] == nil
+      if case .mapping(let action, _, _) = mapping.value,
+        let missingLayer = action.steps.compactMap({ step -> String? in
+          if case .flashCommand(.layerMode(let name)) = step, config.mode.layers[name] == nil {
+            return name
+          }
+          return nil
+        }).first
       {
         config.addDiagnostic(
-          "mapping \"\(mapping.rawKey)\" enters layer \(name), but no [mode.layers.\(name)] "
-            + "declares it",
+          "mapping \"\(mapping.rawKey)\" enters layer \(missingLayer), but no "
+            + "[mode.layers.\(missingLayer)] declares it",
           location: mapping.location, file: mapping.file)
         continue
       }
@@ -172,11 +154,12 @@ extension ConfigLoader {
         continue
       }
       switch mapping.value {
-      case .mapping(let action, let repeatsOnFinalKey):
+      case .mapping(let action, let repeatsOnFinalKey, let label):
         let origin = ModeMapping.configOrigin(file: mapping.file)
         if let bundleID = mapping.bundleID {
           let entry = ModeMapping(
-            key: key, action: action, repeatsOnFinalKey: repeatsOnFinalKey, origin: origin)
+            key: key, action: action, repeatsOnFinalKey: repeatsOnFinalKey, label: label,
+            origin: origin)
           config.mode.appMappings[bundleID, default: .init()].set(entry, in: mapping.scope)
           continue
         }
@@ -185,6 +168,7 @@ extension ConfigLoader {
           key: key,
           action: action,
           repeatsOnFinalKey: repeatsOnFinalKey,
+          label: label,
           origin: origin,
           into: &config)
       case .removal:
@@ -210,10 +194,10 @@ extension ConfigLoader {
       return
     }
     switch mapping.value {
-    case .mapping(let action, let repeatsOnFinalKey):
+    case .mapping(let action, let repeatsOnFinalKey, let label):
       config.mode.layers[layer, default: .init()].set(
         ModeMapping(
-          key: mapping.key, action: action, repeatsOnFinalKey: repeatsOnFinalKey,
+          key: mapping.key, action: action, repeatsOnFinalKey: repeatsOnFinalKey, label: label,
           origin: ModeMapping.configOrigin(file: mapping.file)))
     case .removal:
       config.mode.layers[layer, default: .init()].remove(mapping.key)
@@ -244,17 +228,39 @@ extension ConfigLoader {
       return flag ? .failure(.invalidShape) : .success(.removal)
     }
     if let table = value.table {
-      if let unknown = table.keys.sorted().first(where: { $0 != "command" && $0 != "repeat" }) {
+      let allowed: Set<String> = ["command", "commands", "repeat", "label"]
+      if let unknown = table.keys.sorted().first(where: { !allowed.contains($0) }) {
         return .failure(.unknownOption(unknown))
       }
-      guard let commandValue = table["command"],
-        let action = parseMappingCommandValue(commandValue, sourceURL: sourceURL)
-      else {
-        if let commandValue = table["command"], let argv = stringArrayValue(commandValue),
-          !argv.isEmpty
-        {
-          return .failure(commandError(argv))
+      if table["command"] != nil, table["commands"] != nil {
+        return .failure(.conflictingCommandAndCommands)
+      }
+      let action: MappingCommand
+      if let commandsValue = table["commands"] {
+        guard let array = commandsValue.array, !array.isEmpty else {
+          return .failure(.invalidCommandsValue)
         }
+        var steps: [MappingCommand] = []
+        steps.reserveCapacity(array.count)
+        for element in array {
+          guard let step = parseMappingCommandValue(element, sourceURL: sourceURL) else {
+            if let argv = stringArrayValue(element), !argv.isEmpty {
+              return .failure(commandError(argv))
+            }
+            return .failure(.invalidCommandsValue)
+          }
+          steps.append(step)
+        }
+        action = steps.count == 1 ? steps[0] : .sequence(steps)
+      } else if let commandValue = table["command"] {
+        guard let parsed = parseMappingCommandValue(commandValue, sourceURL: sourceURL) else {
+          if let argv = stringArrayValue(commandValue), !argv.isEmpty {
+            return .failure(commandError(argv))
+          }
+          return .failure(.invalidCommandValue)
+        }
+        action = parsed
+      } else {
         return .failure(.invalidCommandValue)
       }
       let repeatsOnFinalKey: Bool
@@ -264,7 +270,16 @@ extension ConfigLoader {
       } else {
         repeatsOnFinalKey = false
       }
-      return .success(.mapping(action, repeatsOnFinalKey: repeatsOnFinalKey))
+      let label: String?
+      if let labelValue = table["label"] {
+        guard let raw = labelValue.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !raw.isEmpty, raw.count <= 64
+        else { return .failure(.invalidLabel) }
+        label = raw
+      } else {
+        label = nil
+      }
+      return .success(.mapping(action, repeatsOnFinalKey: repeatsOnFinalKey, label: label))
     }
     guard let action = parseMappingCommandValue(value, sourceURL: sourceURL) else {
       if let argv = stringArrayValue(value), let head = argv.first, !head.isEmpty {

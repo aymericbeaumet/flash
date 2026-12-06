@@ -44,7 +44,6 @@
         "core:usb.attached",
         "core:usb.detached",
         "core:clock.minute",
-        "core:workspace.changed",
         "core:mode.changed",
         "core:hints.shown",
         "core:hints.committed",
@@ -268,16 +267,6 @@
         },
         "payload": {
           "$ref": "#/definitions/clock_minute"
-        }
-      }
-    },
-    {
-      "properties": {
-        "name": {
-          "const": "core:workspace.changed"
-        },
-        "payload": {
-          "$ref": "#/definitions/workspace_changed"
         }
       }
     },
@@ -601,28 +590,6 @@
         "weekday"
       ]
     },
-    "workspace_changed": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "workspace": {
-          "type": "string"
-        },
-        "previous": {
-          "type": "string"
-        },
-        "workspaces": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "workspace",
-        "workspaces"
-      ]
-    },
     "mode_changed": {
       "type": "object",
       "additionalProperties": false,
@@ -647,7 +614,7 @@
       "properties": {
         "surface": {
           "type": "string",
-          "description": "targets, screen, words, scroll, grid, bigram, positions, screens, mouse_dock, mouse_menubar, mouse_notifications or window_switcher."
+          "description": "targets, screen, system, scroll, grid, bigram, screens or window_switcher."
         },
         "targets": {
           "type": "integer",
@@ -665,7 +632,7 @@
       "properties": {
         "surface": {
           "type": "string",
-          "description": "targets, screen, words, scroll, grid, bigram, positions, screens, mouse_dock, mouse_menubar, mouse_notifications or window_switcher."
+          "description": "targets, screen, system, scroll, grid, bigram, screens or window_switcher."
         }
       },
       "required": [
@@ -678,7 +645,7 @@
       "properties": {
         "surface": {
           "type": "string",
-          "description": "targets, screen, words, scroll, grid, bigram, positions, screens, mouse_dock, mouse_menubar, mouse_notifications or window_switcher."
+          "description": "targets, screen, system, scroll, grid, bigram, screens or window_switcher."
         }
       },
       "required": [

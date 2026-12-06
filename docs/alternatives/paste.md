@@ -3,11 +3,13 @@
 [Paste](https://pasteapp.io) promises "Everything you copy on every device":
 an unlimited clipboard history on a visual timeline, pinboards you can share
 with a team, a Paste Stack for copying several things and pasting them in
-order, and iCloud sync between the Mac, iPhone and iPad. It is a closed,
-subscription app from the Paste Team: $3.99 a month or $29.99 a year, or
-$99.99 once for a lifetime licence, each covering every Apple device you
-sign in with, after a seven-day trial. It is also in Setapp. Version 7.0.3
-shipped on the App Store in October 2026 and needs macOS 14 or later.
+order, and iCloud sync between the Mac, iPhone and iPad.
+
+It is a closed, subscription app from the Paste Team: $3.99 a month or $29.99
+a year, or $99.99 once for a lifetime licence, each covering every Apple
+device you sign in with, after a seven-day trial. It is also in Setapp.
+Version 7.0.3 shipped on the App Store in October 2026 and needs macOS 14 or
+later.
 
 Flash's [clipboard history](../clipboard.md) stays on one Mac and has none
 of the sync or sharing. What it offers a Paste user is a free history in the
@@ -20,7 +22,7 @@ same search box as everything else, with a paste that terminals accept.
 | Permissions | Accessibility, to paste into apps and for the Paste Stack | Accessibility |
 | History | Unlimited, kept as long as Keep History says; text, links, images | Up to 10,000 entries; text, formatted text, images, file copies |
 | Organising | Pinboards, shared pinboards, filters by type, app, device and date, text inside images, editing and renaming | Pins listed first and never trimmed; named registers in NORMAL |
-| Pasting | Return, Shift-Return for plain text, Command-1 to 9, the Paste Stack | `<cr>`, `<shift-cr>` for plain text, through the app's own paste command |
+| Pasting | Return, Shift-Return for plain text, Command-1 to 9, the Paste Stack | `<cr>`, `<shift-cr>` for plain text, `Cmd+1`–`Cmd+9` for visible rows 1–9, through the app's own paste command |
 | Sync | iCloud, across Mac, iPhone and iPad | None |
 | Configuration | Settings window; four rebindable shortcuts | One TOML file, live reload, `flash config check` |
 | Maintenance | 7.0.3, October 2026; active | 2.0.0, November 2026 |
@@ -41,11 +43,9 @@ same search box as everything else, with a paste that terminals accept.
 - **Editing.** Edit an entry in place (Command-E), rename it, rotate an
   image, extract its text, or run Writing Tools on it. Flash stores what was
   copied and never changes it.
-- **Quick Paste.** Command-1 to Command-9 paste the newest items without
-  searching.
 - **Time-based retention, pause and ignored apps.** Keep History sets how
   long items stay, Command-T pauses recording, and Settings › Privacy blocks
-  the apps you name. Flash counts entries (`[clipboard] history_size`),
+  the apps you name. Flash counts entries (`[plugins.clipboard] history_size`),
   never pauses, and skips only what apps mark as concealed, transient or
   auto-generated.
 
@@ -88,17 +88,17 @@ same search box as everything else, with a paste that terminals accept.
 | Pinboards | Pins (`<cmd-p>`), listed first by `!clip` and `@clipboard` |
 | Shared pinboards | Not available |
 | Paste Stack (Shift-Command-C) | Not available; named registers come closest |
-| Command-1 to Command-9 | Not available; type a word of the entry |
+| Command-1 to Command-9 | `Cmd+1`–`Cmd+9` jumps straight to visible rows 1–9 inside `!clip` |
 | Filters by app, type, device, date | Not available |
 | Edit, rename, extract text | Not available |
-| Keep History | `[clipboard] history_size`, a number of entries |
+| Keep History | `[plugins.clipboard] history_size`, a number of entries |
 | Pause, ignored apps | Not available |
 | iCloud sync | Not available; keep Paste for it |
 
 Keep the chord you know:
 
 ```toml
-[clipboard]
+[plugins.clipboard]
 history_size = 10000
 
 [mode.all.mappings]

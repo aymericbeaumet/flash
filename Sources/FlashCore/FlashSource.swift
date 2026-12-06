@@ -63,23 +63,174 @@ public enum CandidateKind: Sendable, Equatable {
 }
 
 public enum CandidateSourceKind: String, Codable, Sendable, Equatable, Hashable {
-  /// Ordinary candidate source. Hidden from the default flashlight pool unless
-  /// the user names the source explicitly or config gives it custom behavior.
+  /// Ordinary candidate source. Joins bare flashlight results ranked below
+  /// locations within the same match tier and on an empty prompt.
   case standard = "default"
-  /// Navigable locations surfaced in the default flashlight pool and suitable
-  /// for movement-history traversal. Apps, tabs, tmux windows, and third-party
-  /// plugin destinations all use this shared source kind.
+  /// Navigable locations surfaced in the default flashlight pool's top band
+  /// and suitable for movement-history traversal. Apps, tabs, tmux windows,
+  /// and third-party plugin destinations all use this shared source kind.
   case locations
 }
 
 /// How the flashlight pulls a live source (a manifest's `sources[].live`): one
-/// that keeps no catalog and answers only while a query is scoped to it.
+/// that keeps no host catalog and answers `search` pulls directly.
 public enum CandidateSourceLive: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
-  /// Pulled on every change of the query text, which the source reads.
+  /// Pulled on every change of the query text while explicitly scoped to it
+  /// (`@<type>` or a bound `!bang`), so bare typing stays synchronous.
   case perQuery = "per_query"
-  /// Pulled once per scope: the rows are the same for every query, and the
-  /// flashlight filters them itself.
+  /// Pulled once on bare flashlight open (frozen into the initial snapshot)
+  /// and once per explicit scope: the rows are the same for every query, and
+  /// the flashlight filters them synchronously.
   case perScope = "per_scope"
+}
+
+/// A modified Return in the command line (Shift-Return or Option-Return).
+/// Core sources, native plugins, and wire plugins receive the same variant and
+/// may declare per-variant confirmation prompts, effects, or payloads on rows.
+public enum CommandLineSubmitVariant: String, Codable, Hashable, Sendable, CaseIterable {
+  case shift
+  case option
+}
+
+/// Declarative icon specification for a Flashlight row or bang.
+public enum CandidateIcon: Codable, Hashable, Sendable {
+  case bundle(String, fallbackScheme: String? = nil)
+  case bundles([String], fallbackScheme: String? = nil)
+  case pid(pid_t, guiOnly: Bool = false)
+  case file(String)
+  case scheme(String)
+  case terminal
+  case hidden
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case bundleID = "bundle_id"
+    case bundleIDs = "bundle_ids"
+    case fallbackScheme = "fallback_scheme"
+    case pid
+    case guiOnly = "gui_only"
+    case path
+    case scheme
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    let tag = try c.decode(String.self, forKey: .kind)
+    switch tag {
+    case "bundle":
+      let bundleID = try c.decode(String.self, forKey: .bundleID)
+      let fallback = try c.decodeIfPresent(String.self, forKey: .fallbackScheme)
+      self = .bundle(bundleID, fallbackScheme: fallback)
+    case "bundles":
+      let bundleIDs = try c.decode([String].self, forKey: .bundleIDs)
+      let fallback = try c.decodeIfPresent(String.self, forKey: .fallbackScheme)
+      self = .bundles(bundleIDs, fallbackScheme: fallback)
+    case "pid":
+      let pid = try c.decode(Int32.self, forKey: .pid)
+      let guiOnly = try c.decodeIfPresent(Bool.self, forKey: .guiOnly) ?? false
+      self = .pid(pid, guiOnly: guiOnly)
+    case "file":
+      let path = try c.decode(String.self, forKey: .path)
+      self = .file(path)
+    case "scheme":
+      let scheme = try c.decode(String.self, forKey: .scheme)
+      self = .scheme(scheme)
+    case "terminal":
+      self = .terminal
+    case "hidden":
+      self = .hidden
+    default:
+      throw DecodingError.dataCorruptedError(
+        forKey: .kind, in: c,
+        debugDescription: "icon kind must be bundle, bundles, pid, file, scheme, terminal or hidden"
+      )
+    }
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    switch self {
+    case .bundle(let bundleID, let fallback):
+      try c.encode("bundle", forKey: .kind)
+      try c.encode(bundleID, forKey: .bundleID)
+      try c.encodeIfPresent(fallback, forKey: .fallbackScheme)
+    case .bundles(let bundleIDs, let fallback):
+      try c.encode("bundles", forKey: .kind)
+      try c.encode(bundleIDs, forKey: .bundleIDs)
+      try c.encodeIfPresent(fallback, forKey: .fallbackScheme)
+    case .pid(let pid, let guiOnly):
+      try c.encode("pid", forKey: .kind)
+      try c.encode(pid, forKey: .pid)
+      if guiOnly { try c.encode(true, forKey: .guiOnly) }
+    case .file(let path):
+      try c.encode("file", forKey: .kind)
+      try c.encode(path, forKey: .path)
+    case .scheme(let scheme):
+      try c.encode("scheme", forKey: .kind)
+      try c.encode(scheme, forKey: .scheme)
+    case .terminal:
+      try c.encode("terminal", forKey: .kind)
+    case .hidden:
+      try c.encode("hidden", forKey: .kind)
+    }
+  }
+}
+
+/// Per-submit-variant override declared on a Flashlight row.
+public struct CandidateVariant: Equatable, Sendable {
+  public var confirm: String?
+  public var effect: CandidateEffect?
+  public var payload: String?
+
+  public init(
+    confirm: String? = nil,
+    effect: CandidateEffect? = nil,
+    payload: String? = nil
+  ) {
+    self.confirm = confirm
+    self.effect = effect
+    self.payload = payload
+  }
+}
+
+/// Structured-query normalization/matching options declared on a source
+/// descriptor so plugins and core sources share identical matching semantics.
+public enum CandidateMatchingOption: String, Codable, Hashable, Sendable, CaseIterable {
+  /// Preserve `@` inside alias and query tokens (e.g. email addresses).
+  case preserveEmails = "preserve_emails"
+  /// Compact phone/number punctuation (`+-()./`) into digit-only aliases and queries.
+  case compactDigits = "compact_digits"
+}
+
+/// In-place keyboard actions a source may handle on its selected Flashlight row
+/// without closing the surface (e.g. `⌘P` pin/unpin).
+public enum CandidateRowAction: String, Codable, Hashable, Sendable, CaseIterable {
+  case togglePin = "toggle_pin"
+}
+
+/// Outcome of an in-place row action handled by a `FlashSource`.
+public enum CandidateRowActionResult: Equatable, Sendable {
+  case unhandled
+  case handled(followPayload: String? = nil, followSource: String? = nil)
+  case alert(String)
+}
+
+/// Context forwarded uniformly to `FlashSource.resolveCandidate` for core
+/// sources, native plugins, and wire plugins.
+public struct CandidateResolutionRequest: Equatable, Sendable {
+  public var confirmed: Bool
+  public var variant: CommandLineSubmitVariant?
+  public var targetPID: pid_t?
+
+  public init(
+    confirmed: Bool = false,
+    variant: CommandLineSubmitVariant? = nil,
+    targetPID: pid_t? = nil
+  ) {
+    self.confirmed = confirmed
+    self.variant = variant
+    self.targetPID = targetPID
+  }
 }
 
 /// One flashlight source: its internal `name` (the label its rows carry, for
@@ -96,23 +247,61 @@ public struct CandidateSourceDescriptor: Codable, Hashable, Sendable {
   public var priority: FlashPriority
   /// Nil for a catalog the source keeps warm; else how its rows are pulled.
   public var live: CandidateSourceLive?
+  /// Whether this source joins bare (unscoped) flashlight results. Defaults to
+  /// `true` for warm and `per_scope` sources, `false` for `per_query` sources;
+  /// scoped-only sources (like `@menus` or bang catalogs) explicitly set `false`.
+  public var defaultPool: Bool
+  /// When true, catalog and live items without an explicit `order` keep their
+  /// emitted array index as `Candidate.sourceOrder`.
+  public var preserveOrder: Bool
+  /// Structured matching behaviors (`preserve_emails`, `compact_digits`).
+  public var matching: Set<CandidateMatchingOption>
+  /// Whether selecting rows from this source records frecency.
+  public var frecency: Bool
+  /// Fallback icon applied to rows from this source that do not specify one.
+  public var defaultIcon: CandidateIcon?
+  /// In-place row actions supported by this source (e.g. `toggle_pin`).
+  public var rowActions: Set<CandidateRowAction>
+  /// Optional relative JSON catalog file shipped beside `manifest.json` for
+  /// declarative zero-process data packs (e.g. `emojis.json`).
+  public var catalogFile: String?
 
   public init(
     name: String,
     type: String,
     kind: CandidateSourceKind = .standard,
     priority: FlashPriority = .normal,
-    live: CandidateSourceLive? = nil
+    live: CandidateSourceLive? = nil,
+    defaultPool: Bool? = nil,
+    preserveOrder: Bool = false,
+    matching: Set<CandidateMatchingOption> = [],
+    frecency: Bool = true,
+    defaultIcon: CandidateIcon? = nil,
+    rowActions: Set<CandidateRowAction> = [],
+    catalogFile: String? = nil
   ) {
     self.name = name
     self.type = type
     self.kind = kind
     self.priority = priority
     self.live = live
+    self.defaultPool = defaultPool ?? (live != .perQuery)
+    self.preserveOrder = preserveOrder
+    self.matching = matching
+    self.frecency = frecency
+    self.defaultIcon = defaultIcon
+    self.rowActions = rowActions
+    self.catalogFile = catalogFile
   }
 
   public enum CodingKeys: String, CodingKey, CaseIterable {
     case name, type, kind, priority, live
+    case defaultPool = "default_pool"
+    case preserveOrder = "preserve_order"
+    case matching, frecency
+    case defaultIcon = "default_icon"
+    case rowActions = "row_actions"
+    case catalogFile = "catalog_file"
   }
 
   public init(from decoder: Decoder) throws {
@@ -138,6 +327,22 @@ public struct CandidateSourceDescriptor: Codable, Hashable, Sendable {
     } else {
       self.live = nil
     }
+    self.defaultPool =
+      try c.decodeIfPresent(Bool.self, forKey: .defaultPool) ?? (self.live != .perQuery)
+    self.preserveOrder = try c.decodeIfPresent(Bool.self, forKey: .preserveOrder) ?? false
+    if let rawMatching = try c.decodeIfPresent([CandidateMatchingOption].self, forKey: .matching) {
+      self.matching = Set(rawMatching)
+    } else {
+      self.matching = []
+    }
+    self.frecency = try c.decodeIfPresent(Bool.self, forKey: .frecency) ?? true
+    self.defaultIcon = try c.decodeIfPresent(CandidateIcon.self, forKey: .defaultIcon)
+    if let rawActions = try c.decodeIfPresent([CandidateRowAction].self, forKey: .rowActions) {
+      self.rowActions = Set(rawActions)
+    } else {
+      self.rowActions = []
+    }
+    self.catalogFile = try c.decodeIfPresent(String.self, forKey: .catalogFile)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -151,6 +356,23 @@ public struct CandidateSourceDescriptor: Codable, Hashable, Sendable {
       try c.encode(priority, forKey: .priority)
     }
     try c.encodeIfPresent(live, forKey: .live)
+    if defaultPool != (live != .perQuery) {
+      try c.encode(defaultPool, forKey: .defaultPool)
+    }
+    if preserveOrder {
+      try c.encode(true, forKey: .preserveOrder)
+    }
+    if !matching.isEmpty {
+      try c.encode(matching.map(\.rawValue).sorted(), forKey: .matching)
+    }
+    if !frecency {
+      try c.encode(false, forKey: .frecency)
+    }
+    try c.encodeIfPresent(defaultIcon, forKey: .defaultIcon)
+    if !rowActions.isEmpty {
+      try c.encode(rowActions.map(\.rawValue).sorted(), forKey: .rowActions)
+    }
+    try c.encodeIfPresent(catalogFile, forKey: .catalogFile)
   }
 }
 
@@ -193,6 +415,12 @@ public struct Candidate: @unchecked Sendable {
   /// first (clipboard history) keeps that order among equal matches and for
   /// an empty query. `Int.max` for a source without an order of its own.
   public var sourceOrder: Int
+  /// Explicit declarative icon for this row (or nil to infer from pid/bundle/url
+  /// or fall back to its source descriptor's `defaultIcon`).
+  public var icon: CandidateIcon?
+  /// Per-submit-variant overrides (`Shift-Return` / `Option-Return`), usable
+  /// identically by core sources, native plugins, and wire plugins.
+  public var variants: [CommandLineSubmitVariant: CandidateVariant]
 
   public init(
     title: String,
@@ -208,7 +436,9 @@ public struct Candidate: @unchecked Sendable {
     wordStartMask: UInt64 = 0,
     loweredSource: String = "",
     frecencyKey: String = "",
-    sourceOrder: Int = .max
+    sourceOrder: Int = .max,
+    icon: CandidateIcon? = nil,
+    variants: [CommandLineSubmitVariant: CandidateVariant] = [:]
   ) {
     self.title = title
     self.url = url
@@ -224,6 +454,19 @@ public struct Candidate: @unchecked Sendable {
     self.loweredSource = loweredSource
     self.frecencyKey = frecencyKey
     self.sourceOrder = sourceOrder
+    self.icon = icon
+    self.variants = variants
+  }
+
+  /// Return this candidate with any matching `variants[variant]` confirmation,
+  /// effect, or payload override applied.
+  public func applying(variant: CommandLineSubmitVariant?) -> Candidate {
+    guard let variant, let override = variants[variant] else { return self }
+    var copy = self
+    if let confirm = override.confirm { copy.confirm = confirm }
+    if let effect = override.effect { copy.effect = effect }
+    if let payload = override.payload { copy.metadata["payload"] = payload }
+    return copy
   }
 }
 
@@ -238,6 +481,94 @@ public enum CandidateEffect: Sendable, Equatable {
   /// Launch/activate the application with this bundle identifier after
   /// selection.
   case openApplication(String)
+}
+
+/// Byte slice and a–z0–9 presence bitmask for one pre-normalized field stored
+/// inside `ScoringByteSlab`.
+public struct ScoringFieldSpan: Sendable, Equatable {
+  /// Byte offset into `ScoringByteSlab.bytes`, `-1` when the field is empty,
+  /// or `-2` when non-empty and containing non-ASCII / CR bytes (requiring the
+  /// `String` fallback path).
+  public let offset: Int32
+  /// Byte count when `offset >= 0`, else `0`.
+  public let length: Int32
+  /// a–z0–9 presence bitmask of the field (valid for both ASCII and non-ASCII).
+  public let mask: UInt64
+
+  public static let empty = ScoringFieldSpan(offset: -1, length: 0, mask: 0)
+
+  @inlinable
+  public static func nonASCII(mask: UInt64) -> ScoringFieldSpan {
+    ScoringFieldSpan(offset: -2, length: 0, mask: mask)
+  }
+
+  @inlinable
+  public var isEmpty: Bool { offset == -1 }
+
+  @inlinable
+  public var isASCII: Bool { offset >= 0 }
+
+  public init(offset: Int32, length: Int32, mask: UInt64) {
+    self.offset = offset
+    self.length = length
+    self.mask = mask
+  }
+}
+
+/// Immutable per-candidate pre-folded ASCII UTF-8 byte buffer, per-field/entry
+/// presence masks, and pre-split `secondary`/`source` tokens. Held behind one
+/// reference inside `NormalizedScoringFields` so value copies of `Candidate`
+/// stay cheap.
+public final class ScoringByteSlab: Sendable {
+  public let bytes: ContiguousArray<UInt8>
+  public let title: ScoringFieldSpan
+  public let secondary: ScoringFieldSpan
+  public let source: ScoringFieldSpan
+  public let sourceTitle: ScoringFieldSpan
+  public let url: ScoringFieldSpan
+  public let displayTitle: ScoringFieldSpan
+  public let searchText: ScoringFieldSpan
+  public let aliases: ContiguousArray<ScoringFieldSpan>
+  public let keywords: ContiguousArray<ScoringFieldSpan>
+  public let secondaryTokens: [String]
+  public let sourceTokens: [String]
+  /// True when `displayTitle == sourceTitle` (so scoring `displayTitle` at a
+  /// lower base can never improve score or tier).
+  public let displayTitleEqualsSourceTitle: Bool
+  /// True when `url == secondary` (same base and tier, so `url` is redundant).
+  public let urlEqualsSecondary: Bool
+
+  public init(
+    bytes: ContiguousArray<UInt8>,
+    title: ScoringFieldSpan,
+    secondary: ScoringFieldSpan,
+    source: ScoringFieldSpan,
+    sourceTitle: ScoringFieldSpan,
+    url: ScoringFieldSpan,
+    displayTitle: ScoringFieldSpan,
+    searchText: ScoringFieldSpan,
+    aliases: ContiguousArray<ScoringFieldSpan>,
+    keywords: ContiguousArray<ScoringFieldSpan>,
+    secondaryTokens: [String],
+    sourceTokens: [String],
+    displayTitleEqualsSourceTitle: Bool = false,
+    urlEqualsSecondary: Bool = false
+  ) {
+    self.bytes = bytes
+    self.title = title
+    self.secondary = secondary
+    self.source = source
+    self.sourceTitle = sourceTitle
+    self.url = url
+    self.displayTitle = displayTitle
+    self.searchText = searchText
+    self.aliases = aliases
+    self.keywords = keywords
+    self.secondaryTokens = secondaryTokens
+    self.sourceTokens = sourceTokens
+    self.displayTitleEqualsSourceTitle = displayTitleEqualsSourceTitle
+    self.urlEqualsSecondary = urlEqualsSecondary
+  }
 }
 
 public struct NormalizedScoringFields: Sendable {
@@ -256,12 +587,51 @@ public struct NormalizedScoringFields: Sendable {
   public var sourceTitle: String
   public var url: String
   public var displayTitle: String
-  /// Pre-tokenized alias list, each entry already normalized. Stored as
-  /// an array (not a joined string) so the live ranker doesn't split it
-  /// per candidate per keystroke. Scored on its own tier so a literal
-  /// alias hit (`pray` → `🙏`) outranks UCD-name prefixes (`prayer
-  /// beads`).
+  /// Pre-tokenized alias phrases, each entry already normalized. Underscore
+  /// shortcodes stay intact (`red_heart` → `"red heart"`) so a single word
+  /// like `heart` hits `❤️`'s literal `"heart"` at `.exact` rather than tying
+  /// with every `*_heart` compound.
   public var aliases: [String]
+  /// Deduplicated individual words across `aliases`, for order-free multi-word
+  /// queries (`tokensCover`) and short-query word-start gating.
+  public var aliasWords: [String]
+  /// Normalized semantic keywords/phrases (synonyms, emotions, concepts).
+  /// Scored on `.keyword` — below title/alias name hits and above mid-word
+  /// `.contains` substrings — so rich semantic tags broaden recall without
+  /// outranking rows named by the query.
+  public var keywords: [String]
+  /// Deduplicated individual words across `keywords`, for multi-word semantic
+  /// queries (`sad cat` → `😿`) and short-query word-start gating.
+  public var keywordWords: [String]
+  /// Per-field a–z0–9 presence bitmasks computed once at prepare time so
+  /// per-keystroke scoring skips non-matching fields in one bit-test.
+  public var titleMask: UInt64
+  public var aliasMask: UInt64
+  public var keywordMask: UInt64
+  public var urlMask: UInt64
+  public var secondaryMask: UInt64
+  public var sourceMask: UInt64
+  public var sourceTitleMask: UInt64
+  public var displayTitleMask: UInt64
+  public var searchTextMask: UInt64
+  /// Whether the command bar's emoji font can draw this candidate's glyph.
+  /// Computed once at prepare time instead of re-checking on main per session.
+  public var emojiRenderable: Bool
+  /// Whether `candidate.kind == CandidateFinder.bangKind`, cached at prepare.
+  public var isBang: Bool
+  /// Precomputed sort/ranking metadata cached at prepare so `sortedMatches`
+  /// avoids repeated `metadata` dictionary lookups per candidate.
+  public var isAlive: Bool
+  public var isLocation: Bool
+  public var isApp: Bool
+  public var hasDigitAliases: Bool
+  public var priority: FlashPriority
+  /// Pre-folded ASCII UTF-8 bytes, per-entry spans/masks, and pre-split
+  /// `secondary`/`source` tokens. Nil only for unprepared/hand-built values.
+  public var slab: ScoringByteSlab?
+
+  public var secondaryTokens: [String] { slab?.secondaryTokens ?? [] }
+  public var sourceTokens: [String] { slab?.sourceTokens ?? [] }
 
   public init(
     title: String = "",
@@ -271,7 +641,27 @@ public struct NormalizedScoringFields: Sendable {
     sourceTitle: String = "",
     url: String = "",
     displayTitle: String = "",
-    aliases: [String] = []
+    aliases: [String] = [],
+    aliasWords: [String] = [],
+    keywords: [String] = [],
+    keywordWords: [String] = [],
+    titleMask: UInt64 = 0,
+    aliasMask: UInt64 = 0,
+    keywordMask: UInt64 = 0,
+    urlMask: UInt64 = 0,
+    secondaryMask: UInt64 = 0,
+    sourceMask: UInt64 = 0,
+    sourceTitleMask: UInt64 = 0,
+    displayTitleMask: UInt64 = 0,
+    searchTextMask: UInt64 = 0,
+    emojiRenderable: Bool = true,
+    isBang: Bool = false,
+    isAlive: Bool = false,
+    isLocation: Bool = false,
+    isApp: Bool = false,
+    hasDigitAliases: Bool = false,
+    priority: FlashPriority = .normal,
+    slab: ScoringByteSlab? = nil
   ) {
     self.title = title
     self.titleTokens = titleTokens
@@ -281,6 +671,26 @@ public struct NormalizedScoringFields: Sendable {
     self.url = url
     self.displayTitle = displayTitle
     self.aliases = aliases
+    self.aliasWords = aliasWords
+    self.keywords = keywords
+    self.keywordWords = keywordWords
+    self.titleMask = titleMask
+    self.aliasMask = aliasMask
+    self.keywordMask = keywordMask
+    self.urlMask = urlMask
+    self.secondaryMask = secondaryMask
+    self.sourceMask = sourceMask
+    self.sourceTitleMask = sourceTitleMask
+    self.displayTitleMask = displayTitleMask
+    self.searchTextMask = searchTextMask
+    self.emojiRenderable = emojiRenderable
+    self.isBang = isBang
+    self.isAlive = isAlive
+    self.isLocation = isLocation
+    self.isApp = isApp
+    self.hasDigitAliases = hasDigitAliases
+    self.priority = priority
+    self.slab = slab
   }
 }
 
@@ -296,16 +706,21 @@ public struct CandidateResolution: Sendable {
   public let targetPID: pid_t?
   public let didResolve: Bool
   public let navigationURL: URL?
+  /// Optional short status confirmation returned by the source (e.g. a
+  /// terminated process summary from `!pkill`).
+  public let message: String?
   /// Why the source could not resolve a row it owns, in its own words; nil
   /// for a row that resolved, and for one it does not own.
   public let failureReason: String?
 
   public init(
-    targetPID: pid_t?, didResolve: Bool, navigationURL: URL? = nil, failureReason: String? = nil
+    targetPID: pid_t?, didResolve: Bool, navigationURL: URL? = nil, message: String? = nil,
+    failureReason: String? = nil
   ) {
     self.targetPID = targetPID
     self.didResolve = didResolve
     self.navigationURL = navigationURL
+    self.message = message
     self.failureReason = failureReason
   }
 
@@ -314,8 +729,11 @@ public struct CandidateResolution: Sendable {
   public static func failed(reason: String) -> CandidateResolution {
     CandidateResolution(targetPID: nil, didResolve: false, failureReason: reason)
   }
-  public static func resolved(pid: pid_t?, navigationURL: URL? = nil) -> CandidateResolution {
-    CandidateResolution(targetPID: pid, didResolve: true, navigationURL: navigationURL)
+  public static func resolved(
+    pid: pid_t?, navigationURL: URL? = nil, message: String? = nil
+  ) -> CandidateResolution {
+    CandidateResolution(
+      targetPID: pid, didResolve: true, navigationURL: navigationURL, message: message)
   }
 }
 
@@ -330,10 +748,14 @@ public struct SourceCommand: Hashable, Sendable, CustomStringConvertible {
   /// The words after the two command words, as a mapping writes them:
   /// `["--index=3"]`, `["--force"]`, `[]`.
   public let arguments: [String]
+  /// Whether the user already answered a destructive confirmation prompt for
+  /// this command. Carried through to the owning plugin's `perform` frame.
+  public var confirmed: Bool
 
-  public init(name: CommandName, arguments: [String] = []) {
+  public init(name: CommandName, arguments: [String] = [], confirmed: Bool = false) {
     self.name = name
     self.arguments = arguments
+    self.confirmed = confirmed
   }
 
   /// The value of `--<key>=<value>` among the arguments (`"--index=3"` →
@@ -490,27 +912,45 @@ public protocol FlashSource: AnyObject {
     scope: CandidateScope,
     completion: @escaping ([Candidate]) -> Void
   )
-  /// Whether this source answers per-query `liveCandidates` pulls instead of
-  /// keeping a warm catalog: catalogs that cannot be kept warm, such as
-  /// file search, and a plugin's sources declared `live` (the menus of the
-  /// app that owns the menu bar). Live sources are excluded from the
-  /// default pool, the warm fan-outs, and the first-paint barrier.
+  /// Synchronous in-memory candidates already available on the main thread
+  /// without IPC, disk I/O, or timers. Used to paint bare flashlight
+  /// suggestions immediately on the first frame while slower async sources
+  /// settle. Returning `nil` means this source only answers asynchronously.
+  func immediateCandidates(
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope
+  ) -> [Candidate]?
+  /// Whether this source answers `liveCandidates` pulls instead of keeping a
+  /// warm host catalog: catalogs that cannot be kept warm, such as file search,
+  /// and a plugin's sources declared `live`. `per_scope` live sources join
+  /// bare flashlight's initial one-publish snapshot on open (frozen so typing
+  /// stays synchronous); `per_query` live sources run only when explicitly
+  /// scoped (`@<type>` or a bound `!bang`).
   var servesLiveCandidates: Bool { get }
   /// Whether `liveCandidates` reads its `text`. A source that answers every
   /// query with the same in-memory rows returns false: the flashlight then
-  /// pulls it once per scope rather than on every keystroke, so its rows stay
-  /// on screen, and the ranker's caches stay warm, while the user types.
-  /// Default: true.
+  /// pulls it once per scope (or bare session) rather than on every keystroke,
+  /// so its rows stay on screen, and the ranker's caches stay warm, while the
+  /// user types. Default: true.
   var liveCandidatesDependOnText: Bool { get }
-  /// Fetch candidates for one explicit query against this source. Called per
-  /// flashlight keystroke, only when the query is scoped to this source
-  /// (`@<type>` / a bang's `source`). The source bounds its own work; the
-  /// aggregator drops replies to superseded queries. Implementations
-  /// complete on the main queue.
+  /// Fetch candidates for one flashlight query against this source. The source
+  /// bounds its own work; the aggregator drops replies to superseded queries.
+  /// Implementations complete on the main queue.
   func liveCandidates(
     matching text: String,
     in environment: FlashSourceEnvironment,
     scope: CandidateScope,
+    completion: @escaping ([Candidate]) -> Void
+  )
+  /// Fetch live candidates, saying whether the query explicitly named this
+  /// source (`@<type>` or a bound `!bang`) or is pulling it for bare
+  /// flashlight. Permission-gated sources check access silently and never
+  /// prompt macOS when `explicitlyScoped` is false.
+  func liveCandidates(
+    matching text: String,
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope,
+    explicitlyScoped: Bool,
     completion: @escaping ([Candidate]) -> Void
   )
   /// Resolve a previously returned candidate. The completion must be
@@ -528,6 +968,52 @@ public protocol FlashSource: AnyObject {
     confirmed: Bool,
     completion: @escaping (CandidateResolution) -> Void
   )
+  /// Whether this source owns a catch-all (`!*`) bang catalog.
+  var answersEveryBang: Bool { get }
+  /// Whether `immediateCandidates(in:scope:)` is already authoritative for the
+  /// current snapshot so open-time fan-in can use it directly without pulling
+  /// the same source a second time asynchronously.
+  var immediateCandidatesAreAuthoritative: Bool { get }
+  /// Fetch live candidates, optionally restricted to specific declared source
+  /// names within this provider so multi-source providers never over-pull
+  /// unrelated sources.
+  func liveCandidates(
+    matching text: String,
+    sources sourceNames: [String]?,
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope,
+    explicitlyScoped: Bool,
+    completion: @escaping ([Candidate]) -> Void
+  )
+  /// Speculatively warm this source (or specific declared sub-sources) in the
+  /// background ahead of an explicit scope or bang confirmation. Must never
+  /// prompt macOS permissions or block the main thread.
+  func prewarm(
+    sources sourceNames: [String]?,
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope
+  )
+  /// Resolve a candidate with full confirmation, submit variant, and target
+  /// process context. Uniform across core sources, native plugins, and wire plugins.
+  func resolveCandidate(
+    _ candidate: Candidate,
+    request: CandidateResolutionRequest,
+    in environment: FlashSourceEnvironment,
+    completion: @escaping (CandidateResolution) -> Void
+  )
+  /// Handle an in-place row action (e.g. `⌘P` pin toggle) while keeping
+  /// Flashlight open.
+  func performRowAction(
+    _ action: CandidateRowAction,
+    on candidate: Candidate,
+    in environment: FlashSourceEnvironment
+  ) -> CandidateRowActionResult
+  /// Resolve a candidate representing the running process `pid`, when this
+  /// source models applications or process-backed locations.
+  func candidate(
+    forProcessID pid: pid_t,
+    in environment: FlashSourceEnvironment
+  ) -> Candidate?
   /// Resolve a user-provided target, such as `app open --name=`.
   func candidate(
     matching target: String,
@@ -579,6 +1065,12 @@ extension FlashSource {
   ) {
     completion(candidates(in: environment, scope: scope))
   }
+  public func immediateCandidates(
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope
+  ) -> [Candidate]? {
+    nil
+  }
   public var servesLiveCandidates: Bool { false }
   public var liveCandidatesDependOnText: Bool { true }
   public func liveCandidates(
@@ -588,6 +1080,16 @@ extension FlashSource {
     completion: @escaping ([Candidate]) -> Void
   ) {
     MainQueueCompletion(completion).deliver { [] }
+  }
+  public func liveCandidates(
+    matching text: String,
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope,
+    explicitlyScoped: Bool,
+    completion: @escaping ([Candidate]) -> Void
+  ) {
+    _ = explicitlyScoped
+    liveCandidates(matching: text, in: environment, scope: scope, completion: completion)
   }
   public func resolveCandidate(
     _ candidate: Candidate,
@@ -603,6 +1105,52 @@ extension FlashSource {
     completion: @escaping (CandidateResolution) -> Void
   ) {
     resolveCandidate(candidate, in: environment, completion: completion)
+  }
+  public var answersEveryBang: Bool { false }
+  public var immediateCandidatesAreAuthoritative: Bool { false }
+  public func liveCandidates(
+    matching text: String,
+    sources sourceNames: [String]?,
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope,
+    explicitlyScoped: Bool,
+    completion: @escaping ([Candidate]) -> Void
+  ) {
+    _ = sourceNames
+    liveCandidates(
+      matching: text, in: environment, scope: scope, explicitlyScoped: explicitlyScoped,
+      completion: completion)
+  }
+  public func prewarm(
+    sources sourceNames: [String]?,
+    in environment: FlashSourceEnvironment,
+    scope: CandidateScope
+  ) {
+    _ = (sourceNames, environment, scope)
+  }
+  public func resolveCandidate(
+    _ candidate: Candidate,
+    request: CandidateResolutionRequest,
+    in environment: FlashSourceEnvironment,
+    completion: @escaping (CandidateResolution) -> Void
+  ) {
+    resolveCandidate(
+      candidate, in: environment, confirmed: request.confirmed, completion: completion)
+  }
+  public func performRowAction(
+    _ action: CandidateRowAction,
+    on candidate: Candidate,
+    in environment: FlashSourceEnvironment
+  ) -> CandidateRowActionResult {
+    _ = (action, candidate, environment)
+    return .unhandled
+  }
+  public func candidate(
+    forProcessID pid: pid_t,
+    in environment: FlashSourceEnvironment
+  ) -> Candidate? {
+    _ = (pid, environment)
+    return nil
   }
   public func candidate(
     matching target: String,

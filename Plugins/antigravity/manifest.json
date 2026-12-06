@@ -1,0 +1,79 @@
+{
+  "id": "antigravity",
+  "name": "Antigravity",
+  "version": "1.0.0",
+  "description": "Antigravity CLI & IDE integration: !antigravity / !agy prompts, @antigravity conversation finder, and weekly/5h quota segments.",
+  "detect": {
+    "any": [
+      { "cli": "agy" },
+      { "bundle": "com.google.antigravity" }
+    ]
+  },
+  "sandbox": false,
+  "binary": "flash-plugin-antigravity",
+  "capabilities": [
+    "open"
+  ],
+  "sources": [
+    {
+      "name": "conversations",
+      "type": "antigravity",
+      "live": "per_scope",
+      "default_pool": false
+    }
+  ],
+  "bangs": [
+    {
+      "token": "antigravity",
+      "description": "Prompt Antigravity via agy CLI",
+      "bypasses_initial_barrier": true
+    },
+    {
+      "token": "agy",
+      "description": "Prompt Antigravity via agy CLI",
+      "bypasses_initial_barrier": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "antigravity",
+      "subcommand": "usage",
+      "description": "Show Antigravity quota remaining"
+    },
+    {
+      "command": "antigravity",
+      "subcommand": "refresh",
+      "description": "Refresh Antigravity quota now"
+    }
+  ],
+  "status": ["quota", "quota_5h", "quota_3p"],
+  "modules": [
+    {
+      "id": "prompt",
+      "on_bang": ["antigravity", "agy"],
+      "idle_ttl_ms": 60000
+    },
+    {
+      "id": "quota",
+      "on_status": ["quota", "quota_5h", "quota_3p"]
+    },
+    {
+      "id": "conversations",
+      "on_source": ["conversations"],
+      "idle_ttl_ms": 60000
+    }
+  ],
+  "listen": [
+    "core:status.observed"
+  ],
+  "help": {
+    "topics": [
+      {
+        "name": "antigravity",
+        "title": "Antigravity",
+        "summary": "Antigravity CLI prompts (!antigravity, !agy), conversation finder (@antigravity), and quota status (#{flash.antigravity.quota}).",
+        "body": "# Antigravity\n\nIntegrates the `agy` CLI with Flash:\n\n- `!antigravity <prompt>` or `!agy <prompt>` runs a single non-interactive turn (`agy -p`) or copies a resume command when given a prompt.\n- `@antigravity` lists saved conversations from `agy conversations list --sort age`.\n- `#{flash.antigravity.quota}` (Gemini weekly), `#{flash.antigravity.quota_5h}` (Gemini 5-hour), and `#{flash.antigravity.quota_3p}` (Claude & GPT weekly) report live quota directly from `agy usage --json`.\n"
+      }
+    ]
+  }
+}

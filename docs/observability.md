@@ -3,12 +3,13 @@
 Flash records one JSON object per line in `~/Library/Logs/Flash/flash.log`
 (also stderr), rotated at 10 MiB with three older files kept. A cleaner that
 deletes the file or its directory, or moves it away, costs only the lines it
-took: the next line recreates the file at its path. Each line has
-`level`, `message`, `source` (`core:<file>.<function>` or `plugin:<id>`),
-`pid`, `time_unix_ms`, optional structured `fields`, and optional `trace`.
-`[debug] log_level` (`trace`, `debug`, `info` by default, `warn`, `error`)
-sets the floor; a line below it costs nothing, since neither its message nor
-its fields are built.
+took: the next line recreates the file at its path.
+
+Each line has `level`, `message`, `source` (`core:<file>.<function>` or
+`plugin:<id>`), `pid`, `time_unix_ms`, optional structured `fields`, and
+optional `trace`. `[debug] log_level` (`trace`, `debug`, `info` by default,
+`warn`, `error`) sets the floor; a line below it costs nothing, since neither
+its message nor its fields are built.
 
 ## Levels and names
 
@@ -33,21 +34,23 @@ once when it starts, and again only when it changes.
 
 An area is one snake_case word, one word wherever one names it: the command
 topic the line serves (`window`, `app`, `input`), the hint surface it draws
-(`screens`, `dock`, `words`) or the subsystem it belongs to (`tap`, `poll`,
+(`screens`, `bigram`, `scroll`) or the subsystem it belongs to (`tap`, `poll`,
 `ipc`). What the tag loses, the event keeps (`[app] quit_focus`,
-`[pointer] follows_focus`). These are the host's areas; a plugin's lines
-carry its own id (`[tmux]`, `[browsers]`) or the SDK's `[plugin]`, and a
-script's `logs write` any word it names (`user` by default). `LogAreaTests`
-holds the sources and this table to the same set.
+`[pointer] follows_focus`).
+
+These are the host's areas; a plugin's lines carry its own id (`[tmux]`,
+`[chromium]`) or the SDK's `[plugin]`, and a script's `logs write` any word it
+names (`user` by default). `LogAreaTests` holds the sources and this table to
+the same set.
 
 | Family | Areas |
 | --- | --- |
-| Modes and keys | `mode`, `normal`, `visual`, `pointer`, `input`, `keyboard`, `tap`, `mappings`, `command`, `history`, `macro`, `confirm`, `cursor`, `text`, `move`, `movement`, `marks`, `frecency` |
-| Hints and the pointer | `activation`, `discover`, `ax`, `overlay`, `commit`, `click`, `drag`, `multi`, `words`, `screen`, `scroll`, `bigram`, `search`, `gesture`, `warp`, `step`, `repeat`, `button`, `positions`, `screens`, `dock`, `menubar`, `notifications`, `menu`, `focus`, `capture`, `latency` |
+| Modes and keys | `mode`, `normal`, `visual`, `pointer`, `input`, `keyboard`, `tap`, `mappings`, `command`, `history`, `macro`, `confirm`, `cursor`, `text`, `move`, `movement`, `marks`, `frecency`, `dictation` |
+| Hints and the pointer | `activation`, `discover`, `ax`, `overlay`, `commit`, `click`, `drag`, `multi`, `screen`, `scroll`, `bigram`, `search`, `gesture`, `step`, `repeat`, `button`, `screens`, `menu`, `focus`, `capture`, `latency` |
 | Apps, windows and sources | `app`, `window`, `placement`, `switcher`, `tiling`, `navigation`, `source`, `query`, `flashlight`, `files`, `apple`, `calendar`, `clipboard`, `url`, `system`, `missioncontrol`, `surfaces` |
 | Status, popups and events | `statusbar`, `widgets`, `popup`, `monitors`, `notify`, `telemetry`, `events`, `ipc` |
 | Plugins | `plugin`, `plugins` |
-| The resident | `resident`, `startup`, `config`, `autolaunch`, `updates`, `doctor`, `about`, `debug`, `trace`, `watchdog`, `poll` |
+| The resident | `resident`, `config`, `modules`, `autolaunch`, `updates`, `doctor`, `about`, `debug`, `trace`, `watchdog`, `poll` |
 
 ## Lines from scripts
 
@@ -86,22 +89,26 @@ to an OpenTelemetry collector; see [telemetry](telemetry.md#the-exporter).
 
 Every hint activation logs `[latency] hints_visible` at `info`: milliseconds
 from its trigger to the Core Animation commit that shows the hints, with the
-origin, whether the prepared model served it, the target count, the app
-class, the app's bundle identifier, the discovery outcome (`hit`, `miss`,
-`retried`, `empty`, `none`) and, for a miss, why the prepared model could not
-serve it (`miss_reason`). An activation that ends with nothing to draw
-stays silent on screen and logs `[latency] hints_empty` at `info` instead,
-with the time Flash took to give up and the discovery path where it did.
-`mise run bench:hints` aggregates these lines,
-`mise run bench:hints-summary -- --by-bundle` summarizes a log per app, and
-`mise run bench:log-summary` reports every latency, walk, plugin, border and
-warning distribution of a log at once; see [performance](performance.md). `flash resident status --json` carries the same
-per-app summary for the running resident (`hints`), and `flash resident doctor` warns
-about apps whose hints are often empty or slow. At `trace`, each inspector
-snapshot logs `[latency] inspector_snapshot ms=…` with the sections it
-rebuilt and its clipboard, plugin and mapping counts — the cost of building
-`/api/state` on the main thread,
-which the watchdog's `main_busy` report also names as `inspector_snapshot`.
+origin, whether the prepared model served it, the target count, the app class,
+the app's bundle identifier, the discovery outcome (`hit`, `miss`, `retried`,
+`empty`, `none`) and, for a miss, why the prepared model could not serve it
+(`miss_reason`).
+
+An activation that ends with nothing to draw stays silent on screen and logs
+`[latency] hints_empty` at `info` instead, with the time Flash took to give up
+and the discovery path where it did. `mise run bench:hints` aggregates these
+lines, `mise run bench:hints-summary --
+--by-bundle` summarizes a log per app, and `mise run bench:log-summary`
+reports every latency, walk, plugin, border and warning distribution of a log
+at once; see [performance](performance.md).
+
+`flash resident status --json` carries the same per-app summary for the
+running resident (`hints`), and `flash resident doctor` warns about apps whose
+hints are often empty or slow. At `trace`, each inspector snapshot logs
+`[latency] inspector_snapshot ms=…` with the sections it rebuilt and its
+clipboard, plugin and mapping counts — the cost of building `/api/state` on
+the main thread, which the watchdog's `main_busy` report also names as
+`inspector_snapshot`.
 
 Launch, a configuration reload, the flashlight opening, each key typed into
 it and a popup showing log `[latency] launch_ready`, `config_reload`,
@@ -144,33 +151,37 @@ launch-time inspector is disabled. Every endpoint below but the UI and
 | `/api/events` | server-sent events: the whole `state` once, then a `patch` of the sections that changed per snapshot; `logs`, then each `log` line |
 | `/api/clipboard/<id>` | `GET` one history image; `DELETE` that entry. The id is 32 lowercase hex characters |
 
-The state snapshot follows the app's changes and has no clock: mode and
-input routing, focus and mappings, hints and activation, input capture and
-the Accessibility grant, clipboard history, plugin state, configuration, the
+The state snapshot follows the app's changes and has no clock: mode and input
+routing, focus and mappings, hints and activation, input capture and the
+Accessibility grant, clipboard history, plugin state, configuration, the
 status bar, popups and widgets, and Flash's own windows each push one
-(`AppDelegate.debugStateJSON` maps every field to its change). The first change
-arms a 100 ms window that the rest of its burst joins, so a burst is one
-snapshot. Snapshots are taken only while a browser holds `/api/events`;
-otherwise a change only marks the cached one stale, and the next request or
-stream takes a fresh one. Uptimes are derived in the page from the start times
-the state carries. A status bar, popup or widget change rebuilds only its
-own sections over the last snapshot (`sections=` on the `[latency]` line);
-any other change rebuilds the whole state. Plugin CPU time and memory have
-no change notification: they are sampled with each whole snapshot, and the
-page's Refresh and Resample buttons (`/api/state?refresh=1`) take one on
-request. Log records stream as
+(`AppDelegate.debugStateJSON` maps every field to its change).
+
+The first change arms a 100 ms window that the rest of its burst joins, so a
+burst is one snapshot. Snapshots are taken only while a browser holds
+`/api/events`; otherwise a change only marks the cached one stale, and the
+next request or stream takes a fresh one. Uptimes are derived in the page from
+the start times the state carries.
+
+A status bar, popup or widget change rebuilds only its own sections over the
+last snapshot (`sections=` on the `[latency]` line); any other change rebuilds
+the whole state. Plugin CPU time and memory have no change notification: they
+are sampled with each whole snapshot, and the page's Refresh and Resample
+buttons (`/api/state?refresh=1`) take one on request. Log records stream as
 they are written. Opening a page waits for the listener's ready state, not a
 retry loop.
 
 ## Stalls
 
 The keyboard tap, AX observers and all mode logic share the main thread, so a
-busy main thread is felt as dropped or late keys. A run-loop observer reports
-every busy stretch over 250 ms as `[watchdog] main_busy ms=…` at any log
-level, and every one from 50 ms — three frames, felt on a fast keystroke —
-as `[watchdog] main_hitch ms=…` at `info`, each with the last activity labels
-main recorded. Nothing pings the main thread to find them: the run loop's own
-wake and sleep reports bound each stretch.
+busy main thread is felt as dropped or late keys.
+
+A run-loop observer reports every busy stretch over 250 ms as
+`[watchdog] main_busy ms=…` at any log level, and every one from 50 ms — three
+frames, felt on a fast keystroke — as `[watchdog] main_hitch ms=…` at `info`,
+each with the last activity labels main recorded. Nothing pings the main
+thread to find them: the run loop's own wake and sleep reports bound each
+stretch.
 
 The resident also holds one user-initiated activity for its whole life, so
 App Nap never throttles it for looking idle (an agent with no visible window
@@ -181,25 +192,30 @@ lets wake-ups share a tick.
 ## Plugins
 
 - Every request completion logs its id, method, elapsed time and outcome at
-  `trace`; a request over one second (other than `initialize`) is a `warn`
+  `trace`; a request over one second (other than `plugin.mount`) is a `warn`
   `[plugin] slow request`. Timeouts, replies after their deadline and late
   replies name the request id.
+- Plugin log frames are pre-gated at the source: the host delivers its active
+  `log_level` in `plugin.mount` and on every change via `core:log_level.changed`,
+  and the Rust SDK checks that atomic level before formatting or serializing
+  any `log` frame.
 - A malformed reply fails the request it answers at once.
 - stderr is logged as whole lines, each capped at 4 KiB, at most 20 per 10 s;
   the rest are counted in `[plugin] stderr suppressed`.
 - An exit records whether the process exited or died of a signal, and its
   status.
 - A failed source command logs the claiming source and the reason it gave.
-- Rust SDK plugins warn `[plugin] subprocess slow` for a program run past
-  its slow threshold or timing out (host-run AppleScript reports as
-  `executable=applescript`), and `[plugin] applescript failed` with the
-  AppleScript error number (`-1743`: not authorized to send Apple events),
-  never its message. Each kind logs once a minute at most; `suppressed`
-  counts the ones held back.
-- A `search` or `hints` handler that runs out of its request's `deadline_ms`
-  logs `[plugin] <method> exceeded its deadline` under the request's trace.
-- Per-plugin CPU time (`/api/state`, `:plugins show`) is the process's user plus
-  system time; rusage reports Mach ticks, converted to nanoseconds.
+- Rust SDK plugins warn `slow subprocess` for a program run past its slow
+  threshold or timing out, and host-run `host.ae` calls log their elapsed time
+  and AppleScript error number (`-1743`: not authorized to send Apple events),
+  never their operation values or results.
+- A handler (`items.query`, `hints.collect`, `hints.text_grid`,
+  `hints.validate`, `perform`) that
+  runs out of its request's `deadline_ms` cancels its `CallCtx` and answers
+  `deadline exceeded` under the request's trace.
+- Per-plugin CPU time (`/api/state`, `:plugins show`) is the standalone process's
+  user plus system time;
+  rusage reports Mach ticks, converted to nanoseconds.
 
 ## Privacy
 
@@ -208,7 +224,9 @@ characters from the keyboard tap or NORMAL's interpreter, no on-screen text of
 hint targets, no candidate data, clipboard content or config values. Two
 exceptions are deliberate. Flash's own command line: a command it cannot run
 is logged with its text at `info` (`[command] unsupported`), and `trace` logs
-every submitted command line. And `[startup] run`: each startup command is
-logged at `info` with its text as your file wrote it, and one that fails at
-`warn` with the end of its output, an audit of what ran on the system at
-launch. Plugins follow the same rule for their `log` lines.
+every submitted command line.
+
+And `[startup] run`: each startup command is logged at `info` with its text as
+your file wrote it, and one that fails at `warn` with the end of its output,
+an audit of what ran on the system at launch. Plugins follow the same rule for
+their `log` lines.

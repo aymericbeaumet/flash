@@ -1,14 +1,28 @@
 import Foundation
 
 enum Alphabet {
-  struct Resolved {
+  struct KeyGeometry: Hashable, Sendable {
+    enum Hand: UInt8, Hashable, Sendable {
+      case left
+      case right
+    }
+
+    let row: Int
+    let column: Int
+    let hand: Hand
+    let finger: Int
+    let isInnerColumn: Bool
+    let effort: Int
+  }
+
+  struct Resolved: Equatable, Sendable {
     let chars: [Character]
     /// Characters typed by the left hand on the inferred layout.
     /// Empty for literal strings, where Flash only knows the user's
     /// requested priority order and cannot infer physical hands.
     let leftHand: Set<Character>
-    /// Per-key score. Higher scores are assigned first and contribute to
-    /// multi-key labels.
+    /// Per-key score (`1000 - effort` for layout keys). Higher scores are
+    /// easier and feed the inspector's alphabet heat map.
     let keyScores: [Character: Int]
     /// Physical matrix row of each layout key: number 0, top 1, home 2,
     /// bottom 3. Empty for a literal alphabet, which has no keyboard.
@@ -16,6 +30,9 @@ enum Alphabet {
     /// Physical matrix column of each layout key, 0 at the left. Empty for a
     /// literal alphabet, whose keys then sit in one row in written order.
     let keyColumns: [Character: Int]
+    /// Exact ANSI physical geometry (row, column, hand, finger, inner-column
+    /// reach, effort) for layout keys. Empty for literal alphabets.
+    let keyGeometry: [Character: KeyGeometry]
     let layoutName: String?
     let warning: String?
 
@@ -28,9 +45,21 @@ enum Alphabet {
       let listed = Alphabet.priorityKeys(priority).filter { chars.contains($0) }
       guard !listed.isEmpty else { return self }
       var scores = keyScores
-      let ceiling = (keyScores.values.max() ?? 0) + 1
+      var geometry = keyGeometry
+      let existingMax = keyScores.values.max() ?? 0
+      let scoreLift = max(100, listed.count)
       for (index, key) in listed.enumerated() {
-        scores[key] = ceiling + listed.count - index
+        let effort = 10 + index
+        scores[key] = max(1000 - effort, existingMax + scoreLift - index)
+        if let existing = geometry[key] {
+          geometry[key] = KeyGeometry(
+            row: existing.row,
+            column: existing.column,
+            hand: existing.hand,
+            finger: existing.finger,
+            isInnerColumn: existing.isInnerColumn,
+            effort: effort)
+        }
       }
       let order = Dictionary(uniqueKeysWithValues: chars.enumerated().map { ($1, $0) })
       let ranked = chars.sorted { a, b in
@@ -41,7 +70,7 @@ enum Alphabet {
       }
       return Resolved(
         chars: ranked, leftHand: leftHand, keyScores: scores, keyRows: keyRows,
-        keyColumns: keyColumns, layoutName: layoutName, warning: warning)
+        keyColumns: keyColumns, keyGeometry: geometry, layoutName: layoutName, warning: warning)
     }
 
     /// The `[hints] key_priority` keys this alphabet cannot label with.
@@ -79,11 +108,11 @@ enum Alphabet {
     let physical: [[Character]]
     let keyScores: [Character: Int]
     /// Matrix row of every key, including the number row and punctuation.
-    /// This is the row index, not the ease band: bottom outranks top in
-    /// `keyScores`, but a home-to-top jump is still one row.
     let keyRows: [Character: Int]
     /// Matrix column of every key, 0 at the left.
     let keyColumns: [Character: Int]
+    /// Exact ANSI physical geometry of every key in the 4×10 matrix.
+    let keyGeometry: [Character: KeyGeometry]
     /// The letters of the top, home and bottom rows, for hint selectors.
     let rows: [Row: [Character]]
     /// The letters in the left five columns of those rows.
@@ -92,16 +121,20 @@ enum Alphabet {
     init(physical rows: [String]) {
       let physical = rows.map(Array.init)
       self.physical = physical
+      var geometry: [Character: KeyGeometry] = [:]
       var scores: [Character: Int] = [:]
       var keyRows: [Character: Int] = [:]
       var keyColumns: [Character: Int] = [:]
       for (row, keys) in physical.enumerated() {
         for (column, key) in keys.enumerated() {
-          scores[key] = Alphabet.physicalKeyScore(row: row, column: column)
+          let geom = Alphabet.physicalKeyGeometry(row: row, column: column)
+          geometry[key] = geom
+          scores[key] = 1000 - geom.effort
           keyRows[key] = row
           keyColumns[key] = column
         }
       }
+      self.keyGeometry = geometry
       self.keyScores = scores
       self.keyRows = keyRows
       self.keyColumns = keyColumns
@@ -114,26 +147,43 @@ enum Alphabet {
     }
   }
 
-  /// Ease of the key at `row` and `column` of a layout's 4×10 matrix.
-  /// Higher is easier. The row decides the band, and every key in a band
-  /// outranks every key in the next: home, then bottom, then top, then the
-  /// number row. Within a row the column is the finger that owns it
-  /// (pinky 0, ring 1, middle 2, index 3) times 10, minus 15 when that
-  /// finger reaches inward (columns 4 and 5). The left key of a mirrored
-  /// pair scores one point higher, so the order is total.
-  static func physicalKeyScore(row: Int, column: Int) -> Int {
-    let rowBase: Int
-    switch row {
-    case 2: rowBase = 300
-    case 3: rowBase = 200
-    case 1: rowBase = 100
-    default: rowBase = 0
+  /// ANSI-staggered single-key typing effort (lower is easier) across the
+  /// 4×10 matrix: number (0), top (1, -0.25u stagger), home (2), and bottom
+  /// (3, +0.50u stagger). Exact ties keep selector ordinal without left bias.
+  private static let effortMatrix: [[Int]] = [
+    [460, 420, 390, 370, 410, 440, 380, 400, 430, 470],
+    [275, 205, 170, 165, 220, 245, 165, 175, 210, 280],
+    [155, 125, 110, 100, 145, 145, 100, 110, 125, 155],
+    [305, 265, 235, 215, 285, 200, 185, 225, 255, 305],
+  ]
+
+  /// Finger index (0..7) for each of the 10 ANSI columns:
+  /// 0=L pinky, 1=L ring, 2=L middle, 3=L index, 4=R index, 5=R middle, 6=R ring, 7=R pinky.
+  private static let columnFingers: [Int] = [0, 1, 2, 3, 3, 4, 4, 5, 6, 7]
+
+  static func physicalKeyEffort(row: Int, column: Int) -> Int {
+    guard row >= 0, row < effortMatrix.count, column >= 0, column < effortMatrix[row].count else {
+      return 500
     }
-    let finger = [0, 1, 2, 3, 3, 3, 3, 2, 1, 0]
-    guard column >= 0, column < finger.count else { return rowBase }
-    let reach = column == 4 || column == 5 ? 1 : 0
-    let ease = finger[column] * 10 - reach * 15 + (column < 5 ? 1 : 0)
-    return rowBase + ease
+    return effortMatrix[row][column]
+  }
+
+  /// Ease of the key at `row` and `column` of a layout's 4×10 matrix:
+  /// `1000 - effort`, so higher is easier and feeds the inspector heat map.
+  static func physicalKeyScore(row: Int, column: Int) -> Int {
+    1000 - physicalKeyEffort(row: row, column: column)
+  }
+
+  static func physicalKeyGeometry(row: Int, column: Int) -> KeyGeometry {
+    let clampedCol = min(max(column, 0), columnFingers.count - 1)
+    let effort = physicalKeyEffort(row: row, column: column)
+    return KeyGeometry(
+      row: row,
+      column: column,
+      hand: column < 5 ? .left : .right,
+      finger: columnFingers[clampedCol],
+      isInnerColumn: column == 4 || column == 5,
+      effort: effort)
   }
 
   private struct Selector {
@@ -283,6 +333,7 @@ enum Alphabet {
       keyScores: layout.keyScores,
       keyRows: layout.keyRows,
       keyColumns: layout.keyColumns,
+      keyGeometry: layout.keyGeometry,
       layoutName: layoutName,
       warning: nil)
   }
@@ -357,6 +408,7 @@ enum Alphabet {
       keyScores: literalScores(literal.chars),
       keyRows: [:],
       keyColumns: [:],
+      keyGeometry: [:],
       layoutName: nil,
       warning: warning)
   }
@@ -369,6 +421,7 @@ enum Alphabet {
       keyScores: resolved.keyScores,
       keyRows: resolved.keyRows,
       keyColumns: resolved.keyColumns,
+      keyGeometry: resolved.keyGeometry,
       layoutName: resolved.layoutName,
       warning: warning)
   }

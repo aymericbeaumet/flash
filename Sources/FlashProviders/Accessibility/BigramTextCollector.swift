@@ -2,6 +2,7 @@ import AppKit
 @preconcurrency import ApplicationServices
 import FlashCore
 import Foundation
+import os
 
 /// Visible text in one focused window, collected for a bigram jump.
 ///
@@ -24,52 +25,186 @@ public enum BigramTextCollector {
     case lines([BigramMatcher.BigramLineBox])
   }
 
-  struct Run {
+  struct Run: @unchecked Sendable {
     let element: AXUIElement
     let text: String
     let role: String
     let subrole: String?
+    let isTextInput: Bool
     let frame: CGRect
+    let clipRect: CGRect
     let layout: GlyphLayout
   }
 
-  public struct Corpus {
+  /// Pure classification for whether a text node visited during a bigram/word
+  /// walk belongs to an editable text-input surface. Propagates `AXEditable`
+  /// and text-input container ancestry into descendant `AXStaticText` runs
+  /// (covering web/Electron `contenteditable` composers) while excluding
+  /// interactive controls (`AXLink`, `AXButton`, `AXMenuItem`) and explicit
+  /// read-only nodes (`AXEditable == false`).
+  public static func isTextInputNode(
+    role: String?,
+    subrole: String?,
+    editable: Bool?,
+    insideTextInput: Bool
+  ) -> Bool {
+    if role == "AXLink" || role == "AXButton" || role == "AXMenuItem"
+      || role == "AXMenuBarItem"
+    {
+      return EditableTextClassifier.isTextInput(role: role, subrole: subrole)
+    }
+    if editable == false {
+      return false
+    }
+    if EditableTextClassifier.isTextInput(role: role, subrole: subrole, editable: editable) {
+      return true
+    }
+    return insideTextInput
+  }
+
+  /// Pure visibility predicate for bigram/word text hits: must lie inside the
+  /// run's narrowed scroll/web-area clip AND inside at least one unoccluded
+  /// WindowServer visible region when `visibleRegions` is present.
+  public static func isPointVisible(
+    _ point: CGPoint,
+    inClip clip: CGRect,
+    visibleRegions: [CGRect]?
+  ) -> Bool {
+    guard clip.containsInclusive(point) else { return false }
+    guard let visibleRegions else { return true }
+    return visibleRegions.contains { $0.containsInclusive(point) }
+  }
+
+  public struct Corpus: @unchecked Sendable {
     let pid: pid_t
     public let bundleIdentifier: String
     let screenH: CGFloat
     let clip: CGRect
+    let visibleRegions: [CGRect]?
     let runs: [Run]
 
     public var runCount: Int { runs.count }
 
-    /// Each hit on the bounds the app reports for its glyphs, one query per
-    /// hit up to `maxMeasuredHits`; the line estimate stands in past that and
-    /// for a run whose element answers no bounds (asked once per run). The
-    /// frame of a run can be far wider than its text, so the estimate alone
-    /// would put a label letters away from its glyph.
+    /// Each hit on the bounds the app reports for its glyphs, up to
+    /// `maxMeasuredHits`, parallelized across a bounded worker pool. Phase 1
+    /// probes each distinct run's first hit in parallel so unsupported runs
+    /// fail once and skip their remaining hits; Phase 2 measures all remaining
+    /// hits of supported runs in parallel.
     private func measured(
       _ located: [(rect: CGRect, value: Hit)]
     ) -> [(rect: CGRect, value: Hit)] {
-      let exact: [CGRect?] = GeckoAccessibility.withTree(
-        pid: pid, bundleIdentifier: bundleIdentifier
-      ) { _ in
-        var unsupported = Set<Int>()
-        return located.enumerated().map { index, item in
-          let run = item.value.runIndex
-          guard index < BigramTextCollector.maxMeasuredHits, !unsupported.contains(run) else {
-            return nil
+      let measureCount = min(located.count, BigramTextCollector.maxMeasuredHits)
+      let placed: [(rect: CGRect, value: Hit)]
+      if measureCount == 0 {
+        placed = BigramMatcher.placeMeasured(
+          located.map { item in
+            (estimate: item.rect, exact: nil, group: item.value.runIndex, value: item.value)
+          }, clip: clip)
+      } else {
+        var firstByRun: [(runIndex: Int, hitIndex: Int)] = []
+        var restByRun: [Int: [Int]] = [:]
+        var seenRuns = Set<Int>()
+        for index in 0..<measureCount {
+          let run = located[index].value.runIndex
+          if seenRuns.insert(run).inserted {
+            firstByRun.append((runIndex: run, hitIndex: index))
+          } else {
+            restByRun[run, default: []].append(index)
           }
-          let bounds = AXAttribute.boundsForRange(
-            runs[run].element, location: item.value.location, length: item.value.length,
-            screenH: screenH)
-          if bounds == nil { unsupported.insert(run) }
-          return bounds
         }
+
+        let runs = self.runs
+        let screenH = self.screenH
+        let exact: [CGRect?] = GeckoAccessibility.withTree(
+          pid: pid, bundleIdentifier: bundleIdentifier
+        ) { _ in
+          var exact = [CGRect?](repeating: nil, count: located.count)
+          var runSupported = [Bool](repeating: false, count: firstByRun.count)
+
+          exact.withUnsafeMutableBufferPointer { exactBuf in
+            runSupported.withUnsafeMutableBufferPointer { supportBuf in
+              nonisolated(unsafe) let exactSlots = exactBuf
+              nonisolated(unsafe) let supportSlots = supportBuf
+              // Phase 1: probe one hit per distinct run in parallel.
+              if firstByRun.count == 1 {
+                let entry = firstByRun[0]
+                let hit = located[entry.hitIndex].value
+                let bounds = AXAttribute.boundsForRange(
+                  runs[entry.runIndex].element, location: hit.location, length: hit.length,
+                  screenH: screenH)
+                exactSlots[entry.hitIndex] = bounds
+                supportSlots[0] = bounds != nil
+              } else {
+                let probeEntries = firstByRun
+                let width = min(probeEntries.count, AccessibilityProvider.maxWalkWorkers)
+                let cursor = OSAllocatedUnfairLock(initialState: 0)
+                DispatchQueue.concurrentPerform(iterations: width) { _ in
+                  while true {
+                    let i = cursor.withLock { next -> Int in
+                      let current = next
+                      next += 1
+                      return current
+                    }
+                    guard i < probeEntries.count else { break }
+                    let entry = probeEntries[i]
+                    let hit = located[entry.hitIndex].value
+                    let bounds = AXAttribute.boundsForRange(
+                      runs[entry.runIndex].element, location: hit.location, length: hit.length,
+                      screenH: screenH)
+                    exactSlots[entry.hitIndex] = bounds
+                    supportSlots[i] = bounds != nil
+                  }
+                }
+              }
+
+              // Phase 2: measure remaining hits of supported runs in parallel.
+              var remaining: [Int] = []
+              for (i, entry) in firstByRun.enumerated() where supportSlots[i] {
+                if let more = restByRun[entry.runIndex] {
+                  remaining.append(contentsOf: more)
+                }
+              }
+              if remaining.count == 1 {
+                let hitIdx = remaining[0]
+                let hit = located[hitIdx].value
+                exactSlots[hitIdx] = AXAttribute.boundsForRange(
+                  runs[hit.runIndex].element, location: hit.location, length: hit.length,
+                  screenH: screenH)
+              } else if remaining.count > 1 {
+                let workRemaining = remaining
+                let width = min(workRemaining.count, AccessibilityProvider.maxWalkWorkers)
+                let cursor = OSAllocatedUnfairLock(initialState: 0)
+                DispatchQueue.concurrentPerform(iterations: width) { _ in
+                  while true {
+                    let i = cursor.withLock { next -> Int in
+                      let current = next
+                      next += 1
+                      return current
+                    }
+                    guard i < workRemaining.count else { break }
+                    let hitIdx = workRemaining[i]
+                    let hit = located[hitIdx].value
+                    exactSlots[hitIdx] = AXAttribute.boundsForRange(
+                      runs[hit.runIndex].element, location: hit.location, length: hit.length,
+                      screenH: screenH)
+                  }
+                }
+              }
+            }
+          }
+          return exact
+        }
+        placed = BigramMatcher.placeMeasured(
+          zip(located, exact).map { item, exact in
+            (estimate: item.rect, exact: exact, group: item.value.runIndex, value: item.value)
+          }, clip: clip)
       }
-      return BigramMatcher.placeMeasured(
-        zip(located, exact).map { item, exact in
-          (estimate: item.rect, exact: exact, group: item.value.runIndex, value: item.value)
-        }, clip: clip)
+      return placed.filter { item in
+        let runClip = runs[item.value.runIndex].clipRect
+        let center = CGPoint(x: item.rect.midX, y: item.rect.midY)
+        return BigramTextCollector.isPointVisible(
+          center, inClip: runClip, visibleRegions: visibleRegions)
+      }
     }
 
     public func targets(matching query: String) -> [JumpTarget] {
@@ -91,10 +226,11 @@ public enum BigramTextCollector {
       }
       let kept = BigramMatcher.dedupe(measured(located))
       return kept.enumerated().map { ordinal, item in
-        BigramTextCollector.target(
-          hit: item.value, rect: item.rect, run: runs[item.value.runIndex], query: query,
+        let run = runs[item.value.runIndex]
+        return BigramTextCollector.target(
+          hit: item.value, rect: item.rect, run: run, query: query,
           ordinal: ordinal, pid: pid, bundleIdentifier: bundleIdentifier, screenH: screenH,
-          clip: clip)
+          clip: run.clipRect, visibleRegions: visibleRegions)
       }
     }
 
@@ -121,10 +257,11 @@ public enum BigramTextCollector {
       }
       let kept = BigramMatcher.dedupe(measured(located))
       return kept.enumerated().map { ordinal, item in
-        BigramTextCollector.wordTarget(
-          hit: item.value, rect: item.rect, run: runs[item.value.runIndex],
+        let run = runs[item.value.runIndex]
+        return BigramTextCollector.wordTarget(
+          hit: item.value, rect: item.rect, run: run,
           ordinal: ordinal, pid: pid, bundleIdentifier: bundleIdentifier, screenH: screenH,
-          clip: clip)
+          clip: run.clipRect, visibleRegions: visibleRegions)
       }
     }
   }
@@ -135,10 +272,11 @@ public enum BigramTextCollector {
 
   public static func collect(in context: AppContext, screenH: CGFloat) -> Corpus {
     let clip = context.frontWindowFrame
-    guard !clip.isNull, !clip.isInfinite else {
+    let visibleRegions = context.visibleRegions
+    guard !clip.isNull, !clip.isInfinite, visibleRegions?.isEmpty != true else {
       return Corpus(
         pid: context.processID, bundleIdentifier: context.bundleIdentifier, screenH: screenH,
-        clip: clip, runs: [])
+        clip: clip, visibleRegions: visibleRegions, runs: [])
     }
     let app = AXApp.make(pid: context.processID)
     let runs = GeckoAccessibility.withTree(
@@ -146,7 +284,7 @@ public enum BigramTextCollector {
     ) { app -> [Run] in
       let traits = AppTraits.of(
         bundleIdentifier: context.bundleIdentifier, pid: context.processID)
-      if traits.needsAccessibilityWake {
+      if traits.needsAccessibilityWake, !context.accessibilityTreeWoken {
         let enabled = kCFBooleanTrue as CFTypeRef
         _ = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, enabled)
         _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, enabled)
@@ -154,7 +292,9 @@ public enum BigramTextCollector {
       let roots: [AXUIElement]
       switch context.walkRoot {
       case .focusedWindow:
-        guard let window = AccessibilityProvider.focusedOrFirstWindow(in: app) else { return [] }
+        guard
+          let window = context.walkedWindow ?? AccessibilityProvider.focusedOrFirstWindow(in: app)
+        else { return [] }
         roots = [window]
       case .elementsInFrame:
         roots = AccessibilityProvider.topLevelElements(in: app, meeting: clip, screenH: screenH)
@@ -163,11 +303,13 @@ public enum BigramTextCollector {
           in: app, recorded: context.menus, screenH: screenH
         ).map(\.element)
       }
-      return roots.flatMap { walk(root: $0, clip: clip, screenH: screenH) }
+      return walk(
+        roots: roots, clip: clip, visibleRegions: visibleRegions,
+        webAreasArePages: traits.isWebBrowser, screenH: screenH)
     }
     return Corpus(
       pid: context.processID, bundleIdentifier: context.bundleIdentifier, screenH: screenH,
-      clip: clip, runs: runs)
+      clip: clip, visibleRegions: visibleRegions, runs: runs)
   }
 
   private struct Hit {
@@ -184,53 +326,307 @@ public enum BigramTextCollector {
     var depth: Int
     var parent: Int?
     var insideWebArea: Bool
+    var insideTextInput: Bool
+    var clipRect: CGRect
     var emitted = false
     var role: String?
     var subrole: String?
+    var isTextInput = false
     var title: String?
     var value: String?
     var frame: CGRect?
   }
 
-  /// Post-order: a node's own string is emitted only when no descendant was.
-  private static func walk(root: AXUIElement, clip: CGRect, screenH: CGFloat) -> [Run] {
-    var nodes = [Node(element: root, depth: 0, parent: nil, insideWebArea: false)]
+  private static let maxWalkWorkers = 6
+  private static let maxFrontierExpandRounds = 3
+
+  private struct ShallowNode {
+    let element: AXUIElement
+    let depth: Int
+    let insideWebArea: Bool
+    let insideTextInput: Bool
+    let clipRect: CGRect
+    var role: String?
+    var subrole: String?
+    var isTextInput = false
+    var title: String?
+    var value: String?
+    var frame: CGRect?
+    var childIndices: [Int] = []
+    var pruned = false
+  }
+
+  private struct ExpandedNode {
+    var snapshot: Snapshot?
+    var children: [AXUIElement] = []
+    var childClip: CGRect = .null
+    var pruned = true
+  }
+
+  private static func expandShallowNode(
+    element: AXUIElement, depth: Int, insideWebArea: Bool, clip: CGRect, webAreasArePages: Bool,
+    screenH: CGFloat
+  ) -> ExpandedNode {
+    guard depth <= AccessibilityProvider.maxDepth,
+      !clip.isNull, !clip.isEmpty,
+      let snapshot = read(element, screenH: screenH),
+      !snapshot.hidden,
+      !AccessibilityProvider.skipsOffscreenSubtree(
+        frame: snapshot.frame, visible: clip, depth: depth, insideWebArea: insideWebArea)
+    else { return ExpandedNode() }
+    let nextClip = AccessibilityProvider.childClipRect(
+      currentClip: clip,
+      role: snapshot.role,
+      frame: snapshot.frame,
+      insideWebArea: insideWebArea,
+      webAreasArePages: webAreasArePages)
+    var children: [AXUIElement]
+    if nextClip.isNull || nextClip.isEmpty {
+      children = []
+    } else {
+      children = snapshot.children
+      if snapshot.childrenMissing,
+        AccessibilityProvider.shouldRetryMissingChildren(role: snapshot.role)
+      {
+        children = AXAttribute.children(element)
+      }
+      children = AccessibilityProvider.tableChildren(
+        of: element, role: snapshot.role, insideWebArea: insideWebArea,
+        webAreasArePages: webAreasArePages, children: children)
+    }
+    return ExpandedNode(snapshot: snapshot, children: children, childClip: nextClip, pruned: false)
+  }
+
+  /// Post-order across `roots`: expands shallow layers to expose content
+  /// subtrees, then walks the frontier in one flat bounded worker pool while
+  /// preserving exact post-order `descendantEmitted` semantics and child order.
+  private static func walk(
+    roots: [AXUIElement], clip: CGRect, visibleRegions: [CGRect]?, webAreasArePages: Bool,
+    screenH: CGFloat
+  ) -> [Run] {
+    guard !roots.isEmpty else { return [] }
+    var shallow = roots.map {
+      ShallowNode(
+        element: $0, depth: 0, insideWebArea: false, insideTextInput: false, clipRect: clip)
+    }
+    var frontier = Array(shallow.indices)
+
+    for round in 0..<maxFrontierExpandRounds {
+      if frontier.isEmpty { break }
+      if round > 0, frontier.count > 48 { break }
+      let toExpand = frontier
+      var expanded = [ExpandedNode](repeating: ExpandedNode(), count: toExpand.count)
+      if toExpand.count == 1 {
+        let node = shallow[toExpand[0]]
+        expanded[0] = expandShallowNode(
+          element: node.element, depth: node.depth, insideWebArea: node.insideWebArea,
+          clip: node.clipRect, webAreasArePages: webAreasArePages, screenH: screenH)
+      } else {
+        let width = min(toExpand.count, maxWalkWorkers)
+        let cursor = OSAllocatedUnfairLock(initialState: 0)
+        let snapshotNodes = shallow
+        expanded.withUnsafeMutableBufferPointer { buf in
+          nonisolated(unsafe) let slots = buf
+          DispatchQueue.concurrentPerform(iterations: width) { _ in
+            while true {
+              let i = cursor.withLock { next -> Int in
+                let current = next
+                next += 1
+                return current
+              }
+              guard i < toExpand.count else { break }
+              let node = snapshotNodes[toExpand[i]]
+              slots[i] = expandShallowNode(
+                element: node.element, depth: node.depth, insideWebArea: node.insideWebArea,
+                clip: node.clipRect, webAreasArePages: webAreasArePages, screenH: screenH)
+            }
+          }
+        }
+      }
+
+      var nextFrontier: [Int] = []
+      for (slot, nodeIdx) in toExpand.enumerated() {
+        let result = expanded[slot]
+        guard !result.pruned, let snapshot = result.snapshot else {
+          shallow[nodeIdx].pruned = true
+          continue
+        }
+        shallow[nodeIdx].role = snapshot.role
+        shallow[nodeIdx].subrole = snapshot.subrole
+        let nodeIsTextInput = isTextInputNode(
+          role: snapshot.role, subrole: snapshot.subrole, editable: snapshot.editable,
+          insideTextInput: shallow[nodeIdx].insideTextInput)
+        shallow[nodeIdx].isTextInput = nodeIsTextInput
+        shallow[nodeIdx].title = snapshot.title
+        shallow[nodeIdx].value = snapshot.value
+        shallow[nodeIdx].frame = snapshot.frame
+        let nextDepth = shallow[nodeIdx].depth + 1
+        let childInsideWeb = shallow[nodeIdx].insideWebArea || snapshot.role == "AXWebArea"
+        let childClip = result.childClip
+        var childIndices: [Int] = []
+        childIndices.reserveCapacity(result.children.count)
+        for child in result.children {
+          let childIdx = shallow.count
+          shallow.append(
+            ShallowNode(
+              element: child, depth: nextDepth, insideWebArea: childInsideWeb,
+              insideTextInput: nodeIsTextInput, clipRect: childClip))
+          childIndices.append(childIdx)
+          nextFrontier.append(childIdx)
+        }
+        shallow[nodeIdx].childIndices = childIndices
+      }
+      frontier = nextFrontier
+    }
+
+    var subtreeRuns = [[Run]](repeating: [], count: frontier.count)
+    if frontier.count == 1 {
+      let node = shallow[frontier[0]]
+      subtreeRuns[0] = walkSubtree(
+        root: node.element, startDepth: node.depth, startInsideWebArea: node.insideWebArea,
+        startInsideTextInput: node.insideTextInput,
+        clip: node.clipRect, visibleRegions: visibleRegions, webAreasArePages: webAreasArePages,
+        screenH: screenH)
+    } else if frontier.count > 1 {
+      let width = min(frontier.count, maxWalkWorkers)
+      let cursor = OSAllocatedUnfairLock(initialState: 0)
+      let snapshotNodes = shallow
+      let workFrontier = frontier
+      subtreeRuns.withUnsafeMutableBufferPointer { buf in
+        nonisolated(unsafe) let slots = buf
+        DispatchQueue.concurrentPerform(iterations: width) { _ in
+          while true {
+            let i = cursor.withLock { next -> Int in
+              let current = next
+              next += 1
+              return current
+            }
+            guard i < workFrontier.count else { break }
+            let node = snapshotNodes[workFrontier[i]]
+            slots[i] = walkSubtree(
+              root: node.element, startDepth: node.depth, startInsideWebArea: node.insideWebArea,
+              startInsideTextInput: node.insideTextInput,
+              clip: node.clipRect, visibleRegions: visibleRegions,
+              webAreasArePages: webAreasArePages, screenH: screenH)
+          }
+        }
+      }
+    }
+
+    var frontierSlotByNode: [Int: Int] = [:]
+    frontierSlotByNode.reserveCapacity(frontier.count)
+    for (slot, nodeIdx) in frontier.enumerated() {
+      frontierSlotByNode[nodeIdx] = slot
+    }
+
+    var runs: [Run] = []
+    func assemble(_ nodeIdx: Int) -> Bool {
+      if let slot = frontierSlotByNode[nodeIdx] {
+        let emitted = subtreeRuns[slot]
+        if emitted.isEmpty { return false }
+        runs.append(contentsOf: emitted)
+        return true
+      }
+      let node = shallow[nodeIdx]
+      if node.pruned { return false }
+      var anyChildEmitted = false
+      for childIdx in node.childIndices {
+        if assemble(childIdx) { anyChildEmitted = true }
+      }
+      if anyChildEmitted { return true }
+      if let run = makeRun(
+        element: node.element, role: node.role, subrole: node.subrole,
+        isTextInput: node.isTextInput,
+        title: node.title, value: node.value, frame: node.frame,
+        clip: node.clipRect, visibleRegions: visibleRegions, screenH: screenH)
+      {
+        runs.append(run)
+        return true
+      }
+      return false
+    }
+
+    for rootIdx in 0..<roots.count {
+      _ = assemble(rootIdx)
+    }
+    return runs
+  }
+
+  /// Post-order serial walk of one frontier subtree: a node's own string is
+  /// emitted only when no descendant was.
+  private static func walkSubtree(
+    root: AXUIElement, startDepth: Int, startInsideWebArea: Bool, startInsideTextInput: Bool,
+    clip: CGRect,
+    visibleRegions: [CGRect]?, webAreasArePages: Bool, screenH: CGFloat
+  ) -> [Run] {
+    var nodes = [
+      Node(
+        element: root, depth: startDepth, parent: nil, insideWebArea: startInsideWebArea,
+        insideTextInput: startInsideTextInput,
+        clipRect: clip)
+    ]
     var stack: [(index: Int, leave: Bool)] = [(0, false)]
     var runs: [Run] = []
     while let step = stack.popLast() {
       if step.leave {
-        finish(step.index, nodes: &nodes, runs: &runs, clip: clip, screenH: screenH)
+        finish(
+          step.index, nodes: &nodes, runs: &runs, visibleRegions: visibleRegions, screenH: screenH)
         continue
       }
       let index = step.index
-      if nodes[index].depth > AccessibilityProvider.maxDepth { continue }
+      let nodeClip = nodes[index].clipRect
+      if nodes[index].depth > AccessibilityProvider.maxDepth || nodeClip.isNull || nodeClip.isEmpty
+      {
+        continue
+      }
       guard let snapshot = read(nodes[index].element, screenH: screenH) else { continue }
       if snapshot.hidden { continue }
       if AccessibilityProvider.skipsOffscreenSubtree(
-        frame: snapshot.frame, visible: clip, depth: nodes[index].depth,
+        frame: snapshot.frame, visible: nodeClip, depth: nodes[index].depth,
         insideWebArea: nodes[index].insideWebArea)
       {
         continue
       }
       nodes[index].role = snapshot.role
       nodes[index].subrole = snapshot.subrole
+      let nodeIsTextInput = isTextInputNode(
+        role: snapshot.role, subrole: snapshot.subrole, editable: snapshot.editable,
+        insideTextInput: nodes[index].insideTextInput)
+      nodes[index].isTextInput = nodeIsTextInput
       nodes[index].title = snapshot.title
       nodes[index].value = snapshot.value
       nodes[index].frame = snapshot.frame
-      var children = snapshot.children
-      if snapshot.childrenMissing {
-        children = AXAttribute.children(nodes[index].element)
+      let nextClip = AccessibilityProvider.childClipRect(
+        currentClip: nodeClip,
+        role: snapshot.role,
+        frame: snapshot.frame,
+        insideWebArea: nodes[index].insideWebArea,
+        webAreasArePages: webAreasArePages)
+      var children: [AXUIElement]
+      if nextClip.isNull || nextClip.isEmpty {
+        children = []
+      } else {
+        children = snapshot.children
+        if snapshot.childrenMissing,
+          AccessibilityProvider.shouldRetryMissingChildren(role: snapshot.role)
+        {
+          children = AXAttribute.children(nodes[index].element)
+        }
+        children = AccessibilityProvider.tableChildren(
+          of: nodes[index].element, role: snapshot.role,
+          insideWebArea: nodes[index].insideWebArea, webAreasArePages: webAreasArePages,
+          children: children)
       }
-      children = tableChildren(
-        of: nodes[index].element, role: snapshot.role, insideWebArea: nodes[index].insideWebArea,
-        children: children)
       stack.append((index, true))
       let parent = index
       let depth = nodes[index].depth + 1
       let childInsideWeb = nodes[index].insideWebArea || snapshot.role == "AXWebArea"
       for child in children.reversed() {
         nodes.append(
-          Node(element: child, depth: depth, parent: parent, insideWebArea: childInsideWeb))
+          Node(
+            element: child, depth: depth, parent: parent, insideWebArea: childInsideWeb,
+            insideTextInput: nodeIsTextInput,
+            clipRect: nextClip))
         stack.append((nodes.count - 1, false))
       }
     }
@@ -238,22 +634,47 @@ public enum BigramTextCollector {
   }
 
   private static func finish(
-    _ index: Int, nodes: inout [Node], runs: inout [Run], clip: CGRect, screenH: CGFloat
+    _ index: Int, nodes: inout [Node], runs: inout [Run], visibleRegions: [CGRect]?,
+    screenH: CGFloat
   ) {
     if nodes[index].emitted { return }
-    guard let role = nodes[index].role,
-      let text = BigramText.ownString(
-        role: role, title: nodes[index].title, value: nodes[index].value, descendantEmitted: false),
-      let frame = nodes[index].frame,
-      clip.containsInclusive(CGPoint(x: frame.midX, y: frame.midY))
+    guard
+      let run = makeRun(
+        element: nodes[index].element, role: nodes[index].role, subrole: nodes[index].subrole,
+        isTextInput: nodes[index].isTextInput,
+        title: nodes[index].title, value: nodes[index].value, frame: nodes[index].frame,
+        clip: nodes[index].clipRect, visibleRegions: visibleRegions, screenH: screenH)
     else { return }
-    let element = nodes[index].element
-    runs.append(
-      Run(
-        element: element, text: text, role: role, subrole: nodes[index].subrole, frame: frame,
-        layout: glyphLayout(
-          element: element, text: text, frame: frame, screenH: screenH, clip: clip)))
+    runs.append(run)
     markEmitted(&nodes, index)
+  }
+
+  private static func makeRun(
+    element: AXUIElement, role: String?, subrole: String?, isTextInput: Bool, title: String?,
+    value: String?,
+    frame: CGRect?, clip: CGRect, visibleRegions: [CGRect]?, screenH: CGFloat
+  ) -> Run? {
+    guard let role,
+      let text = BigramText.ownString(
+        role: role, title: title, value: value, descendantEmitted: false),
+      let frame,
+      !clip.isNull, !clip.isEmpty
+    else { return nil }
+    let center = CGPoint(x: frame.midX, y: frame.midY)
+    let isMultiLine = !BigramMatcher.allowsProportionalFallback(text: text, frame: frame)
+    let inClip =
+      clip.containsInclusive(center) || (isMultiLine && !frame.intersection(clip).isNull)
+    guard inClip else { return nil }
+    if let visibleRegions,
+      !visibleRegions.contains(where: { !$0.intersection(frame).isNull })
+    {
+      return nil
+    }
+    return Run(
+      element: element, text: text, role: role, subrole: subrole, isTextInput: isTextInput,
+      frame: frame, clipRect: clip,
+      layout: glyphLayout(
+        element: element, text: text, frame: frame, screenH: screenH, clip: clip))
   }
 
   /// Marks `index` and its ancestors. A descendant that emits suppresses the
@@ -276,6 +697,7 @@ public enum BigramTextCollector {
     var value: String?
     var hidden: Bool
     var subrole: String?
+    var editable: Bool?
   }
 
   /// Never mutated, so every collector thread reads it.
@@ -283,43 +705,29 @@ public enum BigramTextCollector {
     [
       kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute,
       kAXTitleAttribute, kAXValueAttribute, kAXHiddenAttribute, kAXSubroleAttribute,
+      "AXEditable",
+    ] as CFArray
+
+  nonisolated(unsafe) private static let commitAttrs: CFArray =
+    [
+      kAXTitleAttribute, kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute,
     ] as CFArray
 
   private static func read(_ element: AXUIElement, screenH: CGFloat) -> Snapshot? {
-    var valuesRef: CFArray?
-    let status = AXUIElementCopyMultipleAttributeValues(
-      element, batchNames, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef)
-    guard status == .success, let values = valuesRef as? [Any], values.count == 8 else {
+    guard let vals = AXBatchValues.read(element, attributes: batchNames, expectedCount: 9) else {
       return nil
     }
-    let children = values[3] as? [AXUIElement]
+    let children = vals.elements(3)
     return Snapshot(
-      role: values[0] as? String,
-      frame: frame(position: values[1], size: values[2], screenH: screenH),
+      role: vals.string(0),
+      frame: vals.frame(posIndex: 1, sizeIndex: 2, screenH: screenH),
       children: children ?? [],
-      childrenMissing: children == nil,
-      title: text(values[4]),
-      value: text(values[5]),
-      hidden: (values[6] as? Bool) ?? false,
-      subrole: values[7] as? String)
-  }
-
-  private static func tableChildren(
-    of element: AXUIElement, role: String?, insideWebArea: Bool, children: [AXUIElement]
-  ) -> [AXUIElement] {
-    guard role == "AXTable" || role == "AXOutline" else { return children }
-    guard let visible = elements(element, kAXVisibleRowsAttribute as String), !visible.isEmpty
-    else { return children }
-    let rows = insideWebArea ? nil : elements(element, kAXRowsAttribute as String)
-    return AccessibilityProvider.tableChildren(children: children, rows: rows, visibleRows: visible)
-  }
-
-  private static func elements(_ element: AXUIElement, _ name: String) -> [AXUIElement]? {
-    var raw: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, name as CFString, &raw) == .success else {
-      return nil
-    }
-    return raw as? [AXUIElement]
+      childrenMissing: children == nil && vals.axError(3) != .attributeUnsupported,
+      title: vals.textString(4),
+      value: vals.textString(5),
+      hidden: vals.bool(6) ?? false,
+      subrole: vals.string(7),
+      editable: vals.bool(8))
   }
 
   /// Glyph rects for one run. The layout was measured while collecting, so
@@ -498,11 +906,12 @@ public enum BigramTextCollector {
 
   private static func target(
     hit: Hit, rect: CGRect, run: Run, query: String, ordinal: Int, pid: pid_t,
-    bundleIdentifier: String, screenH: CGFloat, clip: CGRect
+    bundleIdentifier: String, screenH: CGFloat, clip: CGRect, visibleRegions: [CGRect]?
   ) -> JumpTarget {
     textTarget(
       id: "bigram-\(pid)-\(ordinal)", providerID: providerID, hit: hit, rect: rect, run: run,
       pid: pid, bundleIdentifier: bundleIdentifier, screenH: screenH, clip: clip,
+      visibleRegions: visibleRegions,
       stillMatches: { text in
         BigramMatcher.sliceMatches(
           text: text, location: hit.location, length: hit.length, query: query)
@@ -518,12 +927,13 @@ public enum BigramTextCollector {
   /// same word still sits at the captured range.
   private static func wordTarget(
     hit: Hit, rect: CGRect, run: Run, ordinal: Int, pid: pid_t,
-    bundleIdentifier: String, screenH: CGFloat, clip: CGRect
+    bundleIdentifier: String, screenH: CGFloat, clip: CGRect, visibleRegions: [CGRect]?
   ) -> JumpTarget {
     let expected = hit.label
     return textTarget(
       id: "word-\(pid)-\(ordinal)", providerID: wordProviderID, hit: hit, rect: rect, run: run,
       pid: pid, bundleIdentifier: bundleIdentifier, screenH: screenH, clip: clip,
+      visibleRegions: visibleRegions,
       stillMatches: { text in
         let haystack = text as NSString
         guard hit.location >= 0, hit.location + hit.length <= haystack.length else { return false }
@@ -538,7 +948,7 @@ public enum BigramTextCollector {
   /// given the point the caller chose on the captured rect.
   private static func textTarget(
     id: String, providerID: String, hit: Hit, rect: CGRect, run: Run, pid: pid_t,
-    bundleIdentifier: String, screenH: CGFloat, clip: CGRect,
+    bundleIdentifier: String, screenH: CGFloat, clip: CGRect, visibleRegions: [CGRect]?,
     stillMatches: @escaping (String) -> Bool, point: @escaping (CGRect, CGPoint) -> CGPoint
   ) -> JumpTarget {
     let element = run.element
@@ -548,8 +958,10 @@ public enum BigramTextCollector {
     let capturedFrame = run.frame
     let resolve: (CGPoint) -> CGPoint? = { preferred in
       GeckoAccessibility.withTree(pid: pid, bundleIdentifier: bundleIdentifier) { _ in
-        let title = copiedText(element, kAXTitleAttribute as String)
-        let value = copiedText(element, kAXValueAttribute as String)
+        guard let vals = AXBatchValues.read(element, attributes: commitAttrs, expectedCount: 4)
+        else { return nil }
+        let title = vals.textString(0)
+        let value = vals.textString(1)
         guard let text = BigramText.rawString(role: role, title: title, value: value),
           stillMatches(text)
         else { return nil }
@@ -557,17 +969,21 @@ public enum BigramTextCollector {
           element, location: location, length: length, screenH: screenH)
         {
           let center = CGPoint(x: bounds.midX, y: bounds.midY)
-          guard clip.containsInclusive(center) else { return nil }
+          guard Self.isPointVisible(center, inClip: clip, visibleRegions: visibleRegions) else {
+            return nil
+          }
           return point(bounds, preferred)
         }
-        let frame = currentFrame(of: element, screenH: screenH) ?? capturedFrame
+        let frame = vals.frame(posIndex: 2, sizeIndex: 3, screenH: screenH) ?? capturedFrame
         guard BigramMatcher.allowsProportionalFallback(text: text, frame: frame),
           let estimated = BigramMatcher.proportionalRect(
             frame: frame, location: location, length: length,
             totalUTF16: (text as NSString).length)
         else { return nil }
         let center = CGPoint(x: estimated.midX, y: estimated.midY)
-        guard clip.containsInclusive(center) else { return nil }
+        guard Self.isPointVisible(center, inClip: clip, visibleRegions: visibleRegions) else {
+          return nil
+        }
         return point(estimated, preferred)
       }
     }
@@ -578,41 +994,7 @@ public enum BigramTextCollector {
       accessibilityLabel: hit.label,
       pid: pid,
       resolveClickPoint: resolve,
-      isTextInput: JumpTarget.isTextInput(role: role, subrole: run.subrole),
+      isTextInput: run.isTextInput,
       providerID: providerID)
-  }
-
-  private static func copiedText(_ element: AXUIElement, _ name: String) -> String? {
-    var raw: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, name as CFString, &raw) == .success, let raw
-    else { return nil }
-    return text(raw)
-  }
-
-  private static func currentFrame(of element: AXUIElement, screenH: CGFloat) -> CGRect? {
-    var position: CFTypeRef?
-    var size: CFTypeRef?
-    guard
-      AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position)
-        == .success,
-      AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
-      let position, let size
-    else { return nil }
-    return frame(position: position, size: size, screenH: screenH)
-  }
-
-  private static func frame(position: Any, size: Any, screenH: CGFloat) -> CGRect? {
-    let positionRef = position as CFTypeRef
-    let sizeRef = size as CFTypeRef
-    guard CFGetTypeID(positionRef) == AXValueGetTypeID(), CFGetTypeID(sizeRef) == AXValueGetTypeID()
-    else { return nil }
-    return AccessibilityProvider.frameFromAX(
-      pos: positionRef as! AXValue, size: sizeRef as! AXValue, screenH: screenH)
-  }
-
-  private static func text(_ value: Any) -> String? {
-    if let text = value as? String { return text }
-    if let attributed = value as? NSAttributedString { return attributed.string }
-    return nil
   }
 }

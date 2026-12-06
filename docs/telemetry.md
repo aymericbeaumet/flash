@@ -36,7 +36,7 @@ put them in your shell profile or Claude Code's `settings.json` `env`:
 ```sh
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
 export OTEL_METRICS_EXPORTER=otlp
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # http/json works too
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 export OTEL_METRIC_EXPORT_INTERVAL=10000           # 10 s; the default is 60 s
 # Optional: its events (prompts redacted unless you opt in) on the page.
@@ -162,14 +162,15 @@ flash metrics record --name=<metric> --value=<number> [--kind=gauge|counter|hist
 | `counter` | An increment, 0 or more | `#{flash.otel.total:m}` adds them up; `.rate` is per second |
 | `histogram` | One observation | `.count`, `.mean`, `.max`, `.p95`, over OpenTelemetry's default buckets |
 
-A name is lowercase dotted words in the OpenTelemetry style
-(`build.duration`, `disk.free`): each a letter, then letters, digits or `_`.
-Names starting with `flash.` are Flash's own and refused. Attributes are
-`key=value` pairs, keys named the same way and values at most 256
-characters, at most 16 of them, so one script cannot turn a metric into an
-unbounded number of series. A recorded metric carries `service.name=flash`
-and the scope `flash.metrics.record`, which filters can match. A name
-recorded as another kind starts over as that kind.
+A name is lowercase dotted words in the OpenTelemetry style (`build.duration`,
+`disk.free`): each a letter, then letters, digits or `_`. Names starting with
+`flash.` are Flash's own and refused.
+
+Attributes are `key=value` pairs, keys named the same way and values at most
+256 characters, at most 16 of them, so one script cannot turn a metric into an
+unbounded number of series. A recorded metric carries `service.name=flash` and
+the scope `flash.metrics.record`, which filters can match. A name recorded as
+another kind starts over as that kind.
 
 End to end, a nightly build reports its duration, the bar shows the last
 one, and a monitor alerts when a build runs long:
@@ -208,43 +209,48 @@ max_spans = 1000     # 0–100000
 token = ""           # when set, required as Authorization: Bearer <token>
 ```
 
-It listens on `127.0.0.1` only — the socket is bound to the loopback
-address, not every address — and takes OTLP/HTTP as the specification
-defines it:
+It runs inside the Seatbelt-sandboxed `telemetry` plugin (`network_listen`
+capability, zero outbound network and zero DNS), listens on `127.0.0.1` only
+— the socket is bound to the loopback address, not every address — and accepts
+pure OTLP/JSON over HTTP:
 
 | Request | Answer |
 | --- | --- |
-| `POST /v1/metrics`, `/v1/logs`, `/v1/traces` with `Content-Type: application/x-protobuf` or `application/json` | 200, an empty `Export…ServiceResponse` in the same encoding |
-| Some points, records or spans invalid (a histogram whose buckets do not match its bounds, a point without a value, a span id of the wrong length) | 200 with `partial_success`: how many were rejected and why; the rest are kept |
+| `POST /v1/metrics`, `/v1/logs`, `/v1/traces` with `Content-Type: application/json` | 200, an empty JSON `Export…ServiceResponse` |
+| Some points, records or spans invalid (a histogram whose buckets do not match its bounds, a point without a value, a span id of the wrong length) | 200 with `partialSuccess`: how many were rejected and why; the rest are kept |
 | A body that does not decode | 400 |
 | Another path | 404; another method, 405 with `Allow: POST` |
 | A body over 4 MiB as sent, or over 16 MiB once inflated | 413 |
-| Another `Content-Type`, or a `Content-Encoding` other than `gzip` or `identity` | 415 |
+| Another `Content-Type` (protobuf included), or a `Content-Encoding` other than `gzip` or `identity` | 415 |
 | More than eight requests decoding at once | 503 with `Retry-After: 1`, which senders retry |
 | A `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, an `Origin` from another site, a cross-site `Sec-Fetch-Site`, or Flash's own exporter | 403 |
 | With `token` set, a request without `Authorization: Bearer <token>`, or with another | 401, before anything is decoded or counted |
 
-Every error carries a `google.rpc.Status` with a message. Bodies may be
+Every error carries a JSON `google.rpc.Status` object with a message. Bodies may be
 gzip-compressed and sent with a length or chunked; `Expect: 100-continue` is
-answered. OTLP/JSON's hex trace and span ids and integer enums are read, and
+answered. OTLP/JSON's hex trace and span ids and integer or string enums are read, and
 unknown fields are ignored. Requests are decoded on a background queue,
 never the main thread; each answer closes its connection.
 
-A web page in your browser cannot use it: browsers send an `Origin` with
-every cross-site request, a page can only send form encodings without a
-preflight, and the receiver sends no CORS headers, so a page can neither
-write metrics nor read an answer. A page that rebinds its own hostname to
-127.0.0.1 still sends that hostname as `Host`. Any program on your Mac, under
-any account, can send it data, as it could write to any other loopback port.
-A received metric can drive a [monitor](monitors.md) whose `run` executes a
-command, so set `token` before you run anything from one: senders pass it as
+A web page in your browser cannot use it: browsers send an `Origin` with every
+cross-site request, a page can only send form encodings without a preflight,
+and the receiver sends no CORS headers, so a page can neither write metrics
+nor read an answer. A page that rebinds its own hostname to 127.0.0.1 still
+sends that hostname as `Host`.
+
+Any program on your Mac, under any account, can send it data, as it could
+write to any other loopback port. A received metric can drive a
+[monitor](monitors.md) whose `run` executes a command, so set `token` before
+you run anything from one: senders pass it as
 `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>"`, and the rest are
-refused. The token is never shown, logged or exported; the help's state says
-only whether one is set. The receiver stays opt-in and the token optional,
-but `flash resident doctor` warns (`telemetry_receiver`) when the receiver
-is on without a token while a monitor whose `value` reads a `#{flash.otel…}`
-metric has a `run`: it names those monitors, and the fix is the token or
-dropping the `run`.
+refused.
+
+The token is never shown, logged or exported; the help's state says only
+whether one is set. The receiver stays opt-in and the token optional, but
+`flash resident doctor` warns (`telemetry_receiver`) when the receiver is on
+without a token while a monitor whose `value` reads a `#{flash.otel…}` metric
+has a `run`: it names those monitors, and the fix is the token or dropping the
+`run`.
 
 What it keeps lives in memory only, never on disk. A new series beyond
 `max_series` evicts the one updated least recently; each series keeps its
@@ -258,7 +264,7 @@ off or quitting Flash forgets everything.
 ```toml
 [telemetry.exporter]
 endpoint = ""                       # e.g. "https://otlp.example.com" — empty: off
-protocol = "http/protobuf"          # or "http/json"
+protocol = "http/json"              # OTLP/JSON (application/json)
 compression = "none"                # or "gzip"
 headers = {}                        # { "x-api-key" = "…" }
 service_name = "flash"
@@ -269,13 +275,14 @@ interval = 30                       # seconds, 1–3600
 Each signal is posted to `<endpoint>/v1/<signal>`, as
 `OTEL_EXPORTER_OTLP_ENDPOINT` works. Use `https://` for a remote collector:
 macOS refuses plain HTTP to named hosts. An endpoint must not carry a user,
-password, query or fragment; put credentials in `headers`, which are
-explicit values only — Flash never reads `OTEL_EXPORTER_OTLP_HEADERS` or any
-other environment variable for them — sent to that endpoint alone
-(redirects are refused), never logged, and shown on the help pages by name
-only. An endpoint that is Flash's own receiver is reported and the exporter
-stays off: Flash's telemetry would feed back into itself. The receiver also
-refuses anything Flash's exporter sends.
+password, query or fragment; put credentials in `headers`, which are explicit
+values only — Flash never reads `OTEL_EXPORTER_OTLP_HEADERS` or any other
+environment variable for them — sent to that endpoint alone (redirects are
+refused), never logged, and shown on the help pages by name only.
+
+An endpoint that is Flash's own receiver is reported and the exporter stays
+off: Flash's telemetry would feed back into itself. The receiver also refuses
+anything Flash's exporter sends.
 
 **Metrics** (cumulative; histograms in milliseconds with bounds 1, 2, 5, 10,
 25, 50, 100, 250, 500, 1000, 2500, 5000 and 10000):
@@ -299,11 +306,13 @@ trace: a root `flash.interaction` span (attributes `flash.trace`, the id the
 log file uses, and `flash.origin`) with child spans for each plugin request
 (`plugin <method>`, a client span, failed when the request was) and for the
 hints appearing (`hints visible` or `hints empty`, from the input's own
-timestamp to the frame). The flashlight opening, a popup showing and a
-reload asked for by a command add `flashlight open`, `popup show` and
-`config reload` spans to their interaction. The root covers its children and is sent once its
-interaction has been idle for a second. Trace ids are random per launch in
-their high half, the interaction id in the low half.
+timestamp to the frame).
+
+The flashlight opening, a popup showing and a reload asked for by a command
+add `flashlight open`, `popup show` and `config reload` spans to their
+interaction. The root covers its children and is sent once its interaction has
+been idle for a second. Trace ids are random per launch in their high half,
+the interaction id in the low half.
 
 **Logs**, only with `"logs"` in `signals`: the log file's lines at
 `[debug] log_level`, with their level as severity, `fields` and
@@ -316,13 +325,15 @@ Every batch shares one resource: `service.name`, `service.version`, a random
 `service.instance.id` per launch, `process.pid`, `os.type`; no host or user
 name.
 
-Nothing is sent while nothing changes. The first record after a send arms
-one flush `interval` later on the shared clock, at `low` priority; a flush
-sends every metric stream when any changed, and up to 512 log records and
-512 spans, coming back a second later while more are queued. Recording takes
-a lock and an append, never I/O: encoding and sending run on the exporter's
-queue. Queues hold 2048 log records and 2048 spans and 512 metric streams;
-what does not fit is dropped and counted in `flash.telemetry.dropped`.
+Nothing is sent while nothing changes. The first record after a send arms one
+flush `interval` later on the shared clock, at `low` priority; a flush sends
+every metric stream when any changed, and up to 512 log records and 512 spans,
+coming back a second later while more are queued.
+
+Recording takes a lock and an append, never I/O: encoding and sending run on
+the exporter's queue. Queues hold 2048 log records and 2048 spans and 512
+metric streams; what does not fit is dropped and counted in
+`flash.telemetry.dropped`.
 
 A send that fails with 429, 502, 503, 504 or a connection error is retried
 after 1 s, doubling to at most five minutes (or the server's `Retry-After`),
@@ -335,11 +346,12 @@ failing`), the rest debug lines, and recovery logs once.
 
 `flash telemetry show` opens the help's telemetry page (`/telemetry`). It
 shows the receiver — listening or not, its address, requests, accepted and
-rejected items per signal, refusals and their last reason — and the exporter
-— endpoint, protocol, signals, header names, sent and dropped items,
-failures and the last error. Below them, every received metric with each
-series' attributes, latest value, rate, total or percentiles and a
-sparkline of its history, with the status-format snippet that reads it; the
-recent log records; and recent traces as compact waterfalls. It follows the
-resident like every help page; its data is `/api/telemetry`, and the status
-is `/api/state`'s `telemetry` object.
+rejected items per signal, refusals and their last reason — and the exporter —
+endpoint, protocol, signals, header names, sent and dropped items, failures
+and the last error.
+
+Below them, every received metric with each series' attributes, latest value,
+rate, total or percentiles and a sparkline of its history, with the
+status-format snippet that reads it; the recent log records; and recent traces
+as compact waterfalls. It follows the resident like every help page; its data
+is `/api/telemetry`, and the status is `/api/state`'s `telemetry` object.

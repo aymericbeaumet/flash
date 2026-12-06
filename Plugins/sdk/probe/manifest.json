@@ -1,0 +1,45 @@
+{
+  "id": "probe",
+  "name": "Wire Probe",
+  "version": "0.1.0",
+  "description": "Standalone Protocol v2 wire probe exercised by SDK and host integration tests.",
+  "binary": "flash-plugin-probe",
+  "capabilities": [
+    "accessibility",
+    "app_control",
+    "apple_events",
+    "network_fetch",
+    "open",
+    "wifi_info"
+  ],
+  "fetch_urls": [
+    "https://example.com/"
+  ],
+  "apple_events_targets": [
+    "com.example.app"
+  ],
+  "listen": [
+    "core:*"
+  ],
+  "sources": [
+    {
+      "name": "probe.items",
+      "type": "probes"
+    }
+  ],
+  "query": {},
+  "commands": [
+    {
+      "command": "probe",
+      "subcommand": "*",
+      "description": "Catch-all probe dispatch; the subcommand routes the probe behavior"
+    }
+  ],
+  "hints": {},
+  "navigation": [
+    "probe"
+  ],
+  "status": [
+    "state"
+  ]
+}

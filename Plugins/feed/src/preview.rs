@@ -1,5 +1,7 @@
+//! Compact, zero-dependency iterative HTML-to-Flash-markup preview renderer
+//! (replaces `scraper`/`html5ever`/`cssparser`/`selectors`).
+
 use flash_plugin::{Color, Markup};
-use scraper::{Html, Node};
 
 const MAX_CHARS: usize = 900;
 const MAX_LINES: usize = 12;
@@ -30,100 +32,301 @@ impl Style {
     }
 }
 
+#[derive(Clone)]
+struct FrameState {
+    tag: String,
+    prev_style: Style,
+    prev_pre: bool,
+    ol_next: Option<i64>,
+    has_emitted_child: bool,
+}
+
 pub(crate) fn render(html: &str) -> String {
-    let fragment = Html::parse_fragment(html);
     let mut excerpt = Excerpt::default();
-    let mut pending = vec![(fragment.tree.root(), false, Style::default(), false)];
-    while let Some((node, exiting, mut style, mut preformatted)) = pending.pop() {
-        if excerpt.truncated {
-            break;
-        }
-        match node.value() {
-            Node::Text(text) => excerpt.text(text, style, preformatted),
-            Node::Element(element) => {
-                let name = element.name();
-                if matches!(name, "script" | "style" | "template" | "noscript") {
-                    continue;
-                }
-                let breaks = match name {
-                    "p" | "div" | "section" | "article" | "h1" | "h2" | "h3" | "h4" | "h5"
-                    | "h6" | "ul" | "ol" | "blockquote" | "pre" | "hr" => 2,
-                    "li" | "br" | "tr" => 1,
-                    _ => 0,
-                };
-                let starts_prefixed_paragraph = !exiting
-                    && name == "p"
-                    && node
-                        .parent()
-                        .and_then(|parent| parent.value().as_element())
-                        .is_some_and(|parent| matches!(parent.name(), "li" | "blockquote"))
-                    && !node.prev_siblings().any(|sibling| match sibling.value() {
-                        Node::Text(text) => !text.trim().is_empty(),
-                        Node::Element(_) => true,
-                        _ => false,
-                    });
-                if !starts_prefixed_paragraph {
-                    excerpt.line_break(breaks);
-                }
-                if exiting {
-                    continue;
-                }
-                match name {
-                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                        style.bold = true;
-                        style.heading = true;
-                    }
-                    "strong" | "b" => style.bold = true,
-                    "em" | "i" => style.italics = true,
-                    "code" | "pre" => style.code = true,
-                    _ => {}
-                }
-                preformatted |= name == "pre";
-                if name == "li" {
-                    let parent = node.parent().and_then(|parent| parent.value().as_element());
-                    let prefix = if let Some(parent) = parent.filter(|parent| parent.name() == "ol")
-                    {
-                        let start = parent
-                            .attr("start")
-                            .and_then(|n| n.parse::<i64>().ok())
-                            .unwrap_or(1);
-                        let preceding = node
-                            .prev_siblings()
-                            .filter(|sibling| {
-                                sibling
-                                    .value()
-                                    .as_element()
-                                    .is_some_and(|element| element.name() == "li")
-                            })
-                            .count() as i64;
-                        format!("{}. ", start.saturating_add(preceding))
-                    } else {
-                        "• ".to_string()
-                    };
-                    excerpt.text(&prefix, style, false);
-                } else if name == "blockquote" {
-                    style.italics = true;
-                    excerpt.text("│ ", style, false);
-                }
-                pending.push((node, true, style, preformatted));
-                pending.extend(
-                    node.children()
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .map(|child| (child, false, style, preformatted)),
-                );
+    let mut stack: Vec<FrameState> = Vec::new();
+    let mut style = Style::default();
+    let mut preformatted = false;
+    let mut hidden_tag: Option<String> = None;
+
+    let bytes = html.as_bytes();
+    let mut pos = 0usize;
+
+    while pos < bytes.len() && !excerpt.truncated {
+        if bytes[pos] == b'<' {
+            // HTML comment <!-- ... -->
+            if html[pos..].starts_with("<!--") {
+                pos = html[pos + 4..]
+                    .find("-->")
+                    .map_or(bytes.len(), |end| pos + 4 + end + 3);
+                continue;
             }
-            _ => pending.extend(
-                node.children()
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .map(|child| (child, false, style, preformatted)),
-            ),
+            // Find end of tag (respecting quotes)
+            let Some(end_rel) = find_tag_end(&bytes[pos + 1..]) else {
+                // Bare '<' text
+                if hidden_tag.is_none() {
+                    mark_child_emitted(&mut stack);
+                    excerpt.text("<", style, preformatted);
+                }
+                pos += 1;
+                continue;
+            };
+            let raw_tag = &html[pos + 1..pos + 1 + end_rel];
+            pos += end_rel + 2;
+
+            let trimmed = raw_tag.trim();
+            if trimmed.is_empty() || trimmed.starts_with('!') || trimmed.starts_with('?') {
+                continue;
+            }
+
+            if let Some(rest) = trimmed.strip_prefix('/') {
+                let name = tag_name(rest);
+                if let Some(ref hide) = hidden_tag {
+                    if *hide == name {
+                        hidden_tag = None;
+                    }
+                    continue;
+                }
+                excerpt.line_break(block_breaks(&name));
+                if let Some(idx) = stack.iter().rposition(|f| f.tag == name) {
+                    let frame = stack.remove(idx);
+                    stack.truncate(idx);
+                    style = frame.prev_style;
+                    preformatted = frame.prev_pre;
+                }
+                continue;
+            }
+
+            let self_closing = trimmed.ends_with('/');
+            let inner = trimmed.strip_suffix('/').unwrap_or(trimmed).trim();
+            let name = tag_name(inner);
+            if name.is_empty() {
+                continue;
+            }
+
+            if hidden_tag.is_some() {
+                continue;
+            }
+            if matches!(name.as_str(), "script" | "style" | "template" | "noscript") {
+                if !self_closing {
+                    hidden_tag = Some(name);
+                }
+                continue;
+            }
+
+            let breaks = block_breaks(&name);
+            let starts_prefixed_paragraph = name == "p"
+                && stack.last().is_some_and(|p| {
+                    matches!(p.tag.as_str(), "li" | "blockquote") && !p.has_emitted_child
+                });
+
+            if !starts_prefixed_paragraph {
+                excerpt.line_break(breaks);
+            }
+
+            if self_closing || is_void_tag(&name) {
+                mark_child_emitted(&mut stack);
+                continue;
+            }
+
+            let prev_style = style;
+            let prev_pre = preformatted;
+
+            match name.as_str() {
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    style.bold = true;
+                    style.heading = true;
+                }
+                "strong" | "b" => style.bold = true,
+                "em" | "i" => style.italics = true,
+                "code" | "pre" => style.code = true,
+                _ => {}
+            }
+            preformatted |= name == "pre";
+
+            let ol_next = if name == "ol" {
+                Some(parse_attr_i64(inner, "start").unwrap_or(1))
+            } else {
+                None
+            };
+
+            if name == "li" {
+                // Close any implicit sibling <li> on the stack.
+                if stack.last().is_some_and(|f| f.tag == "li")
+                    && let Some(prev_li) = stack.pop()
+                {
+                    style = prev_li.prev_style;
+                    preformatted = prev_li.prev_pre;
+                }
+                let prefix = if let Some(parent) = stack.last_mut().filter(|f| f.tag == "ol") {
+                    let n = parent.ol_next.unwrap_or(1);
+                    parent.ol_next = Some(n.saturating_add(1));
+                    format!("{n}. ")
+                } else {
+                    "• ".to_string()
+                };
+                excerpt.text(&prefix, style, false);
+            } else if name == "blockquote" {
+                style.italics = true;
+                excerpt.text("│ ", style, false);
+            }
+
+            mark_child_emitted(&mut stack);
+            stack.push(FrameState {
+                tag: name,
+                prev_style,
+                prev_pre,
+                ol_next,
+                has_emitted_child: false,
+            });
+        } else {
+            let next_lt = html[pos..].find('<').map_or(bytes.len(), |i| pos + i);
+            let raw_text = &html[pos..next_lt];
+            pos = next_lt;
+            if hidden_tag.is_some() {
+                continue;
+            }
+            let decoded = decode_entities(raw_text);
+            if !decoded.trim().is_empty() {
+                mark_child_emitted(&mut stack);
+            }
+            excerpt.text(&decoded, style, preformatted);
         }
     }
+
     excerpt.finish()
+}
+
+fn mark_child_emitted(stack: &mut [FrameState]) {
+    if let Some(top) = stack.last_mut() {
+        top.has_emitted_child = true;
+    }
+}
+
+fn find_tag_end(bytes: &[u8]) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return Some(i),
+            None => {}
+        }
+    }
+    None
+}
+
+fn tag_name(s: &str) -> String {
+    s.trim_start()
+        .split(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn parse_attr_i64(tag_inner: &str, attr: &str) -> Option<i64> {
+    let lower = tag_inner.to_ascii_lowercase();
+    let needle = format!("{attr}=");
+    let idx = lower.find(&needle)?;
+    let rest = tag_inner[idx + needle.len()..].trim_start();
+    let val = if let Some(quoted) = rest.strip_prefix('"') {
+        quoted.split('"').next()?
+    } else if let Some(quoted) = rest.strip_prefix('\'') {
+        quoted.split('\'').next()?
+    } else {
+        rest.split(|c: char| c.is_ascii_whitespace() || c == '>')
+            .next()?
+    };
+    val.trim().parse().ok()
+}
+
+fn is_void_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "br" | "hr"
+            | "img"
+            | "input"
+            | "meta"
+            | "link"
+            | "area"
+            | "base"
+            | "col"
+            | "embed"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+fn block_breaks(name: &str) -> usize {
+    match name {
+        "p" | "div" | "section" | "article" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul"
+        | "ol" | "blockquote" | "pre" | "hr" => 2,
+        "li" | "br" | "tr" => 1,
+        _ => 0,
+    }
+}
+
+fn decode_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp + 1..];
+        if let Some(semi) = rest.find(';').filter(|&i| i <= 12) {
+            let entity = &rest[..semi];
+            if let Some(decoded) = decode_one_entity(entity) {
+                out.push_str(decoded);
+                rest = &rest[semi + 1..];
+                continue;
+            } else if let Some(ch) = decode_numeric_entity(entity) {
+                out.push(ch);
+                rest = &rest[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+    }
+    out.push_str(rest);
+    out
+}
+
+fn decode_one_entity(entity: &str) -> Option<&'static str> {
+    Some(match entity {
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" => "\"",
+        "apos" | "#39" => "'",
+        "nbsp" => "\u{00a0}",
+        "ndash" => "–",
+        "mdash" => "—",
+        "hellip" => "…",
+        "lsquo" => "‘",
+        "rsquo" => "’",
+        "ldquo" => "“",
+        "rdquo" => "”",
+        "copy" => "©",
+        "trade" => "™",
+        "reg" => "®",
+        "bull" => "•",
+        "middot" => "·",
+        _ => return None,
+    })
+}
+
+fn decode_numeric_entity(entity: &str) -> Option<char> {
+    let rest = entity.strip_prefix('#')?;
+    let code = if let Some(hex) = rest.strip_prefix(['x', 'X']) {
+        u32::from_str_radix(hex, 16).ok()?
+    } else {
+        rest.parse::<u32>().ok()?
+    };
+    char::from_u32(code)
 }
 
 #[derive(Default)]
@@ -203,7 +406,6 @@ impl Excerpt {
                 .unwrap_or_default();
             self.chars.push(('…', style));
         }
-        // Serialize only the bounded excerpt, so truncation cannot split a marker.
         let mut output = Markup::new();
         let mut run = String::new();
         let mut current = Style::default();
@@ -216,8 +418,6 @@ impl Excerpt {
             run.push(ch);
         }
         output += Markup::styled(Markup::text(&run), current.markup());
-        // Keep percent-encoded inline bodies below the host's marker limit,
-        // even when an article alternates styling on every character.
         if output.as_str().len() > MAX_MARKUP_BYTES {
             output = Markup::text(self.chars.iter().map(|(ch, _)| ch).collect::<String>());
         }

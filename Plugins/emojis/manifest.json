@@ -1,19 +1,9 @@
 {
   "id": "emojis",
   "name": "Emojis",
-  "version": "0.1.0",
-  "description": "Emoji glyphs with their shortcodes and CLDR keywords, as @emojis; an emoticon typed in the flashlight (:) or <3) finds its emoji",
-  "exec": [
-    "./flash-plugin-emojis"
-  ],
-  "lifecycle": "publish_then_exit",
-  "sources": [
-    {
-      "name": "emojis.glyphs",
-      "type": "emojis",
-      "priority": "normal"
-    }
-  ],
+  "version": "1.0.0",
+  "description": "Emoji glyphs with their shortcodes, CLDR keywords and semantic synonyms, scoped to @emojis; an emoticon typed under @emojis (:) or <3) finds its emoji.",
+  "detect": "universal",
   "query_aliases": {
     ":)": "slightly_smiling_face",
     ":-)": "slightly_smiling_face",
@@ -70,5 +60,13 @@
     "<3": "heart",
     "</3": "broken_heart",
     "<\\3": "broken_heart"
-  }
+  },
+  "sources": [
+    {
+      "name": "emojis.glyphs",
+      "type": "emojis",
+      "default_pool": false,
+      "catalog_file": "emojis.json"
+    }
+  ]
 }

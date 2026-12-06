@@ -1,0 +1,176 @@
+{
+  "id": "firefox",
+  "name": "Firefox",
+  "version": "1.0.0",
+  "description": "Firefox tab catalogs and tab commands via the Accessibility tab strip and session store, plus lazy on-demand history and bookmarks (@firefox.history, @firefox.bookmarks, !fh, !fb) through a private owner-only copy of places.sqlite.",
+  "detect": {
+    "any": [
+      {
+        "bundle": "org.mozilla.firefox"
+      },
+      {
+        "bundle": "org.mozilla.firefoxdeveloperedition"
+      },
+      {
+        "bundle": "org.mozilla.nightly"
+      }
+    ]
+  },
+  "binary": "flash-plugin-firefox",
+  "capabilities": [
+    "accessibility",
+    "app_control"
+  ],
+  "navigation": [
+    "flash-firefox"
+  ],
+  "priority": 30,
+  "only_bundle_ids": [
+    "org.mozilla.firefox",
+    "org.mozilla.firefoxdeveloperedition",
+    "org.mozilla.nightly"
+  ],
+  "listen": [
+    "core:apps.changed",
+    "core:apps.launched",
+    "core:apps.terminated",
+    "core:focus.changed",
+    "core:window.focus.changed",
+    "core:ax.changed",
+    "core:session.opened"
+  ],
+  "sources": [
+    {
+      "name": "firefox.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    },
+    {
+      "name": "firefox.history",
+      "type": "history",
+      "priority": "normal",
+      "live": "per_query"
+    },
+    {
+      "name": "firefox.bookmarks",
+      "type": "bookmarks",
+      "priority": "normal",
+      "live": "per_query"
+    }
+  ],
+  "commands": [
+    {
+      "command": "tab",
+      "subcommand": "select"
+    },
+    {
+      "command": "tab",
+      "subcommand": "next"
+    },
+    {
+      "command": "tab",
+      "subcommand": "previous"
+    },
+    {
+      "command": "tab",
+      "subcommand": "first"
+    },
+    {
+      "command": "tab",
+      "subcommand": "last"
+    }
+  ],
+  "bindings": {
+    "tab next": {
+      "": "cmd+shift+]"
+    },
+    "tab previous": {
+      "": "cmd+shift+["
+    },
+    "tab last": {
+      "": "cmd+9"
+    },
+    "tab new": {
+      "": "cmd+t"
+    },
+    "tab reopen": {
+      "": "cmd+shift+t"
+    },
+    "app reload": {
+      "": "cmd+r"
+    },
+    "app reload --force": {
+      "": "cmd+shift+r"
+    },
+    "app view_source": {
+      "": "cmd+u"
+    },
+    "scroll top": {
+      "": "cmd+up"
+    },
+    "scroll bottom": {
+      "": "cmd+down"
+    },
+    "tab move_previous": {
+      "": "ctrl+shift+pageup"
+    },
+    "tab move_next": {
+      "": "ctrl+shift+pagedown"
+    },
+    "url bookmark": {
+      "": "cmd+d"
+    },
+    "url edit": {
+      "": "cmd+l"
+    },
+    "history show": {
+      "": "cmd+y"
+    },
+    "window new --private": {
+      "": "cmd+shift+p"
+    },
+    "app stop": {
+      "": "cmd+."
+    },
+    "app downloads": {
+      "": "cmd+j"
+    },
+    "app developer_tools": {
+      "": "cmd+alt+i"
+    },
+    "window close_all": {
+      "": false
+    },
+    "tab mute": {
+      "": "ctrl+m"
+    }
+  },
+  "bangs": [
+    {
+      "token": "fh",
+      "description": "Firefox history: !fh <query>",
+      "source": "firefox.history"
+    },
+    {
+      "token": "fb",
+      "description": "Firefox bookmarks: !fb <query>",
+      "source": "firefox.bookmarks"
+    }
+  ],
+  "sandbox": {
+    "fs_read": [
+      "~/Library/Application Support/Firefox"
+    ]
+  },
+  "help": {
+    "topics": [
+      {
+        "name": "firefox",
+        "title": "Firefox",
+        "summary": "Tab catalogs, tab switching, and browser bindings for Firefox editions, plus lazy history (!fh) and bookmarks (!fb).",
+        "body": "# Firefox\n\nPublishes open tab catalogs for Firefox, Firefox Developer Edition, and Firefox Nightly (`@firefox.tabs`) from the Accessibility tab strip completed by the profile session store, drives tab selection and stepping (`tab select`, `tab next`, `tab previous`, `tab first`, `tab last`), and binds Firefox commands.\n\nFirefox history (`@firefox.history`, `!fh <query>`) and bookmarks (`@firefox.bookmarks`, `!fb <query>`) are queried lazily on demand through a private owner-only copy of the newest profile's `places.sqlite`.\n"
+      }
+    ]
+  }
+}

@@ -8,6 +8,29 @@ For automatic tiling and workspaces, AeroSpace-style, see
 [tiling](tiling.md); while it is on, it owns where windows go and the
 placement rules below stand aside.
 
+## Quick start
+
+Bind directional focus, snapping, the Universal Switcher (`window switch`), and
+a floating scratchpad in `~/.config/flash/flash.toml` (all work without turning
+on NORMAL mode):
+
+```toml
+[mode.all.mappings]
+"alt+tab" = ["flash", "window", "switch"]
+"alt+return" = ["flash", "scratchpad", "toggle", "--app=Ghostty"]
+"alt+h" = ["flash", "window", "focus", "--direction=left"]
+"alt+j" = ["flash", "window", "focus", "--direction=down"]
+"alt+k" = ["flash", "window", "focus", "--direction=up"]
+"alt+l" = ["flash", "window", "focus", "--direction=right"]
+"ctrl+alt+left" = ["flash", "window", "move", "--position=lefthalf"]
+"ctrl+alt+right" = ["flash", "window", "move", "--position=righthalf"]
+"ctrl+alt+return" = ["flash", "window", "move", "--position=maximized"]
+```
+
+In NORMAL mode, `ctrl+w h/j/k/l` moves focus across tmux panes and OS windows,
+`[w` / `]w` cycles the focused app's windows, and `:ls` opens the window
+switcher.
+
 ## Focus a nearby window
 
 ```sh
@@ -17,8 +40,12 @@ flash window focus --direction=up
 flash window focus --direction=down
 ```
 
-The direction is relative to the focused window. These commands can also be
-used in `[mode.*.mappings]`.
+The direction is relative to the focused window. Inside a terminal running
+tmux, `ctrl+w h/j/k/l` (`window focus --direction=...`) is **unified across
+tmux panes and OS windows**: Flash asks the `tmux` plugin to focus the
+adjacent tmux pane in that direction first, and when you hit the edge of the
+terminal's tmux layout, focus crosses seamlessly into the neighboring macOS
+window. These commands can also be used in `[mode.*.mappings]`.
 
 ```sh
 flash window focus --direction=next      # the window below the focused one in the stacking order
@@ -36,7 +63,7 @@ flash window previous  # its previous window (NORMAL [w)
 ```
 
 These cycle only the focused app's windows, through Accessibility rather than
-the app's Cmd-` shortcut, so apps without one cycle too. Raising a window
+the app's `` Cmd-` `` shortcut, so apps without one cycle too. Raising a window
 lifts it to the top of the stacking order, so a run of presses keeps the
 order its first press read, wrapping, until a window opens or closes; a press
 made before focus reports the last raise continues from that raise.
@@ -45,80 +72,127 @@ made before focus reports the last raise continues from that raise.
 
 ```sh
 flash window switch
+flash window switch --app=current          # only the focused app's windows
+flash window switch --screen=current       # only windows on the active display
+flash window switch --sort=title           # order: mru (default), title, or app
 ```
 
 To find a window by typing instead, `:flashlight @windows <words>` searches
 the same list by title and app name ([flashlight](flashlight.md)).
 
 `window switch`, or `:ls` (`:buffers`, `:files`) on the command line, opens
-the window switcher: every window of every app, most recently used first, minimized windows,
-hidden apps' windows and windows on other Spaces included. Each row shows
-the app's icon and name, the window's title, a hint label, and a badge when
-the window is `minimized`, its app `hidden`, or the window on an
-`other Space`. There are no thumbnails: Flash never reads screen
-pixels, so it has no picture of a window to show.
+the **Universal Switcher**: every window of every app, most recently used
+first, minimized windows, hidden apps' windows and windows on other Spaces
+included. Each row shows the app's icon and name, the window's title, a hint
+label, and a badge when the window is `minimized`, its app `hidden`, or the
+window on an `other Space`. There are no thumbnails: Flash never captures
+window thumbnails, keeping the switcher instant and requiring Accessibility
+only.
 
 | Key | What it does |
 | --- | --- |
 | A row's hint label | Switch to that window at once |
-| Tab, Down or Right | The next window |
-| Shift-Tab, Up or Left | The previous window |
-| Return | Switch to the selected window |
-| Escape, or a click | Close the list; nothing changes |
+| `Cmd+1` through `Cmd+9` | Jump straight to row 1–9 by position |
+| `Tab`, Down or Right | The next window |
+| `Shift-Tab`, Up or Left | The previous window |
+| Release the held chord modifier | **Hold-to-cycle commit:** when opened with a modified shortcut (such as `alt+tab`), releasing the modifier switches immediately to the highlighted row |
+| `Return` | Switch to the selected window |
+| `Cmd+W` | Close the highlighted window |
+| `Cmd+M` | Minimize or unminimize the highlighted window |
+| `Cmd+H` | Hide or unhide the highlighted window's app |
+| `Cmd+Q` | Quit the highlighted window's app |
+| `Escape`, or a click | Close the list; nothing changes |
 
-The list opens on the window you were in before this one, so Return flips
-between the two most recent windows, and it stays up until a label, Return
-or Escape. No chord opens it by default: like every unmapped chord,
-Option-Tab is swallowed in NORMAL and reaches the app in INSERT, and
-Command-Tab stays macOS's app switcher. Bind it to a key like any command:
+The list opens on the window you were in before this one, so either pressing
+`alt+tab` and releasing `Option` (hold-to-cycle) or opening `:ls` and pressing
+`Return` flips between your two most recent windows. When opened without a held
+modifier (`:ls` or a NORMAL sequence like `<leader>w`), it stays up until you
+press a hint label, `Cmd+1..9`, `Return`, or `Escape`. No chord opens it by
+default so macOS's `Cmd-Tab` stays untouched; bind either a hold-to-cycle chord
+(`alt+tab`) or a NORMAL key:
 
 ```toml
 [mode.all.mappings]
 "cmd+ctrl+[" = ["flash", "mode", "normal"]  # turns Flash's modes on; once per config
 "cmd+ctrl+i" = ["flash", "mode", "insert"]
+"alt+tab" = ["flash", "window", "switch"]
 
 [mode.normal.mappings]
 "<leader>w" = ["flash", "window", "switch"]
 ```
+
+## Single-key floating scratchpad
+
+```sh
+flash scratchpad toggle --app=Ghostty --width=78% --height=78%
+```
+
+Provided by the sandboxed, on-demand `scratchpad` plugin, `scratchpad toggle`
+toggles any macOS app (matched by app name or bundle ID) as a centered floating
+drop-down window on the active display — no SIP changes, zero idle memory until
+used, and coordinates automatically with the `tiling` plugin via `tiling.v1`
+when tiling is enabled:
+
+- **When hidden or unfocused:** launches or unhides the app, centers its window
+  at `--width` × `--height` (defaults `78%` × `78%` of the usable frame), and
+  focuses it while remembering the app you came from.
+- **When already focused:** hides the scratchpad app and immediately restores
+  focus to the app you were working in.
+
+Bind one global hotkey for an instant drop-down terminal, notes app, or chat
+window from anywhere on macOS:
+
+```toml
+[mode.all.mappings]
+"alt+return" = ["flash", "scratchpad", "toggle", "--app=Ghostty"]
+```
+
+## Switch back to the last window
 
 `window last` skips the list: it focuses the window you were in before this
 one straight away, as tmux's `last-window` does. NORMAL's `ctrl+w p` runs
 it, as Vim's previous-window key, and pressing it again flips back.
 
 Choosing a window unhides its app, unminimizes the window, raises it as its
-app's main window and activates the app, bringing that one window forward
-rather than all of the app's. A window on another Space takes you to that
-Space when macOS follows the activation there (System Settings, Desktop &
-Dock, "When switching to an application, switch to a Space with open windows
-for the application"). The window is checked first: one that closed since the
-list opened focuses nothing, never another window of the app. The mode is
-unchanged: NORMAL stays NORMAL and INSERT stays INSERT.
+app's main window and activates the app, bringing that one window forward rather
+than all of the app's. A window on another Space takes you to that Space when
+macOS follows the activation there (System Settings, Desktop & Dock, "When
+switching to an application, switch to a Space with open windows for the
+application").
 
-The list is prepared before you ask for it, so it draws within a frame of the
-key: Flash records which window has focus as macOS reports each focus change
-and app activation, and reads each app's windows through Accessibility on a
-background queue: at launch, when an app launches, when one of its windows
-opens, closes, is minimized or retitled (for the apps Flash observes, every
-app focused since it started), and when the active Space changes. Opening
-the switcher reads only that memory; nothing is scanned on the keypress. Two
-limits follow from what macOS exposes:
+The window is checked first: one that closed since the list opened focuses
+nothing, never another window of the app. The mode is unchanged: NORMAL stays
+NORMAL and INSERT stays INSERT.
+
+The list reads directly from `WindowLayoutManager`'s unified prepared AX window
+catalog, so it draws within a frame of the key: Flash records which window has
+focus as macOS reports each focus change and app activation, and keeps each
+app's windows warm on a background queue at launch, on app launch/quit, on
+window open/close/minimize/retitle, and when the active Space changes. Opening
+the switcher reads only that memory; nothing is scanned on the keypress. One
+macOS limit applies:
 
 - Accessibility lists an app's windows on the active Space, plus its
   minimized ones. A window on another Space is listed once Flash has seen it
   since it started: you focused it, or its Space was active.
-- Flash's keyboard tap sees key presses, not modifier changes, so releasing
-  a modifier does not choose a window. The list stays up until a label,
-  Return or Escape, which is why no hold-to-cycle chord opens it by default.
 
 ## Place the focused window
 
-`window move` supports named positions, a complete proportional frame, and
-relative display moves:
+`window move` supports named positions (`lefthalf`, `righthalf`, `tophalf`,
+`bottomhalf`, `topleft`, `topright`, `bottomleft`, `bottomright`, `leftthird`,
+`centerthird`, `rightthird`, `lefttwothirds`, `righttwothirds`, `maximized`,
+`centered` at 70% × 80%, and `center` keeping current size), full or partial
+percentage frames, and relative display moves. `window undo` restores the
+focused window's frame from before the last `window move` (press again to swap
+back):
 
 ```sh
-flash window move --position=lefthalf
+flash window move --position=leftthird
+flash window move --position=center
+flash window move --width=60%                                # keeps current y/height
 flash window move --x=10% --y=10% --width=80% --height=80%
 flash window move --screen=+1
+flash window undo
 ```
 
 `--screen=+1` moves the window to the next display as they are arranged,
@@ -182,21 +256,24 @@ width = 80
 height = 80
 ```
 
-`bundle_id` matches the app exactly; `title_contains` matches without regard
-to letter case. The first matching rule wins in file order. A rule takes
-either `position` or all four numeric percentages; `screen` is an integer
-relative display offset with the same meaning as `window move --screen`. Run
+Match by any combination of exact `bundle_id`, `app` display name,
+case-insensitive `title_contains`, `role` and `subrole`. The first matching rule
+wins in file order. For placement, a rule takes `position` or all four numeric
+percentages (with optional relative `screen` offset, matching
+`window move --screen`). When the `tiling` plugin is enabled, the same `[[window_rules]]`
+table also accepts `float`, `workspace` and `layout` ([tiling](tiling.md)). Run
 `flash config check` to validate the rules.
 
 Placement rules are opt-in and event-driven. Flash checks each window once
 against the current configuration, when it first sees it: a window no rule
 matches then stays where you put it, even if its title later changes to one a
 rule names, and moving it by hand afterward never fights an automatic resize.
+
 An app that sets its window's title only after the window appears may miss a
 `title_contains` rule for that reason; a rule without `title_contains` still
-places it. Saving the config evaluates existing
-non-minimized windows with frames on connected displays against the changed
-rules too. macOS Accessibility does not identify which Space each window is on.
+places it. Saving the config evaluates existing non-minimized windows with
+frames on connected displays against the changed rules too. macOS Accessibility
+does not identify which Space each window is on.
 
 ## Display changes
 

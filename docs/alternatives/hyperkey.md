@@ -4,11 +4,11 @@
 Caps Lock, or any other modifier, into Hyper, all of ⌃⌥⌘⇧ at once, so you get
 a modifier no app's own shortcuts use. It can also remap Caps Lock to another
 key, and a quick press of the key can still toggle Caps Lock or send Escape.
+
 It is free (it has been since 2022) and closed source, by Ryan Hanson, who
 also makes [Rectangle](rectangle.md) and the paid [Superkey](superkey.md),
-which includes everything Hyperkey does. Version 1.56 shipped on
-22 November 2025, after two fixes earlier that month; it needs macOS 10.15 or
-later.
+which includes everything Hyperkey does. Version 1.56 shipped on 22 November
+2025, after two fixes earlier that month; it needs macOS 10.15 or later.
 
 Hyperkey and Flash do not overlap. Hyperkey decides what Caps Lock sends;
 Flash decides what ⌃⌥⌘⇧ plus a key does. One naming trap: Flash's
@@ -36,7 +36,8 @@ while you hold Flash's own hyper key, the NORMAL leader (`\`) by default.
   Flash's bindings only serve Flash.
 - **Nothing to learn.** Pick the key, tick a box, done. Flash is a file, a
   set of modes and many commands.
-- **Older Macs.** It runs back to macOS 10.15; Flash needs 14.
+- **Older Macs.** It runs back to macOS 10.15; Flash needs macOS 13+ (14+
+  for local Vision OCR and dictation).
 
 ## Where Flash is stronger
 

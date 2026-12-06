@@ -77,16 +77,6 @@ def collect(root):
         (root / "build/ghostty/ghostty-vt.xcframework/ThirdPartyNotices.txt").read_text(),
     )
     notices.add("TOMLKit", (root / ".build/checkouts/TOMLKit/LICENSE").read_text())
-    resolved = json.loads((root / "Package.resolved").read_text())["pins"]
-    protobuf = next(pin["state"]["version"] for pin in resolved if pin["identity"] == "swift-protobuf")
-    notices.add(
-        f"SwiftProtobuf {protobuf} (Apache-2.0)\nSource: https://github.com/apple/swift-protobuf",
-        (root / ".build/checkouts/swift-protobuf/LICENSE.txt").read_text())
-    # Sources/FlashOTLP is generated from these .proto files.
-    notices.add(
-        "OpenTelemetry protocol definitions (opentelemetry-proto, Apache-2.0)\n"
-        "Source: https://github.com/open-telemetry/opentelemetry-proto",
-        (root / "Resources/opentelemetry-proto-LICENSE").read_text())
     header = (root / ".build/checkouts/TOMLKit/Sources/CTOML/Sources/toml.hpp").read_text()
     preamble = header.partition("#ifndef")[0]
     license_start = preamble.find("// MIT License")
@@ -99,19 +89,23 @@ def collect(root):
     manifests = sorted((root / "Plugins").glob("*/manifest.json"))
     if not manifests:
         raise ValueError("no bundled plugin manifests found")
+    plugin_crates = []
     for manifest in manifests:
-        if not json.loads(manifest.read_text()).get("exec"):
-            continue
-        cargo = manifest.parent / "Cargo.toml"
-        if not cargo.is_file():
-            raise ValueError(f"executable plugin has no Cargo manifest: {manifest.parent.name}")
+        definition = json.loads(manifest.read_text())
+        if definition.get("binary"):
+            cargo = manifest.parent / "Cargo.toml"
+            if not cargo.is_file():
+                raise ValueError(f"runtime plugin has no Cargo manifest: {manifest.parent.name}")
+            plugin_crates.append(cargo)
+        add_plugin_data(notices, manifest.parent)
+    for cargo in plugin_crates:
         result = subprocess.run(
             ["cargo", "about", "generate", "--manifest-path", str(cargo),
              "--config", str(root / "Scripts/licenses.toml"), "--locked", "--fail", "--format", "json"],
             check=True, capture_output=True, text=True, cwd=root,
         )
         add_rust(notices, json.loads(result.stdout))
-        add_plugin_data(notices, manifest.parent)
+    add_plugin_data(notices, root / "Resources/emojis")
     add_inspector(notices, json.loads((root / "Inspector/dist/licenses.json").read_text()))
     return notices.render()
 

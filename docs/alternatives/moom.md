@@ -1,15 +1,16 @@
 # Flash and Moom
 
-[Moom](https://manytricks.com/moom/) is Many Tricks' "Move and zoom
-windows": a palette that pops up over a window's green button with up to 61
-actions of your own, an on-screen grid you drag across, a keyboard mode,
-snap regions, moving and resizing the window under the pointer with
-modifier keys held, and saved layouts that put many windows back in place
-at once, by hand, from AppleScript or when the display arrangement changes.
+[Moom](https://manytricks.com/moom/) is Many Tricks' "Move and zoom windows":
+a palette that pops up over a window's green button with up to 61 actions of
+your own, an on-screen grid you drag across, a keyboard mode, snap regions,
+moving and resizing the window under the pointer with modifier keys held, and
+saved layouts that put many windows back in place at once, by hand, from
+AppleScript or when the display arrangement changes.
+
 Moom 4.6 shipped on 19 August 2026 and needs macOS 10.13 or later. It is
-closed source, $15 with a free trial, the licence valid forever with at
-least a year of updates, $8 to upgrade from Moom 3; Moom Classic stays on
-the Mac App Store.
+closed source, $15 with a free trial, the licence valid forever with at least
+a year of updates, $8 to upgrade from Moom 3; Moom Classic stays on the Mac
+App Store.
 
 | | Moom | Flash |
 | --- | --- | --- |
@@ -105,15 +106,16 @@ macOS attributes it to Flash because Flash starts the command.
 
 ## Using both
 
-Moom and Flash fit together better than most pairs on these pages: keep
-Moom for saved layouts, the palette, the grid and hover, and let Flash own
-the keyboard, calling Moom's layouts as above. Two things need one owner
-each. A chord: give a Moom shortcut and a Flash mapping different keys, and
-`flash resident doctor` lists any Flash hotkey Moom holds. An app's
-placement: a Moom layout that auto-applies on a display change and a
-`[[window_rules]]` entry for the same app will both move its window, so
-pick one per app. Leave Flash's `[tiling]` off: a tiled window goes back to
-its tile after Moom moves it.
+Moom and Flash fit together better than most pairs on these pages: keep Moom
+for saved layouts, the palette, the grid and hover, and let Flash own the
+keyboard, calling Moom's layouts as above. Two things need one owner each. A
+chord: give a Moom shortcut and a Flash mapping different keys, and
+`flash resident doctor` lists any Flash hotkey Moom holds.
+
+An app's placement: a Moom layout that auto-applies on a display change and a
+`[[window_rules]]` entry for the same app will both move its window, so pick
+one per app. Leave Flash's `tiling` plugin disabled: a tiled window goes back
+to its tile after Moom moves it.
 
 *Checked 2026-10-23 against [Moom's page](https://manytricks.com/moom/), its
 [release notes](https://manytricks.com/moom/releasenotes/),

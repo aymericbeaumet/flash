@@ -18,36 +18,42 @@ So a release is one commit: bump `CFBundleShortVersionString` in
 the cask. The tag is created by the workflow token, which does not start a
 second run. `CFBundleVersion` is the workflow run number. GitHub releases are
 immutable after publication, so CI creates each release with its archive
-attached before publishing it. A rerun accepts an existing release only when
-the expected archive is already present and its tag points to the expected
-commit. It downloads that immutable archive as the canonical local artifact;
-the Homebrew checksum is calculated after publication, so a rebuilt archive's
-different signing timestamps or zip metadata cannot invalidate the cask.
+attached before publishing it.
+
+A rerun accepts an existing release only when the expected archive is already
+present and its tag points to the expected commit. It downloads that immutable
+archive as the canonical local artifact; the Homebrew checksum is calculated
+after publication, so a rebuilt archive's different signing timestamps or zip
+metadata cannot invalidate the cask.
 
 Before packaging, `Scripts/check-app-bundle.py` verifies that the staged app
-contains every declared plugin and binary, the inspector, default configuration
-and license files, with no development symlinks or retired binaries. Release
-plugin outputs stay in `build/plugin-release`, leaving the live development
-plugin tree untouched; assembly copies only the crate's declared binaries.
-Every executable must contain arm64 and x86_64 slices, require no newer macOS than
-the app declares, depend only on system libraries and pass strict signature
-verification. Hardened-runtime builds also require that flag on each executable.
-CI exercises these checks with signed universal fixtures, including missing
-plugins, native-only binaries, foreign library paths and damaged resources.
-Pull requests and manual workflow runs also build the complete universal
-release package without installing or publishing it.
+contains every declared plugin and binary, the inspector, default
+configuration and license files, with no development symlinks or retired
+binaries. Release plugin outputs stay in `build/plugin-release`, leaving the
+live development plugin tree untouched; assembly copies only the crate's
+declared binaries.
+
+Every executable must contain arm64 and x86_64 slices, require no newer macOS
+than the app declares, depend only on system libraries, keep library
+validation unweakened (no library-validation exception entitlements), and pass
+strict signature verification. Hardened-runtime builds also require that flag
+on each executable. CI exercises these checks with signed universal fixtures,
+including missing plugins, native-only binaries, foreign library paths and
+damaged resources. Pull requests and manual workflow runs also build the
+complete universal release package without installing or publishing it.
 
 The bundle includes Flash's `LICENSE` and `ThirdPartyNotices.txt`. The latter
 is collected from locked Rust dependency graphs with the pinned `cargo-about`
-tool, the resolved TOMLKit and SwiftProtobuf sources, the opentelemetry-proto
-definitions the OTLP types are generated from (`mise run generate:otlp`),
-Ghostty's pinned terminal dependencies,
-the licences of data a bundled plugin embeds (`Plugins/<id>/notices/`, such as
-the Kagi bang list in `searchproviders`) and Vite's inventory of code actually
-bundled into the inspector. Original aggregate license and notice files are retained
-alongside selected license text and versioned source links. Missing license
-text or an empty inspector inventory fails the release build. The separate
-Ghostty, tmux and utf8proc notices also ship in `Contents/Resources`.
+tool, the resolved TOMLKit sources, Ghostty's pinned terminal dependencies,
+the licences of data a bundled plugin embeds (`Plugins/<id>/notices/` and
+`Resources/emojis/`, such as the Kagi bang list in `searchproviders` and the
+CLDR emoji catalog) and Vite's inventory of code actually bundled into the
+inspector.
+
+Original aggregate license and notice files are retained alongside selected
+license text and versioned source links. Missing license text or an empty
+inspector inventory fails the release build. The separate Ghostty, tmux and
+utf8proc notices also ship in `Contents/Resources`.
 
 ## The macOS floor
 
@@ -75,26 +81,30 @@ At that deployment target the Swift compiler rejects any API newer than the
 floor outside an `#available` branch, so a new call into a macOS 14 API fails
 the build until it has a fallback that behaves the same. The guardrails also
 reject an `#available` check the floor already satisfies, which would hide a
-missing fallback the next time the floor moves. Nothing checks the plugins'
-Rust code this way: a plugin calling a newer system API needs its own
-version check. Usage descriptions follow the oldest macOS too: macOS 13 reads
-`NSCalendarsUsageDescription` and `NSRemindersUsageDescription`, macOS 14 the
-full-access keys, and the bundle carries both.
+missing fallback the next time the floor moves.
+
+Nothing checks the plugins' Rust code this way: a plugin calling a newer
+system API needs its own version check. Usage descriptions follow the oldest
+macOS too: macOS 13 reads `NSCalendarsUsageDescription` and
+`NSRemindersUsageDescription`, macOS 14 the full-access keys, and the bundle
+carries both.
 
 Some APIs exist on both sides of the floor but behave differently. macOS 14
 made activation cooperative, so `ActivationModel` adds
 `activateIgnoringOtherApps` to every request on macOS 13, where only it moves
-activation. macOS 14's `URL(string:)` repairs a string a URL cannot hold (a
-space, a non-ASCII path or host) where macOS 13's returns nil, so every URL
-string Flash did not write as a literal parses through `URLParsing`, which
-repairs it the same way on macOS 13 (a guardrail rejects any other parse,
-and a test checks the repair against the running macOS's own parser).
+activation.
+
+macOS 14's `URL(string:)` repairs a string a URL cannot hold (a space, a
+non-ASCII path or host) where macOS 13's returns nil, so every URL string
+Flash did not write as a literal parses through `URLParsing`, which repairs it
+the same way on macOS 13 (a guardrail rejects any other parse, and a test
+checks the repair against the running macOS's own parser).
 
 Every Mach-O records the floor as its minimum OS:
 
 ```sh
 vtool -show-build build/Flash.app/Contents/MacOS/flash
-otool -l build/Flash.app/Contents/Resources/Plugins/sysinfo/flash-plugin-sysinfo | grep -A3 LC_BUILD_VERSION
+otool -l build/Flash.app/Contents/Resources/Plugins/answers/flash-plugin-answers | grep -A3 LC_BUILD_VERSION
 ```
 
 `Scripts/check-app-bundle.py` fails a release whose executable needs a newer

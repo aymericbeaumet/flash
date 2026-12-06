@@ -288,24 +288,48 @@ final class TerminalRenderer {
       }
     }
     layout(row, selection: selection, part: part, palette: palette)
-    glyphs.withUnsafeBufferPointer { glyphs in
-      positions.withUnsafeBufferPointer { positions in
-        for run in runs {
-          drawAtBaseline(context, clip: run.clip) {
-            context.setFillColor(run.color)
-            CTFontDrawGlyphs(
-              run.font, glyphs.baseAddress! + run.range.lowerBound,
-              positions.baseAddress! + run.range.lowerBound, run.range.count, context)
+    if !runs.isEmpty || !lineDraws.isEmpty {
+      let rowBaseline = baseline
+      context.saveGState()
+      context.translateBy(x: 0, y: rowBaseline)
+      context.scaleBy(x: 1, y: -1)
+      context.textMatrix = .identity
+      glyphs.withUnsafeBufferPointer { glyphs in
+        positions.withUnsafeBufferPointer { positions in
+          for run in runs {
+            if let clip = run.clip {
+              context.saveGState()
+              context.clip(
+                to: CGRect(
+                  x: clip.minX, y: rowBaseline - clip.maxY, width: clip.width, height: clip.height))
+              context.setFillColor(run.color)
+              CTFontDrawGlyphs(
+                run.font, glyphs.baseAddress! + run.range.lowerBound,
+                positions.baseAddress! + run.range.lowerBound, run.range.count, context)
+              context.restoreGState()
+            } else {
+              context.setFillColor(run.color)
+              CTFontDrawGlyphs(
+                run.font, glyphs.baseAddress! + run.range.lowerBound,
+                positions.baseAddress! + run.range.lowerBound, run.range.count, context)
+            }
           }
         }
       }
-    }
-    for draw in lineDraws {
-      drawAtBaseline(context, clip: draw.rect) {
+      for draw in lineDraws {
+        context.saveGState()
+        context.clip(
+          to: CGRect(
+            x: draw.rect.minX, y: rowBaseline - draw.rect.maxY, width: draw.rect.width,
+            height: draw.rect.height))
         context.setFillColor(draw.color)
+        context.textMatrix = .identity
         context.textPosition = CGPoint(x: draw.rect.minX, y: 0)
         CTLineDraw(draw.line, context)
+        context.textMatrix = .identity
+        context.restoreGState()
       }
+      context.restoreGState()
     }
     drawDecorations(row, part: part, in: context)
   }

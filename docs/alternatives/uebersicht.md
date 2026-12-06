@@ -15,7 +15,7 @@ the last release (1.6.82) and commit date from December 2023.
 | Data | Shell commands, polled; WebSockets via `init` | Bundled plugins, named sources and `#()` jobs on one scheduler |
 | Interaction | Click events with an interaction shortcut and Accessibility access | None: widgets are click-through |
 | Permissions | Accessibility for clicks | Flash's Accessibility |
-| Maintenance | Dormant since December 2023 | 1.0.0, October 2026 |
+| Maintenance | Dormant since December 2023 | 2.0.0, November 2026 |
 
 ## Where Übersicht is stronger
 
@@ -45,7 +45,7 @@ the last release (1.6.82) and commit date from December 2023.
 
 | Übersicht | Flash |
 | --- | --- |
-| `command: "top -l 1"` + `render` | `#{flash.plugin.sysinfo.cpu_percent}`, `#{flash.plugin.processes.top_cpu}` |
+| `command: "top -l 1"` + `render` | `#{flash.sysinfo.cpu_percent}`, `#{flash.processes.top_cpu}` |
 | `refreshFrequency` | The plugin's cadence; `[statusbar.sources.<name>]` for your own command |
 | CSS position | `anchor` and offsets in `[widgets.<name>]` |
 | Click handlers | Not available; use a popup or a mapping |
@@ -55,8 +55,8 @@ the last release (1.6.82) and commit date from December 2023.
 [widgets.system]
 anchor = "top_right"
 template = """
-CPU #[meter=20]#{flash.plugin.sysinfo.cpu_percent}#[nometer] #[spark]#{flash.plugin.sysinfo.cpu_history}#[nospark]
-MEM #[meter=20]#{flash.plugin.sysinfo.memory_percent}#[nometer]
+CPU #[meter=20]#{flash.sysinfo.cpu_percent}#[nometer] #[spark]#{flash.sysinfo.cpu_history}#[nospark]
+MEM #[meter=20]#{flash.sysinfo.memory_percent}#[nometer]
 """
 ```
 

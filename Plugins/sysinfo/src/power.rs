@@ -4,9 +4,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flash_plugin::status::{duration_hours_minutes, percent, sparkline_padded, sparkline_percent};
+use flash_plugin::status::{
+    StatusValue, duration_hours_minutes, percent, sparkline_padded, sparkline_percent,
+};
 use flash_plugin::{
-    Color, Context, History, Markup, PerformResponse, Preview, Published, RefreshGate, StatusValue,
+    Color, Context, History, LogLevel, Markup, PerformOutcome, Preview, Published, RefreshGate,
     Style,
 };
 
@@ -15,12 +17,18 @@ use crate::sys;
 
 /// The published segments, in manifest order. Power follows
 /// `core:power.changed`, so no cadence waits on `core:status.observed`.
-pub(crate) const SEGMENTS: [&str; 5] = [
+pub(crate) const SEGMENTS: [&str; 11] = [
     "power_summary",
     "power_label",
     "power_details",
     "power_percent",
     "power_state",
+    "power_minutes",
+    "power_condition",
+    "power_health",
+    "power_cycles",
+    "power_watts",
+    "power_temperature",
 ];
 
 /// Minimum age of the battery-registry health read before a power event
@@ -80,11 +88,35 @@ struct PowerStatus {
     percent: String,
     /// `charging`, `discharging`, `charged` or `ac`; empty when unknown.
     state: &'static str,
+    /// Estimated minutes remaining to empty or full; empty when unknown.
+    minutes: String,
+    /// Battery health condition (e.g. `Normal`, `Service`); empty when unknown.
+    condition: String,
+    /// Rounded `max_capacity / design_capacity * 100` when both are > 0; empty when unknown.
+    health: String,
+    /// Battery charge cycle count; empty when unknown.
+    cycles: String,
+    /// Connected adapter power in watts when on AC and > 0; empty otherwise.
+    watts: String,
+    /// Battery temperature in Celsius with one decimal (e.g. `31.5`); empty when unknown.
+    temperature: String,
 }
 
 impl PowerStatus {
-    fn segments(&self) -> [(&'static str, StatusValue); 5] {
-        let [summary, label, details, percent, state] = SEGMENTS;
+    fn segments(&self) -> [(&'static str, StatusValue); 11] {
+        let [
+            summary,
+            label,
+            details,
+            percent,
+            state,
+            minutes,
+            condition,
+            health,
+            cycles,
+            watts,
+            temperature,
+        ] = SEGMENTS;
         [
             (
                 summary,
@@ -94,6 +126,12 @@ impl PowerStatus {
             (details, StatusValue::text(self.preview.render())),
             (percent, plain(&self.percent)),
             (state, plain(self.state)),
+            (minutes, plain(&self.minutes)),
+            (condition, plain(&self.condition)),
+            (health, plain(&self.health)),
+            (cycles, plain(&self.cycles)),
+            (watts, plain(&self.watts)),
+            (temperature, plain(&self.temperature)),
         ]
     }
 }
@@ -126,7 +164,7 @@ impl Power {
     }
 
     /// The details of the last good snapshot.
-    pub(crate) fn show(&self) -> PerformResponse {
+    pub(crate) fn show(&self) -> PerformOutcome {
         details_response(self.last_good())
     }
 
@@ -173,19 +211,22 @@ async fn collect_and_publish(
     force_health: bool,
 ) -> Option<PowerStatus> {
     let health_due = health_refresh_due(lock(&state).health_attempt, force_health, Instant::now());
-    // Both reads are in-process: IOPowerSources (what `pmset -g batt`
-    // prints) answers from powerd, and the health details come from the
-    // battery's IOKit registry entry (what `ioreg` prints).
-    let sources = sys::power_sources();
-    let battery = health_due.then(sys::smart_battery);
+    let power_sample = sys::power_sample(&ctx, health_due).await;
     if health_due {
         lock(&state).health_attempt = Some(Instant::now());
     }
 
-    let Some(snapshot) = sources.ok().as_ref().and_then(power_snapshot) else {
+    let Some((sources, battery)) = power_sample else {
         let should_log = first_failure(&mut lock(&state).failure_logged, true);
         if should_log {
-            ctx.log("warn", "[sysinfo] power refresh failed");
+            ctx.log(LogLevel::Warn, "[sysinfo] power refresh failed");
+        }
+        return None;
+    };
+    let Some(snapshot) = power_snapshot(&sources) else {
+        let should_log = first_failure(&mut lock(&state).failure_logged, true);
+        if should_log {
+            ctx.log(LogLevel::Warn, "[sysinfo] power refresh failed");
         }
         return None;
     };
@@ -194,11 +235,7 @@ async fn collect_and_publish(
     let (health, history) = {
         let mut state = lock(&state);
         let health = if snapshot.battery.is_some() {
-            let fresh = battery
-                .and_then(Result::ok)
-                .flatten()
-                .as_ref()
-                .and_then(battery_health);
+            let fresh = battery.as_ref().and_then(battery_health);
             merge_health(fresh, state.health.take())
         } else {
             None
@@ -228,10 +265,10 @@ fn health_refresh_due(last_attempt: Option<Instant>, force: bool, now: Instant) 
         })
 }
 
-fn details_response(status: Option<PowerStatus>) -> PerformResponse {
+fn details_response(status: Option<PowerStatus>) -> PerformOutcome {
     status
-        .map(|status| PerformResponse::ok().message(status.preview.render_plain()))
-        .unwrap_or_else(|| PerformResponse::fail("power information unavailable"))
+        .map(|status| PerformOutcome::ok().message(status.preview.render_plain()))
+        .unwrap_or_else(|| PerformOutcome::fail("power information unavailable"))
 }
 
 /// What `pmset -g batt` reports, from the same IOPowerSources snapshot: the
@@ -358,6 +395,47 @@ fn render_status(
             .map(|battery| battery.percent.to_string())
             .unwrap_or_default(),
         state: raw_state(snapshot),
+        minutes: snapshot
+            .battery
+            .as_ref()
+            .and_then(|battery| match (battery.state, battery.estimate_minutes) {
+                (BatteryState::Charging | BatteryState::Discharging, Some(minutes))
+                    if minutes > 0 =>
+                {
+                    Some(minutes.to_string())
+                }
+                _ => None,
+            })
+            .unwrap_or_default(),
+        condition: health
+            .and_then(|health| health.condition.as_deref())
+            .unwrap_or_default()
+            .to_string(),
+        health: health
+            .and_then(
+                |health| match (health.maximum_capacity, health.design_capacity) {
+                    (Some(maximum), Some(design)) if maximum > 0 && design > 0 => Some(
+                        (((u128::from(maximum) * 100) + u128::from(design / 2))
+                            / u128::from(design))
+                        .to_string(),
+                    ),
+                    _ => None,
+                },
+            )
+            .unwrap_or_default(),
+        cycles: health
+            .and_then(|health| health.cycle_count)
+            .map(|cycles| cycles.to_string())
+            .unwrap_or_default(),
+        watts: health
+            .and_then(|health| health.adapter_watts)
+            .filter(|watts| *watts > 0 && snapshot.source == PowerSource::Adapter)
+            .map(|watts| watts.to_string())
+            .unwrap_or_default(),
+        temperature: health
+            .and_then(|health| health.temperature_centi_celsius)
+            .map(|temperature| format!("{:.1}", temperature as f64 / 100.0))
+            .unwrap_or_default(),
     }
 }
 
@@ -560,34 +638,110 @@ mod tests {
         }
     }
 
+    fn status_text(value: &flash_plugin::StatusValue) -> &str {
+        match value {
+            flash_plugin::StatusValue::Text { value } => value.as_str(),
+            other => panic!("expected text status, got {other:?}"),
+        }
+    }
+
     /// `core:power.changed` (the host's IOKit power-source notification) is
     /// the only refresh trigger after startup: nothing registers a cadence.
     #[tokio::test]
     async fn startup_registers_no_cadence() {
-        let mut harness = flash_plugin::testing::Harness::new("sysinfo");
+        let mut harness = flash_plugin::testing::TestHarness::new("sysinfo");
         Power::default().start(&harness.context()).await;
-        let polls: Vec<_> = harness
-            .drain()
-            .into_iter()
-            .filter(|frame| frame["method"] == "poll")
-            .collect();
-        assert!(polls.is_empty(), "{polls:?}");
+        let timers = harness.drain_timers();
+        assert!(timers.is_empty(), "{timers:?}");
     }
 
     #[test]
     fn publishes_the_preview_inline_on_the_summary_only() {
-        let mut harness = flash_plugin::testing::Harness::new("sysinfo");
+        let mut harness = flash_plugin::testing::TestHarness::new("sysinfo");
         let status = render_status(&snapshot(&charging()), None, &ChargeHistory::new());
         harness.context().status(status.segments());
         let frames = harness.drain_status();
         assert_eq!(frames.len(), 1);
-        assert!(frames[0]["power_summary"].starts_with("#[popup=inline:"));
-        assert!(frames[0]["power_summary"].ends_with(&format!("]{}#[nopopup]", status.summary)));
-        assert_eq!(frames[0]["power_label"], status.label.as_str());
-        assert!(!frames[0]["power_label"].contains("popup="));
-        assert_eq!(frames[0]["power_details"], status.preview.render().as_str());
-        assert_eq!(frames[0]["power_percent"], "73");
-        assert_eq!(frames[0]["power_state"], "charging");
+        let summary = status_text(&frames[0]["power_summary"]);
+        let label = status_text(&frames[0]["power_label"]);
+        assert!(summary.starts_with("#[popup=inline:"));
+        assert!(summary.ends_with(&format!("]{}#[nopopup]", status.summary)));
+        assert_eq!(label, status.label.as_str());
+        assert!(!label.contains("popup="));
+        assert_eq!(
+            status_text(&frames[0]["power_details"]),
+            status.preview.render().as_str()
+        );
+        assert_eq!(status_text(&frames[0]["power_percent"]), "73");
+        assert_eq!(status_text(&frames[0]["power_state"]), "charging");
+        assert_eq!(status_text(&frames[0]["power_minutes"]), "84");
+        assert_eq!(status_text(&frames[0]["power_condition"]), "");
+        assert_eq!(status_text(&frames[0]["power_health"]), "");
+        assert_eq!(status_text(&frames[0]["power_cycles"]), "");
+        assert_eq!(status_text(&frames[0]["power_watts"]), "");
+        assert_eq!(status_text(&frames[0]["power_temperature"]), "");
+    }
+
+    #[test]
+    fn health_and_estimate_segments_format_values_and_clear_when_absent() {
+        let mut harness = flash_plugin::testing::TestHarness::new("sysinfo");
+        let health = BatteryHealth {
+            cycle_count: Some(187),
+            design_capacity: Some(6075),
+            maximum_capacity: Some(5528),
+            temperature_centi_celsius: Some(3150),
+            adapter_watts: Some(67),
+            condition: Some("Normal #[fg=red]".to_string()),
+        };
+        let status = render_status(&snapshot(&charging()), Some(&health), &ChargeHistory::new());
+        harness.context().status(status.segments());
+        let frames = harness.drain_status();
+        assert_eq!(status_text(&frames[0]["power_minutes"]), "84");
+        assert_eq!(
+            status_text(&frames[0]["power_condition"]),
+            "Normal ##[fg=red]"
+        );
+        assert_eq!(status_text(&frames[0]["power_health"]), "91");
+        assert_eq!(status_text(&frames[0]["power_cycles"]), "187");
+        assert_eq!(status_text(&frames[0]["power_watts"]), "67");
+        assert_eq!(status_text(&frames[0]["power_temperature"]), "31.5");
+
+        // On battery power, stale adapter watts clear, while discharging estimate publishes.
+        let draining_status = render_status(
+            &snapshot(&discharging()),
+            Some(&health),
+            &ChargeHistory::new(),
+        );
+        harness.context().status(draining_status.segments());
+        let frames = harness.drain_status();
+        assert_eq!(status_text(&frames[0]["power_minutes"]), "386");
+        assert_eq!(status_text(&frames[0]["power_watts"]), "");
+
+        // Zero capacities and zero adapter watts clear their segments; zero cycles still publishes.
+        let zeroed = BatteryHealth {
+            cycle_count: Some(0),
+            design_capacity: Some(6000),
+            maximum_capacity: Some(0),
+            temperature_centi_celsius: None,
+            adapter_watts: Some(0),
+            condition: None,
+        };
+        let charged = PowerSnapshot {
+            source: PowerSource::Adapter,
+            battery: Some(BatterySnapshot {
+                percent: 100,
+                state: BatteryState::Charged,
+                estimate_minutes: Some(0),
+            }),
+        };
+        let zero_status = render_status(&charged, Some(&zeroed), &ChargeHistory::new());
+        harness.context().status(zero_status.segments());
+        let frames = harness.drain_status();
+        assert_eq!(status_text(&frames[0]["power_minutes"]), "");
+        assert_eq!(status_text(&frames[0]["power_health"]), "");
+        assert_eq!(status_text(&frames[0]["power_cycles"]), "0");
+        assert_eq!(status_text(&frames[0]["power_watts"]), "");
+        assert_eq!(status_text(&frames[0]["power_temperature"]), "");
     }
 
     #[test]
@@ -617,6 +771,31 @@ mod tests {
         ));
     }
 
+    fn empty_power_source() -> sys::PowerSource {
+        sys::PowerSource {
+            state: None,
+            current_capacity: None,
+            max_capacity: None,
+            is_charging: None,
+            is_charged: None,
+            is_finishing_charge: None,
+            time_to_empty: None,
+            time_to_full_charge: None,
+        }
+    }
+
+    fn empty_smart_battery() -> sys::SmartBattery {
+        sys::SmartBattery {
+            cycle_count: None,
+            design_capacity: None,
+            raw_max_capacity: None,
+            nominal_charge_capacity: None,
+            temperature: None,
+            adapter_watts: None,
+            health_condition: None,
+        }
+    }
+
     /// An internal battery as IOPowerSources describes it: `percent` out of
     /// 100, neither charging nor charged until a test says otherwise.
     fn internal(state: &str, percent: i64) -> sys::PowerSource {
@@ -626,7 +805,7 @@ mod tests {
             max_capacity: Some(100),
             is_charging: Some(false),
             is_charged: Some(false),
-            ..sys::PowerSource::default()
+            ..empty_power_source()
         }
     }
 
@@ -808,7 +987,13 @@ mod tests {
             None
         );
         assert_eq!(power_snapshot(&drawing_from("UPS Power", Vec::new())), None);
-        assert_eq!(power_snapshot(&sys::PowerSources::default()), None);
+        assert_eq!(
+            power_snapshot(&sys::PowerSources {
+                providing: None,
+                sources: Vec::new(),
+            }),
+            None
+        );
         assert_eq!(
             snapshot(&drawing_from("UPS Power", vec![internal("AC Power", 50)])).source,
             PowerSource::Unknown
@@ -836,7 +1021,7 @@ mod tests {
 
         let nominal = battery_health(&sys::SmartBattery {
             nominal_charge_capacity: Some(5600),
-            ..sys::SmartBattery::default()
+            ..empty_smart_battery()
         })
         .unwrap();
         assert_eq!(nominal.maximum_capacity, Some(5600));
@@ -849,7 +1034,7 @@ mod tests {
             temperature: Some(10_001),
             health_condition: Some("bad\nvalue".to_string()),
             design_capacity: Some(4000),
-            ..sys::SmartBattery::default()
+            ..empty_smart_battery()
         })
         .unwrap();
         assert_eq!(
@@ -862,20 +1047,20 @@ mod tests {
         for condition in ["", "   ", "x".repeat(65).as_str()] {
             let only_condition = sys::SmartBattery {
                 health_condition: Some(condition.to_string()),
-                ..sys::SmartBattery::default()
+                ..empty_smart_battery()
             };
             assert_eq!(battery_health(&only_condition), None, "{condition:?}");
         }
-        assert_eq!(battery_health(&sys::SmartBattery::default()), None);
+        assert_eq!(battery_health(&empty_smart_battery()), None);
     }
 
-    /// IOPowerSources asks powerd: without this mach service the sandbox
-    /// leaves the source list silently empty, which would read as "no
-    /// battery" on a laptop.
+    /// Power telemetry is served through `host.hardware` (`hardware_metrics`),
+    /// so sysinfo needs neither subprocesses nor direct Mach powerd access.
     #[test]
-    fn manifest_allows_powerds_power_source_service() {
+    fn manifest_uses_host_hardware_metrics_without_mach_powerd() {
         let manifest = include_str!("../manifest.json");
-        assert!(manifest.contains("\"com.apple.PowerManagement.control\""));
+        assert!(manifest.contains("\"hardware_metrics\""));
+        assert!(!manifest.contains("com.apple.PowerManagement.control"));
         assert!(!manifest.contains("/usr/bin/pmset") && !manifest.contains("/usr/sbin/ioreg"));
     }
 
@@ -1093,7 +1278,7 @@ History       ····················"
         // reads: only the mAh `AppleRawMaxCapacity` / `NominalChargeCapacity`.
         let health = battery_health(&sys::SmartBattery {
             design_capacity: Some(5000),
-            ..sys::SmartBattery::default()
+            ..empty_smart_battery()
         })
         .unwrap();
         assert_eq!(health.maximum_capacity, None);
@@ -1156,16 +1341,17 @@ History       ····················"
 
     #[test]
     fn desktop_without_a_battery_clears_percent_and_reports_ac() {
-        let mut harness = flash_plugin::testing::Harness::new("sysinfo");
+        let mut harness = flash_plugin::testing::TestHarness::new("sysinfo");
         let snapshot = snapshot(&drawing_from("AC Power", Vec::new()));
         let status = render_status(&snapshot, None, &ChargeHistory::new());
         harness.context().status(status.segments());
         let frames = harness.drain_status();
         assert_eq!(
-            frames[0]["power_percent"], "",
+            status_text(&frames[0]["power_percent"]),
+            "",
             "no battery clears the segment"
         );
-        assert_eq!(frames[0]["power_state"], "ac");
+        assert_eq!(status_text(&frames[0]["power_state"]), "ac");
 
         let unknown = PowerSnapshot {
             source: PowerSource::Unknown,

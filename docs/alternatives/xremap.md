@@ -2,15 +2,16 @@
 
 [xremap](https://github.com/xremap/xremap) "is a key remapper for Linux.
 Unlike `xmodmap`, it supports app-specific remapping and Wayland." It reads
-evdev and writes uinput, so the same YAML works on X11 and Wayland: a
-`modmap` for key-to-key changes and dual-role keys, a `keymap` for combos
-and sequences (`C-x C-c`), with `application`, `window`, `device` and
-`mode` filters, virtual modifiers, `launch` for commands, and an Emacs
-example with mark mode. It is MIT Rust, about 2,200 stars, v0.15.15 in
-October 2026 with releases every few weeks. It runs on Linux, with notes for
-FreeBSD, and not on macOS. Its two halves land in different places there:
-rewriting keys goes to [Karabiner-Elements](karabiner-elements.md) or
-[kanata](kanata.md), and app-specific shortcuts to Flash's per-app tables.
+evdev and writes uinput, so the same YAML works on X11 and Wayland: a `modmap`
+for key-to-key changes and dual-role keys, a `keymap` for combos and sequences
+(`C-x C-c`), with `application`, `window`, `device` and `mode` filters,
+virtual modifiers, `launch` for commands, and an Emacs example with mark mode.
+
+It is MIT Rust, about 2,200 stars, v0.15.15 in October 2026 with releases
+every few weeks. It runs on Linux, with notes for FreeBSD, and not on macOS.
+Its two halves land in different places there: rewriting keys goes to
+[Karabiner-Elements](karabiner-elements.md) or [kanata](kanata.md), and
+app-specific shortcuts to Flash's per-app tables.
 
 | | xremap | Flash |
 | --- | --- | --- |

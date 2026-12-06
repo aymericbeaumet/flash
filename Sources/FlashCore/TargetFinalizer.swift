@@ -12,7 +12,8 @@ extension CGRect {
   /// test or it reports a spurious "missed hint" for every edge-straddling
   /// control.
   public func containsInclusive(_ point: CGPoint) -> Bool {
-    point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
+    guard !isNull else { return false }
+    return point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
   }
 }
 
@@ -40,6 +41,13 @@ public struct TargetFinalizerResult {
   public let rawCount: Int
   public let visibleCount: Int
   public let dedupedCount: Int
+
+  public init(targets: [JumpTarget], rawCount: Int, visibleCount: Int, dedupedCount: Int) {
+    self.targets = targets
+    self.rawCount = rawCount
+    self.visibleCount = visibleCount
+    self.dedupedCount = dedupedCount
+  }
 }
 
 public enum TargetFinalizer {
@@ -54,7 +62,16 @@ public enum TargetFinalizer {
     _ candidates: [TargetCandidate],
     visibleRegions: [CGRect]
   ) -> TargetFinalizerResult {
-    let visible = candidates.filter { isVisible($0.target, in: visibleRegions) }
+    let visible: [TargetCandidate] = candidates.compactMap { candidate in
+      guard let clipped = clipToVisibleRegions(candidate.target, in: visibleRegions) else {
+        return nil
+      }
+      return TargetCandidate(
+        target: clipped,
+        priority: candidate.priority,
+        providerOrder: candidate.providerOrder,
+        ordinal: candidate.ordinal)
+    }
 
     var dedup = SpatialDedup()
     var kept: [JumpTarget] = []
@@ -63,13 +80,11 @@ public enum TargetFinalizer {
     // re-derive role tests, areas and logarithms per comparison.
     var decorated = visible.map { DedupKey($0) }
     decorated.sort { lhs, rhs in
-      // A semantic control always beats a generic pressable container over
-      // the same area; the container survives only where it adds a target.
-      if lhs.generic != rhs.generic { return !lhs.generic }
+      // Five-tier semantic ranking before area: a typing surface beats an
+      // explicit control, which beats AXImage, AXCell/AXRow, and generic
+      // containers over the same area.
+      if lhs.semanticTier != rhs.semanticTier { return lhs.semanticTier < rhs.semanticTier }
       if lhs.area != rhs.area { return lhs.area < rhs.area }
-      // Over the same area a typing surface beats the control laid over it:
-      // WhatsApp covers its search field with a same-size button.
-      if lhs.isTextInput != rhs.isTextInput { return lhs.isTextInput }
       if !lhs.area.isFinite, lhs.logArea != rhs.logArea { return lhs.logArea < rhs.logArea }
       if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
       if lhs.providerOrder != rhs.providerOrder { return lhs.providerOrder < rhs.providerOrder }
@@ -77,8 +92,14 @@ public enum TargetFinalizer {
       return verticalOrder(lhs.target, rhs.target)
     }
     for key in decorated {
-      guard !dedup.contains(key.target.frame) else { continue }
-      dedup.insert(key.target.frame)
+      let entry = SpatialDedup.Entry(
+        frame: key.target.frame,
+        semanticTier: key.semanticTier,
+        role: key.target.role,
+        label: key.target.accessibilityLabel,
+        url: key.target.url)
+      guard !dedup.contains(entry) else { continue }
+      dedup.insert(entry)
       kept.append(key.target)
     }
 
@@ -93,20 +114,18 @@ public enum TargetFinalizer {
   /// A candidate with its dedup ordering keys computed once.
   private struct DedupKey {
     let target: JumpTarget
-    let generic: Bool
+    let semanticTier: Int
     let area: CGFloat
     let logArea: CGFloat
-    let isTextInput: Bool
     let priority: Int
     let providerOrder: Int
     let ordinal: Int
 
     init(_ candidate: TargetCandidate) {
       target = candidate.target
-      generic = candidate.target.isGenericContainer
+      semanticTier = candidate.target.semanticTier
       area = TargetFinalizer.area(candidate.target.frame)
       logArea = area.isFinite ? 0 : TargetFinalizer.logArea(candidate.target.frame)
-      isTextInput = candidate.target.isTextInput
       priority = candidate.priority
       providerOrder = candidate.providerOrder
       ordinal = candidate.ordinal
@@ -114,13 +133,128 @@ public enum TargetFinalizer {
   }
 
   public static func isVisible(_ target: JumpTarget, in regions: [CGRect]) -> Bool {
-    guard !regions.isEmpty else { return false }
-    let frame = target.frame
+    clipToVisibleRegions(target, in: regions) != nil
+  }
+
+  /// Pure visibility / occlusion check shared by `clipToVisibleRegions` and
+  /// pre-Tier-2 occlusion pruning in `AccessibilityProvider`. Every returned
+  /// fragment lies strictly inside `regions` (at most a 4 pt outer-edge
+  /// tolerance for `isWindowChrome`, still returning the clipped fragment
+  /// inside `regions` so targets never punch through occluders, the status
+  /// bar, or screen edges). Returns nil when fully occluded.
+  public static func visibleFragment(
+    frame: CGRect,
+    visibleFrame vis: CGRect,
+    isWindowChrome: Bool,
+    isTextInput: Bool,
+    in regions: [CGRect]
+  ) -> CGRect? {
+    guard !regions.isEmpty else { return nil }
     guard frame.width > 0, frame.height > 0,
-      frame.minX.isFinite, frame.minY.isFinite, frame.maxX.isFinite, frame.maxY.isFinite
-    else { return false }
-    let center = CGPoint(x: frame.midX, y: frame.midY)
-    return regions.contains { $0.containsInclusive(center) }
+      frame.minX.isFinite, frame.minY.isFinite, frame.maxX.isFinite, frame.maxY.isFinite,
+      vis.width > 0, vis.height > 0,
+      vis.minX.isFinite, vis.minY.isFinite, vis.maxX.isFinite, vis.maxY.isFinite
+    else { return nil }
+
+    let minSide: CGFloat = (vis.width >= 3 && vis.height >= 3) ? 3 : 0
+    let frameCenter = CGPoint(x: frame.midX, y: frame.midY)
+
+    var centerFragment: CGRect?
+    var largestFragment: CGRect?
+    var largestArea: CGFloat = -1
+
+    for region in regions {
+      guard !region.isNull, !region.isEmpty else { continue }
+      let inter = vis.intersection(region)
+      guard !inter.isNull, inter.width > 0, inter.height > 0 else { continue }
+      if minSide > 0, inter.width < minSide || inter.height < minSide { continue }
+      if centerFragment == nil, inter.containsInclusive(frameCenter) {
+        centerFragment = inter
+      }
+      let interArea = inter.width * inter.height
+      if interArea > largestArea
+        || (interArea == largestArea
+          && largestFragment.map({ (inter.minX, inter.minY) < ($0.minX, $0.minY) }) == true)
+      {
+        largestArea = interArea
+        largestFragment = inter
+      }
+    }
+
+    if let centerFragment {
+      return centerFragment
+    }
+    guard let largest = largestFragment else { return nil }
+    // Allow at most 4 pt rounding tolerance on an unoccluded outer window edge
+    // for window-chrome controls, returning the strictly clipped fragment.
+    if isWindowChrome,
+      largest.insetBy(dx: -4, dy: -4).containsInclusive(frameCenter)
+    {
+      return largest
+    }
+    let frameArea = frame.width * frame.height
+    if isTextInput {
+      let minArea: CGFloat = frameArea.isFinite ? min(frameArea * 0.15, 224) : 224
+      guard largest.width >= 16, largest.height >= 14, largestArea >= minArea else {
+        return nil
+      }
+      return largest
+    }
+    let isLarge = frame.height > 80 || frame.width > 200
+    let minArea: CGFloat = frameArea.isFinite ? min(frameArea * 0.15, 1200) : 1200
+    guard isLarge,
+      largest.width >= 20,
+      largest.height >= 16,
+      largestArea >= minArea
+    else { return nil }
+    return largest
+  }
+
+  /// Clip `target` against the window's unoccluded `regions`.
+  ///
+  /// Accepts a target when:
+  /// - a visible fragment contains `target.frame.center`, OR
+  /// - `target.isWindowChrome` intersects `regions` with its center within
+  ///   4 pt of that visible fragment (returning the strictly clipped fragment), OR
+  /// - `target.isTextInput` has an unoccluded fragment of at least `16×14` pt, OR
+  /// - `target` is a large control (`height > 80 || width > 200`) whose largest
+  ///   unoccluded fragment is at least `20×16` pt and
+  ///   `min(frameArea * 0.15, 1200)` sq pt.
+  ///
+  /// Updates `visibleFrame` to the fragment containing `frame.center` (else
+  /// the largest fragment) and clips `anchorRect` to that fragment (clearing
+  /// it when occluded), while keeping raw `target.frame` untouched.
+  public static func clipToVisibleRegions(
+    _ target: JumpTarget, in regions: [CGRect]
+  ) -> JumpTarget? {
+    let frame = target.frame
+    let vis = target.effectiveVisibleFrame
+    guard
+      let chosenFragment = visibleFragment(
+        frame: frame,
+        visibleFrame: vis,
+        isWindowChrome: target.isWindowChrome,
+        isTextInput: target.isTextInput,
+        in: regions)
+    else { return nil }
+
+    let newVisibleFrame: CGRect? = chosenFragment == frame ? nil : chosenFragment
+    let newAnchorRect: CGRect?
+    if let anchor = target.anchorRect {
+      let clippedAnchor = anchor.intersection(chosenFragment)
+      if !clippedAnchor.isNull, clippedAnchor.width >= 3, clippedAnchor.height >= 3 {
+        newAnchorRect = clippedAnchor
+      } else {
+        newAnchorRect = nil
+      }
+    } else {
+      newAnchorRect = nil
+    }
+
+    if newVisibleFrame == target.visibleFrame && newAnchorRect == target.anchorRect {
+      return target
+    }
+    return target.withVisibleGeometry(newVisibleFrame, anchorRect: newAnchorRect)
   }
 
   private static func area(_ rect: CGRect) -> CGFloat {
@@ -168,10 +302,18 @@ public enum TargetFinalizer {
 /// pairwise scan is O(N^2). Bucketing keeps this close to O(N) because
 /// each target only compares against nearby rectangles.
 private struct SpatialDedup {
+  struct Entry {
+    let frame: CGRect
+    let semanticTier: Int
+    let role: String?
+    let label: String?
+    let url: String?
+  }
+
   private static let cellSize: CGFloat = 256
-  private var buckets: [Int64: [CGRect]] = [:]
-  private var allFrames: [CGRect] = []
-  private var oversizedFrames: [CGRect] = []
+  private var buckets: [Int64: [Entry]] = [:]
+  private var allEntries: [Entry] = []
+  private var oversizedEntries: [Entry] = []
 
   private static func key(_ x: Int, _ y: Int) -> Int64 {
     (Int64(x) << 32) | (Int64(y) & 0xffff_ffff)
@@ -191,63 +333,101 @@ private struct SpatialDedup {
     return (xMin, xMax, yMin, yMax)
   }
 
-  func contains(_ rect: CGRect) -> Bool {
-    guard let r = bucketRange(rect) else {
-      return allFrames.contains { overlapsSubstantially($0, rect) }
+  func contains(_ candidate: Entry) -> Bool {
+    guard let r = bucketRange(candidate.frame) else {
+      return allEntries.contains { duplicates(kept: $0, candidate: candidate) }
     }
-    if oversizedFrames.contains(where: { overlapsSubstantially($0, rect) }) { return true }
+    if oversizedEntries.contains(where: { duplicates(kept: $0, candidate: candidate) }) {
+      return true
+    }
     for x in r.xMin...r.xMax {
       for y in r.yMin...r.yMax {
         guard let bucket = buckets[Self.key(x, y)] else { continue }
-        for other in bucket where overlapsSubstantially(other, rect) { return true }
+        for other in bucket where duplicates(kept: other, candidate: candidate) { return true }
       }
     }
     return false
   }
 
-  mutating func insert(_ rect: CGRect) {
-    allFrames.append(rect)
-    guard let r = bucketRange(rect) else {
-      oversizedFrames.append(rect)
+  mutating func insert(_ entry: Entry) {
+    allEntries.append(entry)
+    guard let r = bucketRange(entry.frame) else {
+      oversizedEntries.append(entry)
       return
     }
     for x in r.xMin...r.xMax {
       for y in r.yMin...r.yMax {
-        buckets[Self.key(x, y), default: []].append(rect)
+        buckets[Self.key(x, y), default: []].append(entry)
       }
     }
   }
 
-  /// Two rects are considered duplicates when they substantially cover the
-  /// same screen real estate. The intent is to drop AX wrappers that
-  /// repeat a single logical control — Firefox's `<a><img/></a>` (AXLink
-  /// and AXImage with identical frames), or two web-area providers each
-  /// emitting the same anchor.
+  /// Whether `candidate` (`B`, sorted at or after `kept` `A` in semantic-tier
+  /// then area order) is a redundant duplicate of `kept`.
   ///
-  /// We require the smaller rect to fill most of the larger one: when a
-  /// tiny inner control sits inside a much larger clickable container
-  /// (e.g. a small icon button nested inside a large `<button>`), the
-  /// outer control is its own legitimate hint target and must survive.
-  /// Requiring `smaller / larger > 0.5` keeps the same-rect collapse
-  /// (ratio ≈ 1) while letting nested independent controls coexist.
-  private func overlapsSubstantially(_ a: CGRect, _ b: CGRect) -> Bool {
-    let inter = a.intersection(b)
+  /// Two rules apply:
+  /// 1. Standard substantial overlap (`containment > 0.6 && sizeRatio > 0.5`),
+  ///    protecting distinct semantic controls (both `tier <= 1`) that carry
+  ///    distinct URLs, distinct labels with `iou < 0.80`, or an Electron
+  ///    `<select>` pair (`AXPopUpButton` + `AXMenuItem`).
+  /// 2. Padded generic-wrapper collapse (`B.semanticTier == 4 && A.semanticTier <= 1`):
+  ///    collapses a padded container (`AXGroup`/`AXListItem`/UIKit `AXStaticText`)
+  ///    into the semantic control it tightly wraps (`interArea / area(A) > 0.85`
+  ///    and within 32×24 pt padding, or matching non-empty label within 2.2×
+  ///    height), while preserving large cards that own independent clickable area.
+  private func duplicates(kept a: Entry, candidate b: Entry) -> Bool {
+    let inter = a.frame.intersection(b.frame)
     if inter.isNull { return false }
     let interArea = inter.width * inter.height
-    let aArea = a.width * a.height
-    let bArea = b.width * b.height
+    let aArea = a.frame.width * a.frame.height
+    let bArea = b.frame.width * b.frame.height
     let smaller = min(aArea, bArea)
     let larger = max(aArea, bArea)
     guard smaller > 0, larger > 0 else { return false }
     if !larger.isFinite {
       guard inter.width > 0, inter.height > 0 else { return false }
-      let aLog = TargetFinalizer.logArea(a)
-      let bLog = TargetFinalizer.logArea(b)
+      let aLog = TargetFinalizer.logArea(a.frame)
+      let bLog = TargetFinalizer.logArea(b.frame)
       return TargetFinalizer.logArea(inter) - min(aLog, bLog) > log(0.6)
         && min(aLog, bLog) - max(aLog, bLog) > log(0.5)
     }
+
     let containment = interArea / smaller
     let sizeRatio = smaller / larger
-    return containment > 0.6 && sizeRatio > 0.5
+    if containment > 0.6 && sizeRatio > 0.5 {
+      if a.semanticTier <= 1 && b.semanticTier <= 1 {
+        if let urlA = a.url, let urlB = b.url, !urlA.isEmpty, !urlB.isEmpty, urlA != urlB {
+          return false
+        }
+        if (a.role == "AXPopUpButton" && b.role == "AXMenuItem")
+          || (a.role == "AXMenuItem" && b.role == "AXPopUpButton")
+        {
+          return false
+        }
+        let unionArea = aArea + bArea - interArea
+        let iou = unionArea > 0 ? interArea / unionArea : 1
+        if let labelA = a.label, let labelB = b.label, !labelA.isEmpty, !labelB.isEmpty,
+          labelA != labelB, iou < 0.80
+        {
+          return false
+        }
+      }
+      return true
+    }
+
+    if b.semanticTier == 4 && a.semanticTier <= 1 {
+      if interArea / aArea > 0.85 {
+        let paddedWrapper =
+          b.frame.width - a.frame.width <= 32 && b.frame.height - a.frame.height <= 24
+        let sameLabel =
+          a.label?.isEmpty == false && a.label == b.label
+          && b.frame.height <= a.frame.height * 2.2
+        if paddedWrapper || sameLabel {
+          return true
+        }
+      }
+    }
+
+    return false
   }
 }

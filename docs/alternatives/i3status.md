@@ -6,9 +6,10 @@ small C program that prints a status line every few seconds from built-in
 modules (`cpu_usage`, `load`, `memory`, `disk`, `battery`, `wireless`,
 `ethernet`, `volume`, `tztime`, `run_watch`, `path_exists`, `read_file`,
 `cpu_temperature`), "designed to be very efficient by issuing a very small
-number of system calls" rather than spawning shell commands. It is BSD-3,
-about 650 stars, 2.15 in August 2024, part of the i3 project. It reads
-Linux's `/proc` and `/sys` and the BSDs' sysctls, has no macOS port, and
+number of system calls" rather than spawning shell commands.
+
+It is BSD-3, about 650 stars, 2.15 in August 2024, part of the i3 project. It
+reads Linux's `/proc` and `/sys` and the BSDs' sysctls, has no macOS port, and
 prints for bars that do not exist there. Flash's [status bar](../statusbar.md)
 replaces the pair: the sysinfo plugin covers most modules, in-process and
 without a shell, and a short source covers the rest.
@@ -53,9 +54,9 @@ without a shell, and a short source covers the rest.
 
 ## Flash features you might like
 
-- `#{flash.plugin.sysinfo.cpu_history}` drawn as a sparkline, where
+- `#{flash.sysinfo.cpu_history}` drawn as a sparkline, where
   i3status prints the current percentage only.
-- `#{flash.plugin.processes.top_cpu}` and `#{flash.plugin.processes.top_mem}`,
+- `#{flash.processes.top_cpu}` and `#{flash.processes.top_mem}`,
   tables of the busiest processes, in a popup or a widget.
 - `time in tokyo` in the flashlight answers inline, for the occasional
   look at another zone.
@@ -65,12 +66,12 @@ without a shell, and a short source covers the rest.
 
 | i3status | Flash |
 | --- | --- |
-| `order += "cpu_usage"` | `#{flash.plugin.sysinfo.cpu_percent}` |
-| `order += "load"` | `#{flash.plugin.sysinfo.cpu_load}` |
-| `order += "memory"` | `#{flash.plugin.sysinfo.memory_percent}` |
-| `order += "disk /"` | `#{flash.plugin.sysinfo.disks_percent}`, the startup volume |
-| `battery 0` with `%status %percentage` | `#{flash.plugin.sysinfo.power_state}`, `power_percent` |
-| `ethernet`, `wireless` with `%ip` | `#{flash.plugin.sysinfo.network_address}` |
+| `order += "cpu_usage"` | `#{flash.sysinfo.cpu_percent}` |
+| `order += "load"` | `#{flash.sysinfo.cpu_load}` |
+| `order += "memory"` | `#{flash.sysinfo.memory_percent}` |
+| `order += "disk /"` | `#{flash.sysinfo.disks_percent}`, the startup volume |
+| `battery 0` with `%status %percentage` | `#{flash.sysinfo.power_state}`, `power_percent` |
+| `ethernet`, `wireless` with `%ip` | `#{flash.sysinfo.network_address}` |
 | `tztime local` with `format = "%Y-%m-%d %H:%M:%S"` | `%Y-%m-%d %H:%M:%S` in the template |
 | `tztime berlin` | A source running `TZ=Europe/Berlin date +%H:%M` |
 | `volume master` | A source running `osascript -e 'output volume of (get volume settings)'` |
@@ -84,11 +85,11 @@ without a shell, and a short source covers the rest.
 [statusbar]
 enabled = true
 template = """
-#[align=right]#{?#{e|>=:#{flash.plugin.sysinfo.disks_percent},90},#[fg=red],}/ #{flash.plugin.sysinfo.disks_percent}%%#[default]
- | #{flash.plugin.sysinfo.network_address}
- | #{flash.plugin.sysinfo.power_state} #{flash.plugin.sysinfo.power_percent}%%
- | load #{flash.plugin.sysinfo.cpu_load}
- | #{flash.plugin.sysinfo.memory_percent}%%
+#[align=right]#{?#{e|>=:#{flash.sysinfo.disks_percent},90},#[fg=red],}/ #{flash.sysinfo.disks_percent}%%#[default]
+ | #{flash.sysinfo.network_address}
+ | #{flash.sysinfo.power_state} #{flash.sysinfo.power_percent}%%
+ | load #{flash.sysinfo.cpu_load}
+ | #{flash.sysinfo.memory_percent}%%
  | Berlin #{flash.source.berlin}
  | %Y-%m-%d %H:%M:%S
 """

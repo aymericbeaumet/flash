@@ -577,6 +577,7 @@ public enum VimiumOracle {
         "button",
         "checkbox",
         "combobox",
+        "gridcell",
         "link",
         "menuitem",
         "menuitemcheckbox",
@@ -585,9 +586,11 @@ public enum VimiumOracle {
         "radio",
         "searchbox",
         "slider",
+        "spinbutton",
         "switch",
         "tab",
-        "textbox"
+        "textbox",
+        "treeitem"
       ]);
       function isInteractive(el) {
         if (!el || !el.tagName) return false;
@@ -601,8 +604,12 @@ public enum VimiumOracle {
         const tag = el.tagName.toLowerCase();
         if (
           tag === "a" || tag === "button" || tag === "input" ||
-          tag === "select" || tag === "textarea" || tag === "summary"
+          tag === "select" || tag === "textarea" || tag === "summary" ||
+          tag === "details"
         ) {
+          return true;
+        }
+        if (tag === "label" && el.control && !el.control.disabled) {
           return true;
         }
         if (tag === "body" || tag === "html") return false;
@@ -610,7 +617,7 @@ public enum VimiumOracle {
         if (role && !interactiveRoles.has(role)) return false;
         return (
           el.hasAttribute("tabindex") || interactiveRoles.has(role) ||
-          el.hasAttribute("onclick") || el.isContentEditable
+          el.hasAttribute("onclick") || el.hasAttribute("jsaction") || el.isContentEditable
         );
       }
       for (const [px, py] of probes) {

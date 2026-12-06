@@ -1,18 +1,20 @@
 # Flash and coconutBattery
 
-[coconutBattery](https://www.coconut-flavour.com/coconutbattery/) calls
-itself "The standard for battery reading since 2005", and twenty years on it
-is still the first thing many Mac owners install to see how a battery is
-ageing: current charge, full-charge against design capacity, cycle count,
-battery temperature and the age of the Mac, for the Mac itself and for an
-iPhone or iPad plugged in over USB. It is closed-source freeware from
-coconut-flavour.com, sold only from its own site; version 4.4 shipped on
-9 September 2026 with support for macOS, iOS and iPadOS 27, and it needs
-macOS 12 or later. coconutBattery Plus, a one-time purchase (a Standard
-licence with updates for 4.x, or a Lifetime licence with every future Plus
-update, both for unlimited devices), adds notifications, Wi-Fi readings of
-iPhones and iPads, a Battery Lifetime Analyzer, an Advanced Viewer with SSD
-statistics and custom print templates; a trial runs ten launches in Plus mode.
+[coconutBattery](https://www.coconut-flavour.com/coconutbattery/) calls itself
+"The standard for battery reading since 2005", and twenty years on it is still
+the first thing many Mac owners install to see how a battery is ageing:
+current charge, full-charge against design capacity, cycle count, battery
+temperature and the age of the Mac, for the Mac itself and for an iPhone or
+iPad plugged in over USB.
+
+It is closed-source freeware from coconut-flavour.com, sold only from its own
+site; version 4.4 shipped on 9 September 2026 with support for macOS, iOS and
+iPadOS 27, and it needs macOS 12 or later. coconutBattery Plus, a one-time
+purchase (a Standard licence with updates for 4.x, or a Lifetime licence with
+every future Plus update, both for unlimited devices), adds notifications,
+Wi-Fi readings of iPhones and iPads, a Battery Lifetime Analyzer, an Advanced
+Viewer with SSD statistics and custom print templates; a trial runs ten
+launches in Plus mode.
 
 Flash reads the Mac's battery from IOKit too, through its `sysinfo` status
 plugin: the battery's own registry entry for capacities, cycles and
@@ -49,11 +51,11 @@ when the charge runs low.
   like it.
 - **SSD statistics.** The Advanced Viewer shows data read and written by the
   internal SSD; Flash's disk figures are free space and live I/O rates.
-- **A remaining-time alert.** Plus can warn when the time left drops below a
-  value. Flash shows the estimate in `:sysinfo power` but publishes no number
-  a monitor could read, so its alerts are on the percentage.
-- **Printable reports** with your own HTML templates, and a readout people
-  have trusted when buying or selling a used Mac for two decades.
+- **iPhone, iPad, and historical reports.** Flash publishes raw status segments
+  for battery monitors (`power_minutes`, `power_health`, `power_cycles`,
+  `power_watts`, `power_temperature`, `power_condition`), so remaining-time
+  alerts work via `[monitors]`, while coconutBattery Plus adds printable HTML
+  reports and two decades of dedicated battery diagnostics.
 
 ## Where Flash is stronger
 
@@ -76,11 +78,11 @@ when the charge runs low.
 - `:sysinfo power`: charge, state, source, estimate, health, design and
   full-charge capacity in mAh, condition, cycles, temperature, adapter watts
   and a charge sparkline, in a pager.
-- `#{flash.plugin.sysinfo.power_label}` for the bar, and the raw
+- `#{flash.sysinfo.power_label}` for the bar, and the raw
   `power_percent` and `power_state` values for meters and conditionals
   ([raw numeric segments](../status-plugins.md#raw-numeric-segments)).
 - A desktop widget with a charge meter,
-  `#[meter=20]#{flash.plugin.sysinfo.power_percent}#[nometer]`
+  `#[meter=20]#{flash.sysinfo.power_percent}#[nometer]`
   ([widgets](../widgets.md)).
 - `[monitors.battery]` to move the thresholds, and `notify = true` to keep a
   Notification Center entry ([monitors](../monitors.md#built-in-monitors)).
@@ -89,8 +91,8 @@ when the charge runs low.
 
 | coconutBattery | Flash |
 | --- | --- |
-| The main window: charge, capacities, cycles, temperature | `:sysinfo power`, or a text popup of `#{flash.plugin.sysinfo.power_details}` |
-| Mac battery details in the menu bar | `#{flash.plugin.sysinfo.power_label}` in `[statusbar] template` |
+| The main window: charge, capacities, cycles, temperature | `:sysinfo power`, or a text popup of `#{flash.sysinfo.power_details}` |
+| Mac battery details in the menu bar | `#{flash.sysinfo.power_label}` in `[statusbar] template` |
 | Plus notification below a percentage | The built-in `battery` monitor: `warning`, `error`, and `notify = true` for Notification Center |
 | Plus notification on remaining time | Not available |
 | iPhone and iPad batteries, over USB or Wi-Fi | Keep coconutBattery |
@@ -105,11 +107,11 @@ warning = 25
 notify = true
 
 [popup.battery]
-text = "#{flash.plugin.sysinfo.power_details}"
+text = "#{flash.sysinfo.power_details}"
 
 [statusbar]
 enabled = true
-template = "#[align=right]#[popup=battery]#[label]BAT#[default] #{flash.plugin.sysinfo.power_label}#[nopopup] %H:%M"
+template = "#[align=right]#[popup=battery]#[label]BAT#[default] #{flash.sysinfo.power_label}#[nopopup] %H:%M"
 
 [mode.all.mappings]
 "cmd+ctrl+[" = ["flash", "mode", "normal"]  # turns Flash's modes on; once per config
@@ -129,7 +131,7 @@ keys Flash wants. Keep coconutBattery for the health history and your iPhone
 and iPad, and let Flash carry the charge in its bar. If Plus notifications
 are on, pick one low-battery warning: `[monitors.battery] enabled = false`
 silences Flash's. coconutBattery's menu-bar item lives in the native menu
-bar, which Flash auto-hides while its own bar is on; `mouse menubar` labels
+bar, which Flash auto-hides while its own bar is on; `mouse target --scope=system` labels
 it, and `["flash", "app", "open", "--name=coconutBattery"]` on a key opens
 its window.
 

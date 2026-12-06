@@ -3,6 +3,15 @@ import test from "node:test";
 import { bundleDocs, checkLinks, searchSections } from "./scripts/docs-bundle.ts";
 import { loadDocs } from "./scripts/docs-source.ts";
 import {
+  buildLlmsTxt,
+  extractDescription,
+  extractFAQ,
+  homeDescription,
+  pageJsonLD,
+  pageTitle,
+  truncateDescription,
+} from "./scripts/site.ts";
+import {
   isLivePath,
   livePageNames,
   Manual,
@@ -11,9 +20,10 @@ import {
   type DocsBundle,
   type SiteLinks,
 } from "./src/lib/docsite.ts";
+import { allCodeDocTargets } from "./src/lib/code-links.ts";
 import { commandDocs, modeDoc, topicDocs } from "./src/lib/command-docs.ts";
 import { highlight } from "./src/lib/highlight.ts";
-import { renderUncached } from "./src/lib/markdown.ts";
+import { decodeEntities, parseFrontmatter, renderUncached } from "./src/lib/markdown.ts";
 import {
   routeOf,
   slugify,
@@ -23,8 +33,8 @@ import {
   type RenderContext,
 } from "./src/lib/markdown-tree.ts";
 import table from "./src/lib/help-routes.json" with { type: "json" };
-import { hashBody } from "./src/lib/reading.ts";
-import { parseRoute } from "./src/lib/routes.ts";
+import { parseRoute, useSite } from "./src/lib/routes.ts";
+import { sharedCrumbs, trailRoute } from "./src/lib/shell.ts";
 import { joinSections, splitSections, type SiteIndex } from "./src/site/assets.ts";
 import { speculationRules } from "./src/site/navigation.ts";
 
@@ -374,7 +384,7 @@ test("fenced code is highlighted without changing its text", () => {
       ["number", "3"],
     ],
   );
-  const shell = 'flash mouse grid --bisect # go\necho "$HOME"';
+  const shell = 'flash mouse target --scope=system # go\necho "$HOME"';
   assert.equal(
     highlight(shell, "sh")
       .map((run) => run.text)
@@ -558,6 +568,7 @@ test("every command and mode documentation target is a real page and heading", a
   const targets = [
     ...Object.entries(commandDocs),
     ...Object.entries(topicDocs),
+    ...allCodeDocTargets(),
     ...[
       "all",
       "normal",
@@ -727,11 +738,175 @@ test("the published site builds, and its pages link only within it", async () =>
     // The manual's Markdown and its sections in one file are not published.
     assert.ok(!built.includes("docs.json") && !built.includes("search.json"));
     const home = await readFile(join(out, "index.html"), "utf8");
+    assert.ok(home.includes('class="landing-hero'), "the home page renders the landing hero");
+    assert.ok(
+      home.includes("brew install --cask aymericbeaumet/tap/flash"),
+      "the landing hero includes the install command",
+    );
+    assert.ok(
+      home.includes('/flash/assets/hints-calculator.gif"'),
+      "the landing hero includes the hints animation",
+    );
+    assert.match(
+      home,
+      /<img src="\/flash\/assets\/hints-calculator\.gif"[^>]*width="570" height="810"/,
+    );
+    assert.equal(home.match(/<aside class="sidebar/g)?.length, 1, "one navigation sidebar");
+    const repoLink = home.match(/<a\b[^>]*class="connection repository"[^>]*>[\s\S]*?<\/a>/)?.[0];
+    assert.ok(repoLink, "the home page renders the topbar repository link");
+    assert.ok(
+      repoLink.includes('aria-label="Flash on GitHub"'),
+      "the topbar repository link carries aria-label",
+    );
+    assert.match(
+      repoLink,
+      /<svg\b[^>]*viewBox="0 0 16 16"[^>]*>/,
+      "the topbar repository link renders the inline Octocat icon",
+    );
+    assert.ok(!home.includes('class="topics'), "no second documentation sidebar");
+    assert.ok(!home.includes("Your Flash"), "the published site omits local-only chrome");
+    assert.ok(!home.includes("Your live reference"), "the landing omits local-only prose");
+    assert.ok(
+      !/<details\b[^>]*\bopen\b/.test(home),
+      "nested groups start collapsed on the landing page",
+    );
+    const metaContent = (doc: string, attr: "name" | "property", key: string) => {
+      const matches = [
+        ...doc.matchAll(new RegExp(`<meta ${attr}="${key}" content="([^"]*)" \\/>`, "g")),
+      ];
+      return matches.map((match) => decodeEntities(match[1]));
+    };
+    const titleOf = (doc: string) =>
+      [...doc.matchAll(/<title>([^<]*)<\/title>/g)].map((match) => decodeEntities(match[1]));
+    const jsonLDOf = (doc: string) => {
+      const raw = [...doc.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+      return raw.map((match) => {
+        assert.ok(!match[1].includes("</"), "JSON-LD escapes </ sequences");
+        return JSON.parse(match[1]) as Record<string, unknown>;
+      });
+    };
+
+    const expectedCardAlt =
+      "Flash for macOS — keyboard hints, Vim mode, window tiling, and local voice dictation";
+    assert.deepEqual(titleOf(home), [
+      "Flash for macOS — Keyboard Hints, Vim Mode, Tiling & Local Dictation",
+    ]);
+    assert.deepEqual(metaContent(home, "name", "description"), [homeDescription]);
+    assert.deepEqual(metaContent(home, "property", "og:type"), ["website"]);
+    assert.deepEqual(metaContent(home, "property", "og:title"), titleOf(home));
+    assert.deepEqual(metaContent(home, "property", "og:description"), [homeDescription]);
+    assert.deepEqual(metaContent(home, "property", "og:image:alt"), [expectedCardAlt]);
+    assert.deepEqual(metaContent(home, "name", "twitter:card"), ["summary_large_image"]);
+    assert.deepEqual(metaContent(home, "name", "twitter:title"), titleOf(home));
+    assert.deepEqual(metaContent(home, "name", "twitter:description"), [homeDescription]);
+    assert.deepEqual(metaContent(home, "name", "twitter:image:alt"), [expectedCardAlt]);
+    assert.equal(metaContent(home, "name", "twitter:image").length, 1);
+    assert.deepEqual(metaContent(home, "name", "robots"), []);
+    const homeGraph = jsonLDOf(home)[0]["@graph"] as Record<string, unknown>[];
+    assert.ok(homeGraph.some((node) => node["@type"] === "SoftwareApplication"));
+    const webSiteNode = homeGraph.find((node) => node["@type"] === "WebSite");
+    assert.ok(webSiteNode, "home JSON-LD includes WebSite");
+    assert.equal(
+      (webSiteNode.potentialAction as Record<string, unknown>).target,
+      "https://aymericbeaumet.github.io/flash/search/?q={search_term_string}",
+    );
+
+    const alternativesIndex = await readFile(join(out, "alternatives/index.html"), "utf8");
+    assert.deepEqual(titleOf(alternativesIndex), [
+      "macOS Alternatives Compared — Flash vs 100+ Tools",
+    ]);
+
+    const neru = await readFile(join(out, "alternatives/neru/index.html"), "utf8");
+    assert.ok(/<details\b[^>]*\bopen\b/.test(neru), "the active page's group opens automatically");
+    assert.deepEqual(titleOf(neru), ["Neru Alternative for macOS — Flash vs Neru"]);
+    assert.deepEqual(metaContent(neru, "property", "og:title"), titleOf(neru));
+    assert.deepEqual(metaContent(neru, "name", "twitter:title"), titleOf(neru));
+    assert.deepEqual(metaContent(neru, "property", "og:type"), ["article"]);
+    assert.deepEqual(metaContent(neru, "property", "og:image:alt"), [expectedCardAlt]);
+    assert.deepEqual(metaContent(neru, "name", "twitter:image:alt"), [expectedCardAlt]);
+    assert.ok(
+      neru.includes('<a href="/flash/alternatives/">Alternatives</a>'),
+      "intermediate Alternatives breadcrumb links to its index page",
+    );
+    const neruLD = jsonLDOf(neru)[0];
+    assert.equal(neruLD["@type"], "BreadcrumbList");
+    assert.deepEqual(
+      (neruLD.itemListElement as { name: string }[]).map((item) => item.name),
+      ["Flash", "Alternatives", "Flash and Neru"],
+    );
+
+    const comparison = await readFile(join(out, "comparison/index.html"), "utf8");
+    const comparisonGraph = jsonLDOf(comparison)[0]["@graph"] as Record<string, unknown>[];
+    const faqNode = comparisonGraph.find((node) => node["@type"] === "FAQPage");
+    assert.ok(faqNode, "comparison JSON-LD includes FAQPage");
+    const faqEntries = faqNode.mainEntity as {
+      name: string;
+      acceptedAnswer: { text: string };
+    }[];
+    assert.ok(faqEntries.length >= 1);
+    for (const item of faqEntries) {
+      assert.ok(
+        !/<\/?(?:a|code|strong|em|p|span|br|kbd)\b/i.test(item.name) &&
+          !/<\/?(?:a|code|strong|em|p|span|br|kbd)\b/i.test(item.acceptedAnswer.text),
+        `HTML tag leaked into FAQ JSON-LD: ${item.name}`,
+      );
+    }
+
+    const searchHtml = await readFile(join(out, "search/index.html"), "utf8");
+    const notFoundHtml = await readFile(join(out, "404.html"), "utf8");
+    const assetsHtml = await readFile(join(out, "assets/index.html"), "utf8");
+    for (const [name, doc] of [
+      ["search/index.html", searchHtml],
+      ["404.html", notFoundHtml],
+      ["assets/index.html", assetsHtml],
+    ] as const) {
+      assert.deepEqual(metaContent(doc, "name", "robots"), ["noindex"], `${name} is noindex`);
+    }
+    assert.ok(!notFoundHtml.includes('rel="canonical"'), "404.html omits canonical");
+    assert.ok(searchHtml.includes('rel="canonical"'), "search/index.html keeps canonical");
+    assert.deepEqual(jsonLDOf(assetsHtml), [], "unlisted page emits no BreadcrumbList");
+
+    const configStub = await readFile(join(out, "config/index.html"), "utf8");
+    assert.match(configStub, /<title>[^<]+ · Flash<\/title>/);
+
+    const sitemap = await readFile(join(out, "sitemap.xml"), "utf8");
+    assert.ok(sitemap.includes("<loc>https://aymericbeaumet.github.io/flash/</loc>"));
+    assert.ok(
+      sitemap.includes("<loc>https://aymericbeaumet.github.io/flash/alternatives/neru/</loc>"),
+    );
+    for (const excluded of ["/config/", "/404", "/search/", "/assets/"]) {
+      assert.ok(!sitemap.includes(excluded), `sitemap.xml excludes ${excluded}`);
+    }
+    const robots = await readFile(join(out, "robots.txt"), "utf8");
+    assert.ok(robots.includes("Sitemap: https://aymericbeaumet.github.io/flash/sitemap.xml"));
+
+    assert.ok(built.includes("llms.txt"), "llms.txt is generated at site root");
+    const llmsA = await readFile(join(out, "llms.txt"), "utf8");
+    const llmsB = await readFile(join(other, "llms.txt"), "utf8");
+    assert.equal(llmsA, llmsB, "llms.txt is deterministic across builds");
+    assert.ok(llmsA.startsWith("# Flash\n"));
+    const llmsUrls = Array.from(llmsA.matchAll(/\]\((https:\/\/[^)\s]+)\)/g), (m) => new URL(m[1]));
+    assert.ok(
+      llmsUrls.some(
+        (url) =>
+          url.hostname === "aymericbeaumet.github.io" &&
+          url.pathname === "/flash/alternatives/neru/",
+      ),
+    );
+    assert.ok(
+      !llmsUrls.some((url) => url.pathname.startsWith("/flash/assets/")),
+      "llms.txt excludes assets",
+    );
+
     const preload =
       /<link rel="preload" as="fetch"[^>]* href="\/flash\/(_app\/nav-[\w-]{8}\.json)"/;
     const navigation = home.match(preload)?.[1];
     assert.ok(navigation && built.includes(navigation), "the page preloads its navigation");
     const index = JSON.parse(await readFile(join(out, navigation), "utf8")) as SiteIndex;
+    assert.ok(
+      index.pages.every((entry) => !("description" in entry)),
+      "navigation asset stays free of per-page SEO descriptions",
+    );
     assert.match(index.search.outline, /^_app\/search-outline-[\w-]{8}\.json$/);
     assert.match(index.search.text, /^_app\/search-text-[\w-]{8}\.json$/);
     const { bundle } = await loadDocs();
@@ -746,11 +921,27 @@ test("the published site builds, and its pages link only within it", async () =>
     const pages = built.filter((name) => name.endsWith(".html")).map((name) => join(out, name));
     assert.ok(pages.length > 50);
     let prepared = 0;
+    const seenDescriptions = new Set<string>();
     for (const page of pages) {
       const html = await readFile(page, "utf8");
       // An alias is a stub that moves on; every other document is a page of the app.
       if (html.includes('<div id="app">')) {
         assert.ok(html.includes(rules), `${page} says which links to prepare`);
+        assert.equal(titleOf(html).length, 1, `${page} has exactly one <title>`);
+        const descriptions = metaContent(html, "name", "description");
+        assert.equal(descriptions.length, 1, `${page} has exactly one meta description`);
+        assert.deepEqual(
+          metaContent(html, "property", "og:description"),
+          descriptions,
+          `${page} og:description matches meta description`,
+        );
+        assert.notEqual(
+          descriptions[0],
+          bundle.site.description,
+          `${page} does not repeat the bare global tagline`,
+        );
+        seenDescriptions.add(descriptions[0]);
+        jsonLDOf(html);
         prepared += 1;
       }
       for (const [, href] of html.matchAll(/<a\b[^>]*?\shref="([^"]*)"/g)) {
@@ -760,14 +951,368 @@ test("the published site builds, and its pages link only within it", async () =>
       }
     }
     assert.equal(prepared, index.pages.length + 2, "every page, the search and the 404");
+    assert.equal(seenDescriptions.size, prepared, "every app page has a unique meta description");
   } finally {
     for (const directory of [out, other, foreign])
       await rm(directory, { recursive: true, force: true });
   }
 });
 
-test("each bundled page carries the hash the reader compares, so the browser never hashes the manual", () => {
-  const { bundle } = fixture({ "README.md": "# Home\n", "guide.md": "# Guide\n\nText.\n" });
-  for (const page of bundle.pages) assert.equal(page.hash, hashBody(page.markdown), page.file);
-  assert.notEqual(bundle.pages[0].hash, bundle.pages[1].hash);
+test("closing parentheses stay glued to short preceding inline elements without raw trailing spaces", () => {
+  const { bundle } = fixture({
+    "README.md": [
+      "# Home",
+      "",
+      "## Heading with (`!cgpt `)",
+      "",
+      "Use (`!cgpt `), see ([link](foo.md)), or try (`foo`).",
+      "",
+      "Long code (`this-inline-code-span-is-longer-than-forty-characters `) stays wrappable.",
+      "",
+    ].join("\n"),
+    "foo.md": "# Foo\n",
+  });
+  const rendered = render(bundle, local, "README.md");
+  const spans = find(rendered.nodes, (node) => node.tag === "span" && node.attrs?.class === "nw");
+  assert.equal(spans.length, 4, "heading and three paragraph closing parens wrap in span.nw");
+
+  const codeInHeading = spans[0].children![0] as MdElement;
+  assert.equal(codeInHeading.tag, "code");
+  assert.deepEqual(codeInHeading.children, ["!cgpt\u00a0"]);
+  assert.equal(spans[0].children![1], ")");
+
+  const codeInPara = spans[1].children![0] as MdElement;
+  assert.equal(codeInPara.tag, "code");
+  assert.deepEqual(codeInPara.children, ["!cgpt\u00a0"]);
+  assert.equal(spans[1].children![1], "),");
+
+  const linkSpan = spans[2].children![0] as MdElement;
+  assert.equal(linkSpan.tag, "a");
+  assert.equal(linkSpan.attrs?.href, "/docs/foo");
+  assert.equal(spans[2].children![1], "),");
+
+  const dottedCode = spans[3].children![0] as MdElement;
+  assert.equal(dottedCode.tag, "code");
+  assert.deepEqual(dottedCode.children, ["foo"]);
+  assert.equal(spans[3].children![1], ").");
+
+  const longCode = find(
+    rendered.nodes,
+    (node) => node.tag === "code" && textOf([node]).startsWith("this-inline-code"),
+  )[0];
+  assert.equal(
+    (longCode.children![0] as string).endsWith("\u00a0"),
+    true,
+    "even an unwrapped long code span keeps a non-breaking trailing space before )",
+  );
+
+  assert.equal(rendered.headings[0].title, "Heading with (!cgpt )");
+  const paragraphs = find(rendered.nodes, (node) => node.tag === "p");
+  assert.equal(textOf([paragraphs[0]]), "Use (!cgpt ), see (link), or try (foo).");
+  assert.equal(
+    searchSections(bundle).find((section) => section.path === "")?.text,
+    "Use (!cgpt ), see (link), or try (foo). Long code (this-inline-code-span-is-longer-than-forty-characters ) stays wrappable.",
+  );
+});
+
+test("optional YAML frontmatter is parsed, unquoted and stripped before Markdown rendering", () => {
+  const sample = [
+    "---",
+    'title: "Custom: \\"Quoted\\" Title"',
+    "description: 'It''s concise & fast.'",
+    "plain: unquoted value",
+    "---",
+    "",
+    "# Visible Heading",
+    "",
+    "Body prose.",
+  ].join("\n");
+  const parsed = parseFrontmatter(sample);
+  assert.deepEqual(parsed.frontmatter, {
+    title: 'Custom: "Quoted" Title',
+    description: "It's concise & fast.",
+    plain: "unquoted value",
+  });
+  assert.equal(parsed.body, "\n# Visible Heading\n\nBody prose.");
+
+  const { bundle } = fixture({ "README.md": sample });
+  const rendered = render(bundle, published, "README.md");
+  assert.equal(rendered.title, "Visible Heading");
+  assert.equal(find(rendered.nodes, (node) => node.tag === "hr").length, 0);
+  assert.equal(find(rendered.nodes, (node) => node.tag === "h2").length, 0);
+  assert.equal(textOf(rendered.nodes), "Body prose.");
+
+  // Unclosed fences and thematic breaks stay plain Markdown.
+  const unclosed = "---\ntitle: Missing close\n# Heading\n";
+  assert.deepEqual(parseFrontmatter(unclosed), { frontmatter: {}, body: unclosed });
+  const rule = "---\n\n# Heading\n\n---\n";
+  assert.deepEqual(parseFrontmatter(rule), { frontmatter: {}, body: rule });
+
+  // CRLF and empty blocks strip cleanly; mismatched quotes stay literal.
+  assert.deepEqual(parseFrontmatter("---\r\ntitle: 'Mixed\"\r\n---\r\n# Hi"), {
+    frontmatter: { title: "'Mixed\"" },
+    body: "# Hi",
+  });
+  assert.deepEqual(parseFrontmatter("---\n---\n# Hi"), { frontmatter: {}, body: "# Hi" });
+
+  // `llms.txt` is reserved at the site root.
+  const reserved = fixture({ "README.md": "# Home\n" }, ["llms.txt"]).problems;
+  assert.ok(
+    reserved.some((problem) => problem.file === "llms.txt" && /reserves/.test(problem.message)),
+  );
+});
+
+test("SEO title, description, FAQ, JSON-LD, breadcrumbs and llms.txt helpers are deterministic", () => {
+  assert.equal(
+    pageTitle({ path: "", title: "Overview", heading: "Your keyboard" }, "Flash"),
+    "Flash for macOS — Keyboard Hints, Vim Mode, Tiling & Local Dictation",
+  );
+  assert.equal(
+    pageTitle({ path: "", title: "Overview" }, "Flash", { title: "Override Title" }),
+    "Override Title",
+  );
+  assert.equal(
+    pageTitle({ path: "alternatives", title: "Overview", heading: "Alternatives" }, "Flash"),
+    "macOS Alternatives Compared — Flash vs 100+ Tools",
+  );
+  assert.equal(
+    pageTitle(
+      { path: "alternatives/wispr-flow", title: "Wispr Flow", heading: "Flash and Wispr Flow" },
+      "Flash",
+    ),
+    "Wispr Flow Alternative for macOS — Flash vs Wispr Flow",
+  );
+  assert.equal(
+    pageTitle({ path: "hints", title: "Hints", heading: "Hints" }, "Flash"),
+    "Hints · Flash",
+  );
+  assert.equal(
+    pageTitle({ path: "using", title: "Using", heading: "Using Flash" }, "Flash"),
+    "Using Flash",
+  );
+  assert.equal(
+    pageTitle({ path: "flashlight", title: "flashlight", heading: "flashlight" }, "Flash"),
+    "flashlight · Flash",
+  );
+
+  // Leading `Quick verdict:` blockquote wins over the paragraph after it.
+  const verdictHtml =
+    '<div class="article-body"><blockquote><p><strong>Quick verdict:</strong> Pick Flash for free&nbsp;local hints &amp; <code>&lt;leader&gt;m</code>, or &#39;Tool&#39; for sync.</p></blockquote><p>Later paragraph.</p></div>';
+  assert.equal(
+    extractDescription(verdictHtml),
+    "Quick verdict: Pick Flash for free local hints & <leader>m, or 'Tool' for sync.",
+  );
+
+  // Eyebrows, admonition titles, tables, code blocks and non-verdict quotes are skipped.
+  const articleHtml =
+    '<header class="article-heading"><p class="eyebrow">Section</p></header>' +
+    '<div class="article-body"><p><img src="/x.png" alt="x" /></p>' +
+    "<blockquote><p>Epigraph</p></blockquote>" +
+    '<div class="admonition note"><p class="admonition-title">Note</p></div>' +
+    "<p>First real sentence runs cleanly past eighty characters so truncation stops right here. Second sentence pushes the total well past one hundred and fifty eight characters.</p></div>";
+  assert.equal(
+    extractDescription(articleHtml),
+    "First real sentence runs cleanly past eighty characters so truncation stops right here.",
+  );
+
+  const midSentence = truncateDescription(
+    "A single very long run-on clause without an early period that keeps describing Accessibility hints, window tiling, persistent normal mode, status bar templates, and plugins cleanly",
+  );
+  assert.ok(midSentence.length <= 158 && midSentence.endsWith("…"), midSentence);
+
+  const faqHtml =
+    '<h2 id="intro">Intro</h2><p><strong>Ignored?</strong> Outside FAQ.</p>' +
+    '<h2 id="faq">FAQ<a class="heading-anchor" href="#faq">#</a></h2>' +
+    "<p><strong>Not a question</strong> Skip.</p>" +
+    "<p><strong>Is it <code>fast</code>?</strong> Yes &mdash; under 1&nbsp;ms.</p>" +
+    '<h2 id="next">Next</h2><p><strong>Also ignored?</strong> After FAQ.</p>';
+  assert.deepEqual(extractFAQ(faqHtml), [{ question: "Is it fast?", answer: "Yes — under 1 ms." }]);
+
+  const { bundle } = fixture(
+    {
+      "README.md": "# Home\n\nHome body.\n",
+      "alternatives/README.md": "# Alternatives\n\nAll tools.\n",
+      "alternatives/neru.md": "# Flash and Neru\n\nNeru body.\n",
+      "plugins.md": "# Plugins\n\nPlugin guide.\n",
+      "plugins/sdk.md": "# SDK\n\nSDK body.\n",
+      "ref.md": "# Ref\n\nRef body.\n",
+      "secret.md": "# Secret\n\nUnlisted.\n",
+    },
+    [],
+    [
+      { title: "Overview", page: "README.md", aliases: ["reference"] },
+      {
+        title: "Alternatives",
+        items: [
+          { title: "Overview", page: "alternatives/README.md" },
+          { title: "Hint tools", items: [{ title: "Neru", page: "alternatives/neru.md" }] },
+        ],
+      },
+      { title: "Plugins", items: [{ title: "SDK", page: "plugins/sdk.md" }] },
+      { title: "Using", items: [{ title: "Plugins", page: "plugins.md" }] },
+      { title: "Reference", items: [{ title: "Ref", page: "ref.md" }] },
+    ],
+    ["secret.md"],
+  );
+  useSite(published);
+  try {
+    assert.equal(trailRoute(bundle, ["Alternatives", "Hint tools"], 0), "alternatives");
+    assert.equal(trailRoute(bundle, ["Alternatives", "Hint tools"], 1), undefined);
+    assert.equal(trailRoute(bundle, ["Plugins"], 0), "plugins");
+    assert.equal(trailRoute(bundle, ["Reference"], 0), undefined, "aliases never link a trail");
+    const neruPage = bundle.pages.find((entry) => entry.path === "alternatives/neru")!;
+    assert.deepEqual(
+      sharedCrumbs({ page: "docs", param: neruPage.path }, neruPage, undefined, bundle),
+      [
+        { label: "Alternatives", href: "/flash/alternatives/" },
+        { label: "Hint tools" },
+        { label: "Flash and Neru" },
+      ],
+    );
+    const altIndex = bundle.pages.find((entry) => entry.path === "alternatives")!;
+    assert.deepEqual(
+      sharedCrumbs({ page: "docs", param: altIndex.path }, altIndex, undefined, bundle),
+      [{ label: "Alternatives" }, { label: "Alternatives" }],
+    );
+  } finally {
+    useSite(local);
+  }
+
+  const secret = bundle.pages.find((entry) => entry.path === "secret")!;
+  assert.equal(pageJsonLD(bundle, published, secret, "Unlisted."), undefined);
+
+  const llms = buildLlmsTxt(
+    bundle,
+    published,
+    new Map([
+      ["", "Home summary."],
+      ["alternatives/neru", "Neru summary."],
+    ]),
+  );
+  assert.ok(
+    llms.includes("- [Neru](https://example.github.io/flash/alternatives/neru/): Neru summary."),
+  );
+  assert.ok(!llms.includes("secret"));
+});
+
+test("fenced TOML/shell blocks and inline code link recognized keys without altering text", async () => {
+  const { bundle } = await loadDocs();
+  const manual = new Manual(bundle, published);
+  const toml = [
+    "[mode.all.mappings]",
+    '"cmd+ctrl+[" = ["flash", "mode", "normal"]',
+    '"cmd+ctrl+i" = ["flash", "mode", "insert"]',
+    "",
+    "[hints]",
+    "ocr_fallback = true",
+    "",
+    "[flashlight.bangs]",
+    'jira = "https://example.com/{query}"',
+    "",
+    "[general]",
+    "unknown_key = 1",
+  ].join("\n");
+  const sh = "flash window move --position=lefthalf";
+  const md = [
+    "# Demo",
+    "",
+    "```toml",
+    toml,
+    "```",
+    "",
+    "```sh",
+    sh,
+    "```",
+    "",
+    "See `[statusbar]`, `hints.ocr_fallback`, `:window move`, `mode visual`, and [`[hints]`](hints.md).",
+    "",
+    "## `[mode.all.mappings]`",
+  ].join("\n");
+  const rendered = renderUncached(md, manual.context("getting-started.md"));
+  const pres = find(rendered.nodes, (node) => node.tag === "pre");
+  assert.equal(textOf(pres[0].children!), toml);
+  assert.equal(textOf(pres[1].children!), sh);
+
+  const tomlLinks = new Map(
+    find(pres[0].children!, (node) => node.tag === "a").map((a) => [
+      textOf(a.children ?? []),
+      a.attrs?.href,
+    ]),
+  );
+  assert.equal(tomlLinks.get("[mode.all.mappings]"), "/flash/modes/#which-keys-a-mode-reads");
+  assert.equal(tomlLinks.get('"cmd+ctrl+["'), "/flash/mappings/#modifier-chords");
+  assert.equal(tomlLinks.get('"cmd+ctrl+i"'), "/flash/mappings/#modifier-chords");
+  assert.equal(tomlLinks.get('"mode"'), "/flash/modes/");
+  assert.equal(tomlLinks.get('"normal"'), "/flash/normal-mode/");
+  assert.equal(tomlLinks.get('"insert"'), "/flash/insert-mode/");
+  assert.equal(tomlLinks.get("[hints]"), "/flash/hints/");
+  assert.match(tomlLinks.get("ocr_fallback") ?? "", /config\.default\.toml#L\d+$/);
+  assert.equal(tomlLinks.has("jira"), false, "user-chosen bang name stays unlinked");
+  assert.equal(tomlLinks.has("[general]"), false, "unknown section stays unlinked");
+  assert.equal(tomlLinks.has("unknown_key"), false, "key under unknown section stays unlinked");
+
+  const shLinks = new Map(
+    find(pres[1].children!, (node) => node.tag === "a").map((a) => [
+      textOf(a.children ?? []),
+      a.attrs?.href,
+    ]),
+  );
+  assert.equal(shLinks.get("window"), "/flash/windows/");
+  assert.equal(shLinks.get("move"), "/flash/windows/#place-the-focused-window");
+
+  const para = find(rendered.nodes, (node) => node.tag === "p")[0];
+  const inlineLinks = new Map(
+    find(para.children!, (node) => node.tag === "a").map((a) => [
+      textOf(a.children ?? []),
+      a.attrs?.href,
+    ]),
+  );
+  assert.equal(inlineLinks.get("[statusbar]"), "/flash/statusbar/");
+  assert.match(inlineLinks.get("hints.ocr_fallback") ?? "", /config\.default\.toml#L\d+$/);
+  assert.equal(inlineLinks.get(":window move"), "/flash/windows/#place-the-focused-window");
+  assert.equal(inlineLinks.get("mode visual"), "/flash/visual-mode/");
+  assert.equal(inlineLinks.get("[hints]"), "/flash/hints/");
+  // No nested <a> inside <a> or auto-linked <code> inside headings.
+  const nested = find(
+    rendered.nodes,
+    (node) =>
+      node.tag === "a" && find(node.children ?? [], (child) => child.tag === "a").length > 0,
+  );
+  assert.deepEqual(nested, []);
+  const h2 = find(rendered.nodes, (node) => node.tag === "h2")[0];
+  assert.deepEqual(
+    find(h2.children ?? [], (node) => node.tag === "a" && node.attrs?.class !== "heading-anchor"),
+    [],
+  );
+});
+
+test("manual pages have no stray prose backticks or padded inline code spans", async () => {
+  const { bundle } = await loadDocs();
+  const manual = new Manual(bundle, published);
+  const issues: string[] = [];
+  const walk = (file: string, nodes: MdNode[], inPre: boolean, inCode: boolean) => {
+    for (const node of nodes) {
+      if (typeof node === "string") {
+        if (!inPre && !inCode && node.includes("`")) {
+          issues.push(
+            `${file}: stray prose backtick in ${JSON.stringify(node.trim().slice(0, 60))}`,
+          );
+        }
+        continue;
+      }
+      const nextPre = inPre || node.tag === "pre";
+      const nextCode = inCode || node.tag === "code";
+      if (!inPre && node.tag === "code") {
+        const raw = (node.children ?? []).map((c) => (typeof c === "string" ? c : "")).join("");
+        if (raw.trim() !== "" && (/^\s/.test(raw) || /\s$/.test(raw))) {
+          issues.push(`${file}: padded inline code ${JSON.stringify(raw)}`);
+        }
+      }
+      walk(file, node.children ?? [], nextPre, nextCode);
+    }
+  };
+  for (const page of bundle.pages) {
+    walk(page.file, renderUncached(page.markdown, manual.context(page.file)).nodes, false, false);
+  }
+  assert.deepEqual(issues, [], issues.join("\n"));
 });

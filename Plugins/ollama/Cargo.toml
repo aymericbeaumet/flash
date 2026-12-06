@@ -1,0 +1,22 @@
+[package]
+name = "flash-plugin-ollama"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "flash_plugin_ollama"
+
+[[bin]]
+name = "flash-plugin-ollama"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+flash_plugin = { path = "../sdk/flash-plugin" }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
+url.workspace = true

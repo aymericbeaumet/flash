@@ -1,8 +1,6 @@
 import { Manual, type DocsBundle, type SearchSection, type SiteLinks } from "./docsite";
-import { bodyHash, type Readable } from "./reading";
 import { describeFailure, requestJSON, withRetry } from "./request";
 import { site } from "./routes";
-import type { DocTopic } from "./types";
 
 /**
  * The manual as the resident's help holds it: the bundle Flash ships
@@ -27,18 +25,6 @@ class DocsStore {
     return this.built.manual;
   }
 
-  /**
-   * What the reader can mark new or updated: every manual page by path and
-   * every plugin guide by name. Empty until the manual is here.
-   */
-  readable(topics: DocTopic[]): Readable[] {
-    if (!this.bundle) return [];
-    return [
-      ...this.bundle.pages.map((page) => ({ name: page.path, hash: page.hash })),
-      ...topics.map((topic) => ({ name: topic.name, hash: bodyHash(topic.body) })),
-    ];
-  }
-
   /** The bundle the build's server render draws from. */
   prime(bundle: DocsBundle) {
     this.bundle = bundle;
@@ -61,13 +47,6 @@ class DocsStore {
         this.loading = null;
       });
     return this.loading;
-  }
-
-  /** Loads once the page is idle, for a page that shows without the manual. */
-  loadWhenIdle() {
-    const load = () => void this.load();
-    if ("requestIdleCallback" in window) requestIdleCallback(load, { timeout: 2000 });
-    else setTimeout(load, 200);
   }
 
   loadSections(): Promise<void> {

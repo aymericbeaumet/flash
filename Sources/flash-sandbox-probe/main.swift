@@ -94,6 +94,40 @@ private func probeSysctl(_ nodes: [String]) {
   }
 }
 
+private func probeRead(_ paths: [String]) {
+  for path in paths {
+    errno = 0
+    let fd = open(path, O_RDONLY)
+    if fd >= 0 {
+      close(fd)
+      emit(path, "read")
+    } else {
+      emit(path, "errno:\(errno)")
+    }
+  }
+}
+
+private func probeTCP(host: String, port: UInt16) {
+  errno = 0
+  let fd = socket(AF_INET, SOCK_STREAM, 0)
+  guard fd >= 0 else {
+    emit("tcp:\(host):\(port)", "errno:\(errno)")
+    return
+  }
+  defer { close(fd) }
+  var addr = sockaddr_in()
+  addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+  addr.sin_family = sa_family_t(AF_INET)
+  addr.sin_port = port.bigEndian
+  _ = host.withCString { inet_pton(AF_INET, $0, &addr.sin_addr) }
+  let rc = withUnsafePointer(to: &addr) { ptr in
+    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+      connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+    }
+  }
+  emit("tcp:\(host):\(port)", rc == 0 ? "connected" : "errno:\(errno)")
+}
+
 setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
@@ -105,6 +139,11 @@ case "process":
   probeProcess(pid: pid, markers: Array(arguments.dropFirst(2)))
 case "sysctl":
   probeSysctl(Array(arguments.dropFirst()))
+case "read":
+  probeRead(Array(arguments.dropFirst()))
+case "tcp":
+  guard arguments.count == 3, let port = UInt16(arguments[2]) else { exit(2) }
+  probeTCP(host: arguments[1], port: port)
 default:
   exit(2)
 }

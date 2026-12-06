@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ViteDevServer } from "vite";
-import { freshNotice, hashBody, readingKey } from "./src/lib/reading.ts";
 import {
   configToast,
   copiedToast,
@@ -299,32 +298,6 @@ test("configuration diagnostics speak up when they appear, change or clear, not 
   assert.equal(cleared.timeout, passingTimeout);
 });
 
-test("the new pages notice sticks dismissed until the documentation itself changes", () => {
-  const doc = (name: string, body: string) => ({ name, hash: hashBody(body) });
-  const docs = [doc("a", "x"), doc("b", "y")];
-  const key = readingKey(docs);
-  assert.equal(readingKey([...docs].reverse()), key, "order does not matter");
-  assert.notEqual(readingKey([doc("a", "x"), doc("b", "y!")]), key, "an edit does");
-  assert.notEqual(readingKey([...docs, doc("c", "")]), key, "a new page does");
-  let read = 0;
-  const notice = freshNotice(key, () => {
-    read += 1;
-  });
-  assert.equal(notice.persist, `docs-fresh:${key}`);
-  assert.equal(notice.timeout, undefined, "it stays until read or dismissed");
-  assert.deepEqual(notice.icon, { name: "sparkle", label: "New or updated" });
-  assert.equal(notice.message, "marks what is new or updated since your last visit.");
-  assert.deepEqual(
-    notice.actions?.map((action) => action.label),
-    ["Mark all as read"],
-  );
-  const { env } = environment();
-  const stack = new ToastStack(env);
-  stack.act(stack.show(notice), 0);
-  assert.equal(read, 1);
-  assert.equal(stack.toasts.length, 0, "Mark all as read dismisses it");
-});
-
 // The components, rendered on the server as the published site renders them.
 
 let server: ViteDevServer;
@@ -379,10 +352,10 @@ test("toasts render in order with their icon, message, actions and dismiss contr
     tone: "success",
   });
   const second = toasts.show({
-    message: "marks what is new.",
-    icon: { name: "sparkle", label: "New or updated" },
-    tone: "fresh",
-    actions: [{ label: "Mark all as read", run: () => {} }],
+    message: "The configuration has errors.",
+    icon: { name: "warning", label: "Error" },
+    tone: "error",
+    actions: [{ label: "Show", run: () => {} }],
     dismissLabel: "Dismiss the notice",
   });
   try {
@@ -412,12 +385,9 @@ test("toasts render in order with their icon, message, actions and dismiss contr
       one,
       /<button type="button" class="dismiss[^"]*" aria-label="Dismiss" title="Dismiss">/,
     );
-    assert.match(two, /class="toast tone-fresh/);
-    assert.match(
-      two,
-      /<span class="icon[^"]*" role="img" aria-label="New or updated" title="New or updated">/,
-    );
-    assert.match(two, /<button type="button"[^>]*>Mark all as read<\/button>/);
+    assert.match(two, /class="toast tone-error/);
+    assert.match(two, /<span class="icon[^"]*" role="img" aria-label="Error" title="Error">/);
+    assert.match(two, /<button type="button"[^>]*>Show<\/button>/);
     assert.match(two, /aria-label="Dismiss the notice"/);
     assert.notEqual(
       labelled,

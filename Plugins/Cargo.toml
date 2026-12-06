@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = [
+  "sdk/flash-plugin",
+  "sdk/flash-plugin-macros",
+  "sdk/probe",
+  "crates/flash-ai-common",
+  "crates/flash-app-items-common",
+  "crates/flash-browser-common",
+  "crates/flash-terminal-common",
+  "answers",
+  "antigravity",
+  "caffeinate",
+  "calendar",
+  "chromium",
+  "claude",
+  "clipboard",
+  "codex",
+  "contacts",
+  "feed",
+  "firefox",
+  "grok",
+  "kitty",
+  "marks",
+  "media",
+  "menus",
+  "monitors",
+  "notes",
+  "ollama",
+  "polisher",
+  "processes",
+  "reminders",
+  "safari",
+  "scratchpad",
+  "screenshot",
+  "searchproviders",
+  "shortcuts",
+  "snippets",
+  "startup",
+  "sysinfo",
+  "system",
+  "telemetry",
+  "tiling",
+  "tmux",
+  "webai",
+  "wezterm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+fend-core = "=1.5.9"
+jiff = { version = "1.0.2", default-features = false, features = [
+  "std",
+  "tz-system",
+  "tz-fat",
+  "tzdb-zoneinfo",
+  "perf-inline",
+] }
+nix = { version = "0.32.0", default-features = false }
+proc-macro2 = "1.0.107"
+quick-xml = "0.42.0"
+quote = "1.0.47"
+regex = "1.13.2"
+roxmltree = "0.21.2"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+syn = { version = "2.0.119", features = ["full"] }
+tokio = { version = "1.54.1", default-features = false }
+toml = "1.2.2"
+unicode-width = "0.2.3"
+url = "2.5.9"
+
+# Dev hot-loop profile: fast execution under latency contracts, compact debuginfo.
+# Standalone plugin binaries isolate faults at OS process boundaries.
+[profile.plugin-dev]
+inherits = "dev"
+opt-level = 2
+panic = "abort"
+lto = "thin"
+debug = "line-tables-only"
+debug-assertions = false
+
+# Shipped universal release standalone plugin binaries: optimize for size and cold start.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

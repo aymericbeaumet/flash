@@ -12,43 +12,54 @@ to three months.
 | --- | --- | --- |
 | License, price | Closed; one-time licence, 20-day trial | MIT, free |
 | Platforms | macOS 12+ | macOS 13+ |
-| Permissions | Screen Recording for Seek (it takes a screenshot), Accessibility for keystrokes and clicks | Accessibility; Automation per browser for tab lists; Screen Recording only for `:screenshot screen` |
-| Targets | OCR of the whole screen, plus optional Accessibility parsing | Accessibility tree only |
-| Actions | Seek and click, cycle matches with `;` | Labels, search, grid, bisect, drag, select, words, path, sticky, multi |
-| Beyond pointing | Hyper key, trackpad gesture for hyper, remap presets | NORMAL mode, flashlight, status bar, widgets, popups, window placement, plugins |
+| Permissions | Screen Recording for Seek (it takes a screenshot), Accessibility for keystrokes and clicks | Accessibility; Automation per browser for tab lists; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
+| Targets | OCR of the whole screen, plus optional Accessibility parsing | Accessibility tree first, plus optional activation-only local Apple Vision OCR fallback (`AppleVisionOCR` on ANE, macOS 14+) |
+| Actions | Seek and click, cycle matches with `;` | 3-primitive targeting (`f` + live `/` search + `--ocr`, `s` text/word jump, `F` grid/bisect), hover-then-rehint, drag, select, multi |
+| Beyond pointing | Hyper key, trackpad gesture for hyper, remap presets | NORMAL mode, flashlight (`!claude`/`!chatgpt`), local dictation, Universal Switcher, scratchpad, status bar, widgets, popups, window placement, tiling, plugins |
 | Configuration | Preferences window | One TOML file, live reload, CLI |
-| Maintenance | 1.66, June 2026 | 1.0.0, October 2026 |
+| Maintenance | 1.66, June 2026 | Actively maintained |
 
 ## Where Superkey is stronger
 
-- **Seek finds text that no Accessibility tree exposes**: a canvas, a
-  screenshot, a video frame, a remote desktop.
+- **Whole-screen OCR seek as the primary workflow.** Seek runs OCR across the
+  entire screen on every invocation, including over screenshots and video
+  frames. Flash prefers Accessibility first and triggers local Apple Vision OCR
+  only as a focused-window fallback (or via `mouse target --ocr`, macOS 14+).
 - **Hyper key and remaps** are built in. Flash does not remap hardware keys.
-- **Lower macOS floor** and a tiny footprint.
+- **Lower macOS floor** (12+) and a tiny footprint.
 
 ## Where Flash is stronger
 
-- **No Screen Recording.** Seek screenshots the screen to run OCR; Flash
-  reads nothing. Superkey's own FAQ notes that small text and text near
-  lines are hard to pick up; Accessibility labels do not depend on fonts.
-- **Labels, grid and modes**, not only text seek.
-- **Open source, free, file-configured**, with per-app tables.
+- **Accessibility first, optional ephemeral OCR.** Accessibility
+  [hints](../hints.md) do not depend on fonts, need zero Screen Recording
+  permission, and know whether a target is a text field, link, or menu. When
+  you opt into Screen Recording on macOS 14+, Flash's local Neural Engine OCR
+  fallback (`[hints] ocr_fallback`) covers opaque canvases on activation only,
+  blocked under Secure Input and password managers, and drops its buffer
+  immediately in RAM ([privacy](../privacy.md)).
+- **3-primitive targeting (`f` / `s` / `F`) and live `/` search**, plus the
+  [mouse grid](../mouse-grid.md) for unlabeled icons, not only text seek.
+- **Open source, free, file-configured**, with per-app tables and lazy module
+  loading; pairs cleanly with Flash's [HYPER mode](../hyper-mode.md) or
+  Superkey's own hyper key.
 - **Everything after the click.**
 
 ## Flash features you might like
 
-- `mouse target --search` is Seek over Accessibility text: type visible
-  text, matches cycle, Return clicks.
-- `mouse bigram` types one visible character (`v`/`V` and `3`/`#` match),
-  then a short label, for terminals and status bars.
-- `--words` puts a label on every visible word.
+- Press `/` while `f` hints are up (or bind `mouse target --search`) for
+  Seek-style fuzzy text search over visible targets, with `Cmd+<label>` hybrid
+  picking.
+- `mouse text` (`s`) types 1–2 visible characters for an instant jump, or
+  presses `Space` to label every visible word start.
+- `mouse target --ocr` runs activation-only local Apple Vision OCR directly on
+  the focused window when you want OCR on demand.
 
 ## Moving from Superkey
 
 | Superkey | Flash |
 | --- | --- |
-| Seek | `["flash", "mouse", "target", "--search"]`; `--scope=screen` for every app |
-| Seek on screen text without Accessibility | Not available; use `mouse grid` |
+| Seek | `["flash", "mouse", "target", "--search"]` (or press `/` inside `f`); `--scope=screen` for every app |
+| Seek on screen text without Accessibility | `[hints] ocr_fallback = true` (automatic on opaque/thin-tree windows) or `["flash", "mouse", "target", "--ocr"]`, plus `mouse grid` for unlabeled icons |
 | Hyper key | Keep Superkey or Karabiner-Elements for it; Flash mappings accept hyper chords |
 | Remap presets | Keep Superkey or Karabiner-Elements |
 

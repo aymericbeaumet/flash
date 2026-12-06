@@ -1,16 +1,17 @@
 # Flash and Ulauncher
 
-[Ulauncher](https://ulauncher.io) "is a fast application launcher for
-Linux. It's written in Python using GTK+, and features: App Search (fuzzy
-matching), Calculator, Extensions, Shortcuts, File browser mode and Custom
-Color Themes." It opens on Ctrl+Space, has a preferences window, a gallery
-of Python extensions at ext.ulauncher.io, and shortcuts that turn a keyword
-into a URL or a script (`g %s` searches Google out of the box). It is
-GPL-3.0 Python, about 4,500 stars; the stable 5.16.2 shipped in September
-2026, and v6, "a huge rewrite", is in public beta (beta35 the same month),
-with v5 receiving no new features meanwhile. It runs on Linux only. On a Mac,
-Flash's [flashlight](../flashlight.md) covers app search, calculation and
-web keywords; [Raycast](raycast.md) and [Alfred](alfred.md) are the
+[Ulauncher](https://ulauncher.io) "is a fast application launcher for Linux.
+It's written in Python using GTK+, and features: App Search (fuzzy matching),
+Calculator, Extensions, Shortcuts, File browser mode and Custom Color Themes."
+It opens on Ctrl+Space, has a preferences window, a gallery of Python
+extensions at ext.ulauncher.io, and shortcuts that turn a keyword into a URL
+or a script (`g %s` searches Google out of the box).
+
+It is GPL-3.0 Python, about 4,500 stars; the stable 5.16.2 shipped in
+September 2026, and v6, "a huge rewrite", is in public beta (beta35 the same
+month), with v5 receiving no new features meanwhile. It runs on Linux only. On
+a Mac, Flash's [flashlight](../flashlight.md) covers app search, calculation
+and web keywords; [Raycast](raycast.md) and [Alfred](alfred.md) are the
 launchers with an extension store.
 
 | | Ulauncher | Flash |
@@ -18,17 +19,18 @@ launchers with an extension store.
 | License, price | GPL-3.0, free | MIT, free |
 | Platforms | Linux | macOS 13+ |
 | Search | Apps (fuzzy), files by path, calculator, shortcuts, extensions | Apps, tabs, windows, tmux windows, files by name, processes, menus, emoji, clipboard, answers, bangs |
-| Web keywords | Shortcuts: your own keyword, URL or script with `%s` | About 14,500 `!bangs` from DuckDuckGo's and Kagi's lists; aliases for your own spelling |
-| Extensions | Python, a public gallery | Plugins in any language over JSON lines, most sandboxed |
+| Web keywords | Shortcuts: your own keyword, URL or script with `%s` | About 14,500 `!bangs` from DuckDuckGo's and Kagi's lists, custom `[flashlight.bangs]` with `{query}`, and aliases |
+| Extensions | Python, a public gallery | Standalone Rust plugins over Protocol v1 binary, most sandboxed |
 | Configuration | Preferences window; JSON files | `flash.toml`, live reload |
 | Maintenance | 5.16.2 and v6 beta, September 2026 | 2.0.0, November 2026 |
 
 ## Where Ulauncher is stronger
 
-- **Shortcuts are yours.** Any keyword, any URL with `%s`, or a script that
-  receives the query, created in the preferences window. Flash's bangs come
-  from DuckDuckGo's and Kagi's lists; `[flashlight.aliases]` renames one,
-  but you cannot add a site of your own.
+- **Script shortcuts and a GUI editor.** Any keyword can launch a script with
+  `%s` or open a URL, created in the preferences window. Flash supports custom
+  URL bangs with `{query}` under `[flashlight.bangs]` (plus
+  `[flashlight.aliases]` to rename built-in bangs) in `flash.toml`, while
+  shell scripts run via `:!cmd` rather than a bang keyword.
 - **The extension gallery.** Years of community extensions, browsed on
   ext.ulauncher.io and installed from their repository URL. Flash's
   plugins are the bundled ones, plus third-party ones pinned to a commit in
@@ -70,7 +72,7 @@ launchers with an extension store.
 | App search | Type the name; a running app outranks an installed one that matches as well |
 | Calculator | Type the expression: `1+1`, `2 km to m` |
 | Shortcut `g %s`, `wiki %s`, `so %s` | `!g`, `!w`, `!so` |
-| A shortcut with your own URL | Not available; `["open", "https://…"]` in a mapping opens a fixed page |
+| A shortcut with your own URL | `[flashlight.bangs]` with a `{query}` URL template ([your own bangs](../flashlight.md#your-own-bangs-and-quicklinks)) |
 | A shortcut running a script with `%s` | `:!script args` on the command line |
 | File browser (`~/`) | `!f <name>` or `@files` |
 | Extensions | Bundled plugins, or one of your own ([cookbook](../plugin-cookbook.md)) |

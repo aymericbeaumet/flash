@@ -103,6 +103,9 @@ public final class TerminalSession: @unchecked Sendable {
   private let queueKey = DispatchSpecificKey<Bool>()
   private let publicationLock = NSLock()
   private var publicationGeneration: UInt64 = 0
+  /// Lock-protected (`publicationLock`) latest frame extracted on `queue`,
+  /// read by `currentFrame()` in O(1) without blocking main behind PTY work.
+  private var latestFrame: TerminalFrame?
   /// The PTY queue's run. Invalidating from the caller also drops main-queue
   /// publications already waiting when teardown or replacement is requested.
   private var runGeneration: UInt64 = 0
@@ -145,13 +148,57 @@ public final class TerminalSession: @unchecked Sendable {
     buffer.connectOutput()
     buffer.output = { [weak self] data in self?.enqueue(data) }
   }
-  deinit { shutdown() }
+  /// Teardown state moved off `self` in `deinit` so dropping a live session
+  /// on main never stalls synchronously behind child reaping or PTY drains.
+  private final class DetachedTeardown: @unchecked Sendable {
+    let pid: pid_t
+    let descriptor: Int32
+    let paused: Bool
+    let reader: (any DispatchSourceRead)?
+    let writer: (any DispatchSourceWrite)?
+    let process: (any DispatchSourceProcess)?
+
+    init(
+      pid: pid_t, descriptor: Int32, paused: Bool,
+      reader: (any DispatchSourceRead)?, writer: (any DispatchSourceWrite)?,
+      process: (any DispatchSourceProcess)?
+    ) {
+      self.pid = pid
+      self.descriptor = descriptor
+      self.paused = paused
+      self.reader = reader
+      self.writer = writer
+      self.process = process
+    }
+
+    func run() {
+      TerminalSession.terminateChild(
+        pid: pid, descriptor: descriptor, paused: paused,
+        closeResources: {
+          reader?.cancel()
+          writer?.cancel()
+          process?.cancel()
+          if descriptor >= 0 { close(descriptor) }
+        },
+        diagnostic: nil)
+    }
+  }
+
+  deinit {
+    guard child > 0 || descriptor >= 0 || reader != nil || writer != nil || process != nil else {
+      return
+    }
+    let teardown = DetachedTeardown(
+      pid: child, descriptor: descriptor, paused: paused,
+      reader: reader, writer: writer, process: process)
+    queue.async { teardown.run() }
+  }
 
   public func start() { queue.async { [self] in startOnQueue() } }
   /// Stops the process and starts it again, with `environment` when given
   /// (a refreshed login environment) and the previous one otherwise.
   public func restart(environment: [String: String]? = nil) {
-    let generation = invalidatePublications()
+    let generation = invalidatePublications(clearLatestFrame: true)
     queue.async { [self] in
       if let environment { launchEnvironment = environment }
       stopOnQueue(publishStopped: false)
@@ -160,6 +207,7 @@ public final class TerminalSession: @unchecked Sendable {
       buffer.invalidate()
       flash_vt_reset(buffer.handle)
       publishedGeneration = 0
+      storeLatestFrame(nil)
       startOnQueue()
     }
   }
@@ -217,7 +265,11 @@ public final class TerminalSession: @unchecked Sendable {
         _ = flash_pty_resize_pixels(
           descriptor, UInt16(columns), UInt16(rows), cellWidth, cellHeight)
       }
-      publishFrame()
+      if wantsFrames {
+        publishFrame()
+      } else if started, hasLatestFrame, let snapshot = buffer.snapshot() {
+        storeLatestFrame(snapshot)
+      }
     }
   }
   public func setCellSize(width: Int, height: Int) {
@@ -245,7 +297,11 @@ public final class TerminalSession: @unchecked Sendable {
       appliedColors = colors
       buffer.invalidate()
       flash_vt_colors(buffer.handle, fg, bg)
-      publishFrame()
+      if wantsFrames {
+        publishFrame()
+      } else if started, hasLatestFrame, let snapshot = buffer.snapshot() {
+        storeLatestFrame(snapshot)
+      }
     }
   }
   /// Stop the child's process group (SIGSTOP): it runs no code and costs no
@@ -480,14 +536,22 @@ public final class TerminalSession: @unchecked Sendable {
     guard let status = ProcessExit.reap(child) else {
       child = 0
       closeSources()
-      publishFrame()
+      if wantsFrames {
+        publishFrame()
+      } else if let snapshot = buffer.snapshot() {
+        storeLatestFrame(snapshot)
+      }
       publishState(.failed(.exitStatusUnavailable))
       return
     }
     flash_pty_signal(descriptor, child, SIGKILL, false)
     child = 0
     closeSources()
-    publishFrame()
+    if wantsFrames {
+      publishFrame()
+    } else if let snapshot = buffer.snapshot() {
+      storeLatestFrame(snapshot)
+    }
     publishState(.exited(code: status))
   }
   private func closeSources() {
@@ -505,13 +569,15 @@ public final class TerminalSession: @unchecked Sendable {
     }
     pending.removeAll(keepingCapacity: false)
   }
-  private func stopOnQueue(publishStopped: Bool = true) {
-    let pid = child
+  private static func terminateChild(
+    pid: pid_t, descriptor: Int32, paused: Bool,
+    closeResources: () -> Void,
+    diagnostic: MainQueueCompletion<TerminalSessionDiagnostic>?
+  ) {
     if pid > 0 {
       // A stopped process handles no signal but SIGKILL: continue it so the
       // hangup and termination reach it and it can exit on its own terms.
       if paused {
-        paused = false
         flash_pty_signal(descriptor, pid, SIGCONT, true)
       }
       flash_pty_signal(descriptor, pid, SIGHUP, true)
@@ -519,27 +585,56 @@ public final class TerminalSession: @unchecked Sendable {
       let reaped = TerminalChildReaping.wait(pid: pid, timeoutMilliseconds: 200)
       // Group members can outlive their leader. Never signal its PID after reaping it.
       flash_pty_signal(descriptor, pid, SIGKILL, !reaped)
-      child = 0
       // Closing the master and cancelling the process source must precede final reaping.
-      closeSources()
+      closeResources()
       if !reaped && !TerminalChildReaping.wait(pid: pid, timeoutMilliseconds: 200) {
-        let diagnostic = onDiagnostic.map { MainQueueCompletion($0) }
         diagnostic?.deliver { .reapDeferred(pid: pid) }
         TerminalChildReaping.reapLater(pid: pid) {
           diagnostic?.deliver { .reaped(pid: pid) }
         }
       }
     } else {
-      closeSources()
+      closeResources()
     }
+  }
+
+  private func stopOnQueue(publishStopped: Bool = true) {
+    let pid = child
+    let wasPaused = paused
+    paused = false
+    child = 0
+    let diagnostic = onDiagnostic.map { MainQueueCompletion($0) }
+    Self.terminateChild(
+      pid: pid, descriptor: descriptor, paused: wasPaused,
+      closeResources: { closeSources() },
+      diagnostic: diagnostic)
     if publishStopped { publishState(.stopped) }
   }
 
-  private func invalidatePublications() -> UInt64 {
+  private func invalidatePublications(clearLatestFrame: Bool = false) -> UInt64 {
     publicationLock.withLock {
       publicationGeneration &+= 1
+      if clearLatestFrame { latestFrame = nil }
       return publicationGeneration
     }
+  }
+
+  private var hasLatestFrame: Bool {
+    publicationLock.withLock { latestFrame != nil }
+  }
+
+  private func storeLatestFrame(_ snapshot: TerminalFrame?) {
+    let generation = runGeneration
+    publicationLock.withLock {
+      guard publicationGeneration == generation else { return }
+      latestFrame = snapshot
+    }
+  }
+
+  /// Waits for work already enqueued on the PTY queue to finish. Tests use
+  /// this barrier without spinning the main run loop.
+  func flushQueueForTesting() {
+    queue.sync {}
   }
 
   private func publishOnMain(_ update: @escaping @Sendable (TerminalSession) -> Void) {
@@ -558,19 +653,16 @@ public final class TerminalSession: @unchecked Sendable {
       $0.onStateChange?(state)
     }
   }
-  /// The screen as it is now. A hidden session keeps parsing output without
-  /// publishing frames, so its last published frame can be minutes old; a
-  /// view binding it shows this one instead. Blocks main for one incremental
-  /// snapshot on the session queue. A session not started yet has no screen.
+  /// The most recent frame extracted on the session queue, read in O(1)
+  /// without blocking main behind PTY I/O, spawn or child reaping. When a
+  /// hidden session becomes visible again, `setWantsFrames(true)` publishes
+  /// any newer screen asynchronously.
   public func currentFrame() -> TerminalFrame? {
     dispatchPrecondition(condition: .onQueue(.main))
-    let current: TerminalFrame? = queue.sync {
-      guard started, let snapshot = buffer.snapshot() else { return nil }
-      lastFrameUptime = DispatchTime.now().uptimeNanoseconds
-      publishedGeneration = snapshot.generation
-      return snapshot
+    let current = publicationLock.withLock { latestFrame }
+    if let current, frame == nil || current.generation >= frame!.generation {
+      frame = current
     }
-    if let current { frame = current }
     return frame
   }
 
@@ -658,6 +750,7 @@ public final class TerminalSession: @unchecked Sendable {
   private func publishFrame() {
     guard wantsFrames, let snapshot = buffer.snapshot() else { return }
     lastFrameUptime = DispatchTime.now().uptimeNanoseconds
+    storeLatestFrame(snapshot)
     guard snapshot.generation != publishedGeneration else { return }
     publishedGeneration = snapshot.generation
     publishOnMain { session in

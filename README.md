@@ -4,18 +4,22 @@
 
 Click macOS controls from your keyboard: press **⌘⇧Space**, type the label on
 a button or link, and Flash clicks it. Like Vimium, across apps that expose
-their controls to Accessibility. For a canvas or other unlabeled spot, use
-the keyboard grid. No OCR or browser extension is needed.
+their controls to Accessibility — with an optional 100%-local Apple Vision OCR
+fallback on the Neural Engine and a keyboard grid for canvases or opaque apps.
+No browser extension is needed.
 
-Start with that one shortcut. Add a Vim-like normal mode, window controls,
-a tmux-style status bar, desktop widgets or terminal popups when you want
-them, all from one TOML file.
+Flash is built as a **self-serve modular desktop**: start with a single hotkey
+(just hints, or just local voice dictation, or just a status bar) and add a
+Vim-like normal mode, Flashlight command bar with `!claude` / `!chatgpt`
+prompting, window switching/tiling, a tmux-style status bar, desktop widgets,
+or terminal popups whenever you want, all from one TOML file. Lazy
+`FlashModule` loading means surfaces you do not configure stay completely
+dormant at runtime.
 
 One app covers the ground that usually takes a hint tool, a Vim layer, a
-launcher, a window manager and a status bar. Normal mode, the bar, widgets
-and popups stay off until you configure them, and
-[the comparison](#how-it-compares) says where the tools you already use are
-better.
+launcher, a local speech-to-text app, a window switcher/manager and a status
+bar — and [the comparison](#how-it-compares) says honestly where the tools you
+already use are better.
 
 [Get started](docs/getting-started.md) · [Manual](https://aymericbeaumet.github.io/flash/) ·
 [Compare tools](docs/comparison.md) · [Privacy](docs/privacy.md) ·
@@ -36,8 +40,10 @@ app that exposes them to Accessibility.*
 it is clicked: the same keys in Safari, System Settings and the Dock.*
 -->
 
-Flash is free and open source (MIT), written in Swift with plugins in Rust. It
-needs macOS 13 or later on Intel or Apple Silicon and the Accessibility permission.
+Flash is free and open source (MIT), written in Swift with standalone zero-`unsafe`
+Rust plugins. It needs macOS 13 or later on Intel or Apple Silicon and the
+Accessibility permission (native local dictation and local Vision OCR fallback
+use Apple Silicon / macOS 14+).
 
 ## Install
 
@@ -67,12 +73,16 @@ hints, shortcut conflicts and permissions after updates.
 
 Flash wrote `~/.config/flash/flash.toml` with one mapping and, commented out,
 the next three: the keyboard grid, search, and normal mode. Open it from the
-menu-bar icon (**Open Configuration**), uncomment a shortcut, save. Enable
-both NORMAL and INSERT shortcuts together: while NORMAL is on, keys you have
-not mapped are swallowed rather than typed, and `i` (or your INSERT shortcut,
-⌘⌃I below) hands the keyboard back; a click never does. Escape cancels
-hints, else it is the app's own Escape (a popover or a dialog closes); it
-does not leave NORMAL. Changes apply on save. Add entries to the
+menu-bar icon (**Open Configuration**), uncomment a shortcut, save.
+
+Enable both NORMAL and INSERT shortcuts together: while NORMAL is on, keys you
+have not mapped are swallowed rather than typed; pressing `i`, clicking an app
+window physically or with `F`, clicking an input or terminal with `f`, or
+running a typing-intent command (`/`, `t`, `gi`) hands the keyboard back to
+INSERT, and your NORMAL shortcut (⌘⌃[ below) brings NORMAL back.
+
+Escape cancels hints, else it is the app's own Escape (a popover or a dialog
+closes); it does not leave NORMAL. Changes apply on save. Add entries to the
 existing table instead of declaring `[mode.all.mappings]` again. Run
 `flash help show` for this Mac's setup checklist.
 
@@ -88,8 +98,10 @@ existing table instead of declaring `[mode.all.mappings]` again. Run
 [Getting started](docs/getting-started.md) continues from there: the status
 bar, widgets, remapping defaults, plugins, and a table for people coming from
 i3, sway or Hyprland with keynav, conky, polybar and rofi.
-[Coming from Vim](docs/vim.md) maps Vim's modes, keys and ex commands onto
-NORMAL, and [How Flash works](docs/concepts.md) names the pieces.
+[Coming from macOS](docs/macos.md) walks through growing into Flash in five
+gentle stages from everyday Mac shortcuts, [Coming from Vim](docs/vim.md) maps
+Vim's modes, keys and ex commands onto NORMAL, and
+[How Flash works](docs/concepts.md) names the pieces.
 
 ## What you get
 
@@ -100,29 +112,51 @@ NORMAL, and [How Flash works](docs/concepts.md) names the pieces.
 scrolls, `/` opens Find and `i` switches to INSERT while you type.*
 -->
 
-- **Hints.** Label accessible buttons, links, tabs, and fields, then click,
-  right-click, double-click, drag, or move the pointer to it. Menu bars, the
-  Dock, and Notification Center too.
-- **Normal mode.** A persistent, Vim-like layer over all of macOS. Keys map to
-  commands that fit the focused app: `]t` is the next browser tab, Finder tab
-  or tmux window.
-- **Keyboard grid.** The screen is split like the left half of your keyboard.
-  Press the key where you want to go, again to refine, for apps that expose
-  nothing to Accessibility.
-- **Terminal hints.** The bundled terminals plugin labels tmux panes, URLs,
-  file paths and status-bar tabs inside your terminal.
-- **Windows.** Switch to any window from `:ls`, most recently used
-  first, one hint label per window; focus the nearest window in a direction,
-  place windows with shortcuts or opt-in app/title rules, and control native
-  full screen.
-- **flashlight.** A command bar over apps, browser tabs, tmux windows, emoji
-  and plugin data, with inline math, unit and currency answers,
-  and every DuckDuckGo and Kagi bang resolved on your Mac.
+- **3-primitive keyboard targeting (`f` / `s` / `F`).** `f` labels accessible
+  buttons, links, tabs, and fields — with live `/` fuzzy search right inside
+  the overlay, `Shift-Tab` cycling `app → screen → system` (Dock, menu bar,
+  Notification Center), hover-then-rehint on `mf`, airtight occlusion filtering
+  (Stage A modal scoping + Stage B 6-worker pre-display hit-testing), and
+  optional 100%-local Apple Vision OCR fallback on the Neural Engine for opaque
+  canvases and GPU apps. `s` jumps straight to any visible letter or (`Space`)
+  word start. `F` opens the keyboard-shaped grid or bisect box.
+- **Normal mode.** A persistent, Vim-like layer over all of macOS with clear
+  `NORMAL · TEXT` feedback, polymorphic `v` (`HOLD` spatial drag outside text,
+  `VISUAL` selection inside text), and per-app commands (`]t` switches tabs in
+  browsers, Finder, or tmux; `ctrl+w h/j/k/l` moves seamlessly from tmux panes
+  across OS windows).
+- **Native local voice dictation.** Hardware-accelerated **Parakeet Ultra**
+  (INT8 CoreML on Apple Neural Engine, ~100× real-time / ~46 ms per 5 s
+  speech) + **Silero VAD** (`256 ms` chunker) + optional local Ollama
+  (`ministral-3:8b`) bilingual EN/FR cleanup — reusing VoiceInk's local model
+  directory with zero extra resident or floating window
+  ([dictation](docs/dictation.md)).
+- **Terminal hints.** The bundled `tmux`, `wezterm`, and `kitty` plugins label
+  tmux panes (safe in copy-mode, zoomed panes, and popups), wrapped URLs, file
+  paths, and status-bar tabs, plus direct WezTerm/Kitty screens and native AX
+  link extraction in Terminal.app, Ghostty, and iTerm2.
+- **Windows, switcher, scratchpad and tiling.** Universal Switcher (`:ls` /
+  `window switch`) with hold-to-cycle, `Cmd+1..9` instant jump, and hint
+  labels; single-key floating `scratchpad toggle`; unified `ctrl+w h/j/k/l`;
+  full location marks (`m{x}` / `'{x}`) and window-level `ctrl+o`/`ctrl+i`
+  jump-list; unified `[[window_rules]]`; and opt-in AeroSpace-style
+  [tiling](docs/tiling.md).
+- **flashlight + `!claude` & `!chatgpt`.** One command bar over apps (with app
+  icons), browser tabs, tmux windows, open windows, clipboard history, emoji,
+  inline math/currency answers, DuckDuckGo/Kagi bangs, `Cmd+1..9` instant jump,
+  and direct **`!claude` / `!chatgpt` / `!cgpt`** desktop-app prompting —
+  including seamless `Cmd+Space` → `!claude` → `Alt+Space` speak → `Return`
+  voice-to-AI workflow ([flashlight](docs/flashlight.md)).
 - **Status bar, widgets and popups.** tmux-format templates with meters,
   sparklines and shell jobs, fed by system plugins or any command; hover a
   segment for a terminal popup running btop, newsboat or calcurse.
-- **Plugins.** Any program that speaks JSON lines over stdin and stdout; a
-  Rust SDK is included.
+- **Standalone Rust plugins.** Independent zero-`unsafe` Rust binaries built with
+  `#[flash_plugin::main]` and `#[flash_plugin::commands]` (embedding verified
+  `FLSHMETA` v1 manifest metadata), each running in its own Seatbelt-sandboxed
+  OS process over a one-shot `AF_UNIX` binary Protocol v1 socket
+  (`FLASH_PLUGIN_SOCK`, authenticated with `LOCAL_PEERPID`) while keeping the
+  hardened runtime intact everywhere
+  ([plugin performance](docs/plugin-performance.md)).
 
 <!-- Recorded media, listed in docs/assets/README.md, goes here.
 | | |
@@ -138,7 +172,9 @@ scrolls, `/` opens Find and `i` switches to INSERT while you type.*
 -->
 
 Everything reloads live when you save. There is no preferences window; the
-menu-bar icon offers About, Open Configuration, and Quit.
+state-aware menu-bar icon reflects live mode, dictation, and health status with
+a dynamic quick-action menu (mode toggles, Flashlight, dictation, status bar,
+configuration, Help & Inspector, Doctor, updates, Restart, and Quit).
 
 ## How it compares
 
@@ -148,21 +184,22 @@ where they are better and how to move over.
 
 | Area | In Flash | Tools it compares with |
 | --- | --- | --- |
-| Clicking by keyboard | Hints, search, grid, bisect, drag, selection | [Neru](docs/alternatives/neru.md) · [Homerow](docs/alternatives/homerow.md) · [Shortcat](docs/alternatives/shortcat.md) · [Scoot](docs/alternatives/scoot.md) · [Vimac](docs/alternatives/vimac.md) · [Mouseless](docs/alternatives/mouseless.md) · [Wooshy](docs/alternatives/wooshy.md) · [Superkey](docs/alternatives/superkey.md) · [warpd](docs/alternatives/warpd.md) · [Neverclick](docs/alternatives/neverclick.md) · [mousemaster](docs/alternatives/mousemaster.md) |
+| Clicking by keyboard | 3-primitive targeting (`f` + live `/` search + local Vision OCR fallback, `s` text/word jump, `F` grid/bisect), hover-then-rehint, drag, selection | [Neru](docs/alternatives/neru.md) · [Homerow](docs/alternatives/homerow.md) · [Shortcat](docs/alternatives/shortcat.md) · [Scoot](docs/alternatives/scoot.md) · [Vimac](docs/alternatives/vimac.md) · [Mouseless](docs/alternatives/mouseless.md) · [Wooshy](docs/alternatives/wooshy.md) · [Superkey](docs/alternatives/superkey.md) · [warpd](docs/alternatives/warpd.md) · [Neverclick](docs/alternatives/neverclick.md) · [mousemaster](docs/alternatives/mousemaster.md) |
+| Voice dictation | Local Parakeet Ultra (CoreML ANE ~100× RT) + Silero VAD + optional local Ollama `ministral-3:8b`, direct Flashlight insertion | [VoiceInk](docs/alternatives/voiceink.md) · [Superwhisper](docs/alternatives/superwhisper.md) · [MacWhisper](docs/alternatives/macwhisper.md) · [Wispr Flow](docs/alternatives/wispr-flow.md) · [whisper.cpp](docs/alternatives/whisper-cpp.md) |
 | Vim keys everywhere | NORMAL, INSERT, COMMAND and TERMINAL modes across every app | [Vimium](docs/alternatives/vimium.md) · [Surfingkeys](docs/alternatives/surfingkeys.md) · [Tridactyl](docs/alternatives/tridactyl.md) · [Vimium C](docs/alternatives/vimium-c.md) · [Vimari](docs/alternatives/vimari.md) · [kindaVim](docs/alternatives/kindavim.md) · [SketchyVim](docs/alternatives/sketchyvim.md) |
 | Keyboard automation | Mappings to any command or executable, per app, and layers of your own (skhd modes, modal hotkeys) | [Hammerspoon](docs/alternatives/hammerspoon.md) · [Karabiner-Elements](docs/alternatives/karabiner-elements.md) · [skhd](docs/alternatives/skhd.md) · [Hyperkey](docs/alternatives/hyperkey.md) · [Leader Key](docs/alternatives/leader-key.md) · [Keyboard Maestro](docs/alternatives/keyboard-maestro.md) · [BetterTouchTool](docs/alternatives/bettertouchtool.md) |
-| Search and launching | flashlight: apps, tabs, windows, tmux, emoji, math, currency, plugin data | [Raycast](docs/alternatives/raycast.md) · [Alfred](docs/alternatives/alfred.md) · [Spotlight](docs/alternatives/spotlight.md) · [LaunchBar](docs/alternatives/launchbar.md) · [Kando](docs/alternatives/kando.md) |
+| Search and launching | flashlight: apps with icons, tabs, windows, tmux, emoji, math, currency, `!claude`/`!chatgpt` desktop prompting, `Cmd+1..9` jump | [Raycast](docs/alternatives/raycast.md) · [Alfred](docs/alternatives/alfred.md) · [Spotlight](docs/alternatives/spotlight.md) · [LaunchBar](docs/alternatives/launchbar.md) · [Kando](docs/alternatives/kando.md) |
 | Status bar | tmux-format templates fed by plugins, shell jobs and SwiftBar, xbar, i3blocks or waybar scripts | [SketchyBar](docs/alternatives/sketchybar.md) · [SwiftBar](docs/alternatives/swiftbar.md) · [xbar](docs/alternatives/xbar.md) · [Ice](docs/alternatives/ice.md) · [Bartender](docs/alternatives/bartender.md) · [Hidden Bar](docs/alternatives/hidden-bar.md) · [MeetingBar](docs/alternatives/meetingbar.md) · [Itsycal](docs/alternatives/itsycal.md) |
 | Desktop widgets | The same templates, drawn below your windows | [Übersicht](docs/alternatives/uebersicht.md) · [conky](docs/alternatives/conky.md) |
 | Terminal popups | Any TUI in a real PTY under a bar segment | None; Flash shows btop, newsboat or calcurse instead of rebuilding them |
 | System monitoring | Bar values and widgets, thresholds that raise an alert, btop in a popup; no temperature or fan sensors | [iStat Menus](docs/alternatives/istat-menus.md) · [Stats](docs/alternatives/stats.md) · [iStatistica](docs/alternatives/istatistica.md) · [TG Pro](docs/alternatives/tg-pro.md) · [eul](docs/alternatives/eul.md) · [MenuMeters](docs/alternatives/menumeters.md) · [btop](docs/alternatives/btop.md) · [htop](docs/alternatives/htop.md) · [Activity Monitor](docs/alternatives/activity-monitor.md) · [Glances](docs/alternatives/glances.md) · [Netdata](docs/alternatives/netdata.md) · [coconutBattery](docs/alternatives/coconutbattery.md) · [AlDente](docs/alternatives/aldente.md) · [Macs Fan Control](docs/alternatives/macs-fan-control.md) · [Sensei](docs/alternatives/sensei.md) |
-| Window switching | Every window, most recently used first, one hint label per row, `@windows` search; no thumbnails, no hold-to-cycle | [AltTab](docs/alternatives/alttab.md) · [Witch](docs/alternatives/witch.md) · [Contexts](docs/alternatives/contexts.md) · [rcmd](docs/alternatives/rcmd.md) |
+| Window switching | Universal Switcher with hold-to-cycle, hint labels and `Cmd+1..9`, single-key scratchpad, `@windows` search; no thumbnails | [AltTab](docs/alternatives/alttab.md) · [Witch](docs/alternatives/witch.md) · [Contexts](docs/alternatives/contexts.md) · [rcmd](docs/alternatives/rcmd.md) |
 | Clipboard history | `!clip`: pins, images, plain-text paste, terminal-aware paste | [Maccy](docs/alternatives/maccy.md) · [Paste](docs/alternatives/paste.md) · [Clipy](docs/alternatives/clipy.md) · [CopyQ](docs/alternatives/copyq.md) |
-| Window placement | Named positions kept through display changes, rules, directional focus, full screen, and opt-in AeroSpace-style [tiling and workspaces](docs/tiling.md) | [AeroSpace](docs/alternatives/aerospace.md) · [yabai](docs/alternatives/yabai.md) · [Rectangle](docs/alternatives/rectangle.md) · [Amethyst](docs/alternatives/amethyst.md) · [Loop](docs/alternatives/loop.md) · [Magnet](docs/alternatives/magnet.md) · [Moom](docs/alternatives/moom.md) · [Swish](docs/alternatives/swish.md) · [Phoenix](docs/alternatives/phoenix.md) |
-| Plugins | Sandboxed JSON-lines processes in any language, one set for all of the above | Raycast's store, Hammerspoon's Spoons |
+| Window placement | Named positions kept through display changes, unified `[[window_rules]]`, unified `ctrl+w` focus, full location marks, full screen, and opt-in AeroSpace-style [tiling and workspaces](docs/tiling.md) | [AeroSpace](docs/alternatives/aerospace.md) · [yabai](docs/alternatives/yabai.md) · [Rectangle](docs/alternatives/rectangle.md) · [Amethyst](docs/alternatives/amethyst.md) · [Loop](docs/alternatives/loop.md) · [Magnet](docs/alternatives/magnet.md) · [Moom](docs/alternatives/moom.md) · [Swish](docs/alternatives/swish.md) · [Phoenix](docs/alternatives/phoenix.md) |
+| Plugins | Standalone zero-`unsafe` Rust plugin binaries (`flash-plugin` SDK, embedded `FLSHMETA` v1 metadata) in isolated Seatbelt-sandboxed processes over `AF_UNIX` Protocol v1 binary sockets (`FLASH_PLUGIN_SOCK`), plus third-party Rust crates compiled and audited by `RustPluginBuilder` | Raycast's store, Hammerspoon's Spoons |
 
-What Flash will not do: read pixels, run on Linux or Windows, remap
-hardware keys or expand text. The [alternatives index](docs/alternatives/README.md)
+What Flash will not do: record keystrokes, persist or upload screen pixels or
+audio, run on Linux or Windows, remap hardware keys or expand text. The [alternatives index](docs/alternatives/README.md)
 says more, [coming from Linux](docs/alternatives/README.md#coming-from-linux) has a
 page for each i3, Hyprland, rofi or Waybar setup, the [comparison table and FAQ](docs/comparison.md) is the one-screen
 summary, and [troubleshooting](docs/troubleshooting.md) starts with `flash resident doctor`.
@@ -171,12 +208,19 @@ summary, and [troubleshooting](docs/troubleshooting.md) starts with `flash resid
 
 These are design rules, enforced by tests and a guardrail script, not plans.
 
-- **Never read the screen.** No OCR, no Vision, no pixel access. Hints come
-  from the Accessibility tree and window geometry; apps that expose nothing
-  get the keyboard grid instead. `:screenshot screen` runs Apple's `screencapture`
-  straight to the clipboard, and no image passes through Flash.
+- **Never persist or upload screen content or audio.** Accessibility comes
+  first. When an opaque canvas or GPU app exposes no controls, the optional
+  local Apple Vision OCR fallback (`[hints] ocr_fallback`) captures a single
+  activation-only frame into an in-memory `CVPixelBuffer` on the Neural Engine
+  and releases it immediately — never during background refreshes, never under
+  Secure Input or password managers, and never written to disk or sent over the
+  network (and gated on `CGPreflightScreenCaptureAccess()`). Likewise, native
+  dictation keeps audio strictly in RAM and discards it on stop or cancel, and
+  `:screenshot screen` runs Apple's `screencapture` straight to the clipboard.
 - **Never record keys.** One keyboard tap, in one file, decides whether a key
-  is swallowed or passed through. It never logs, stores or sends keystrokes.
+  is swallowed or passed through (plus modifier release strictly while
+  `window switch` is open for hold-to-cycle). It never logs, stores or sends
+  keystrokes, and never requests Input Monitoring.
 - **No SIP changes, no injected code, no helper daemons.** One process,
   autostart through the standard login item, public frameworks plus three
   private interfaces looked up at run time (the Dock's request entry point for
@@ -193,103 +237,119 @@ These are design rules, enforced by tests and a guardrail script, not plans.
   only to an endpoint you configure. The configuration file is the whole
   interface; `flash config check` validates it in CI.
 - **Assemble, don't replace.** When a maintained tool already does the job
-  (btop, newsboat, calcurse), Flash shows it in a popup instead of growing a
+  (btop, newsboat, calcurse, Ollama), Flash connects to it instead of growing a
   copy of it.
 
 ## Privacy
 
-Hints and clicks need Accessibility. Flash never reads screen pixels or asks
-for Input Monitoring, and it sends no analytics, and no telemetry unless you
-point its OpenTelemetry exporter at an endpoint. It checks GitHub daily for
-its own releases (`[app] updates = "off"` stops it).
-Optional features and bundled plugins can request other permissions; every
-prompt, request and file is listed on the [privacy page](docs/privacy.md).
+Hints and clicks need Accessibility. Flash never requests Input Monitoring,
+sends no analytics, and sends no telemetry unless you point its OpenTelemetry
+exporter at an endpoint. It checks GitHub daily for its own releases
+(`[app] updates = "off"` stops it). Optional features and bundled plugins can
+request other permissions; every prompt, request and file is listed on the
+[privacy page](docs/privacy.md).
 
-- **Screen.** Hints come from the Accessibility tree and window geometry. Flash
-  never reads screen pixels. The optional `:screenshot screen` command runs macOS
-  `screencapture` and asks for Screen Recording only when you use it.
+- **Screen.** Accessibility is primary. If you grant Screen Recording, the
+  activation-only `OCRHintSource` fallback (`AppleVisionOCR` on Apple Neural
+  Engine, macOS 14+) can label opaque canvases when Accessibility yields only
+  window chrome — strictly in RAM, released immediately, blocked under Secure
+  Input and password managers, and configurable off via `[hints] ocr_fallback =
+  false`. `:screenshot screen` spawns macOS `screencapture` straight to the
+  clipboard.
+- **Microphone and local AI.** Native [dictation](docs/dictation.md) is off by
+  default. When enabled, Microphone permission is requested on first dictation
+  trigger (never at launch) and hardware capture stops immediately on stop or
+  cancel. CoreML Parakeet Ultra and Silero VAD run locally from
+  `[dictation] model_dir`, and optional Ollama cleanup runs in the sandboxed
+  `polisher` and `ollama` plugins, restricted to loopback
+  (`http://127.0.0.1:11434`) unless you explicitly opt in with
+  `[plugins.ollama] allow_remote = true`.
 - **Keyboard.** One session keyboard tap decides whether to swallow or pass
-  each key. It never records what you type in other apps. Queries submitted
-  in Flash's own command bar are kept in a local history.
+  each key (and observes modifier release strictly while `window switch` is
+  open). It never records what you type in other apps. Queries submitted in
+  Flash's own command bar are kept in a local history.
 - **Other prompts.** Listing browser tabs asks for Automation of that browser.
   The first flashlight search of Notes, Reminders or Contacts asks for
   Automation of Notes, or for Reminders or Contacts access. Showing the next
-  meeting in the bar, or `calendar join`, asks for Calendars access. A
-  command you configure yourself, such as a calendar CLI in a widget, triggers
-  its own prompt, attributed to Flash. Releasing a stuck secure-input flag can
-  also request Automation of its holding app or System Events. Restarting,
-  shutting down, logging out or toggling dark mode through the `system`
-  plugin asks for Automation of System Events, and emptying the Trash for
-  Finder; Flash sends those requests itself, and the four that cannot be
-  undone only after you confirm them.
+  meeting in the bar, or `calendar join`, asks for Calendars access. A command
+  you configure yourself, such as a calendar CLI in a widget, triggers its own
+  prompt, attributed to Flash.
+
+  Releasing a stuck secure-input flag can also request Automation of its
+  holding app or System Events. Restarting, shutting down, logging out or
+  toggling dark mode through the `system` plugin asks for Automation of System
+  Events, and emptying the Trash for Finder; Flash sends those requests
+  itself, and the four that cannot be undone only after you confirm them.
 - **macOS settings.** Flash changes none beyond the menu bar's auto-hide
   while its status bar is on. The [startup commands](docs/startup.md) you
   list (`defaults write`, `killall Dock`) run once at each launch, as you,
   and change exactly what they change.
 - **Network.** By default, `answers` fetches daily exchange rates from the
-  ECB, `searchproviders` downloads DuckDuckGo's public bang list at most
-  once a week when you open the flashlight. Search bangs open the site
-  directly, never through a
-  search engine's redirect. Feeds and remote tmux over SSH are off until you
-  configure them. AI-provider quota reads start only when their status
-  segments are displayed; they use the sign-in Claude Code, Codex or Grok
-  already holds, talk to that provider alone, never refresh or store a
-  token, and what they read is detailed in the privacy inventory.
+  ECB, `searchproviders` downloads DuckDuckGo's public bang list at most once
+  a week when you open the flashlight. Search bangs open the site directly,
+  never through a search engine's redirect. Feeds, local-only Ollama cleanup,
+  and remote tmux over SSH are off until you configure them.
+
+  AI-provider quota reads start only when their status segments are displayed;
+  they use the sign-in Claude Code, Codex or Grok already holds, talk to that
+  provider alone, never refresh or store a token, and what they read is
+  detailed in the privacy inventory.
+
   Configured third-party plugins download their pinned commit from GitHub;
-  browser help serves a local loopback page; the `flash` command's socket is
-  a local file only your account can use, never a network port. The OpenTelemetry receiver
-  (loopback only, memory only) and exporter (to the endpoint you set) are off
-  until you configure them. Disable any plugin with
-  `[plugins] disabled = ["<id>"]`.
-- **Local data.** Clipboard history, command history, ranking data and a copy
-  of your Chrome and Firefox history (for the `browsers` history sources) stay in
-  `~/Library/Application Support/Flash`, readable only by you. Clipboard
-  history skips items that password managers mark as concealed or transient.
+  browser help serves a local loopback page; the `flash` command's socket is a
+  local file only your account can use, never a network port. The
+  OpenTelemetry receiver (loopback only, memory only) and exporter (to the
+  endpoint you set) are off until you configure them. Control enabled official
+  plugins explicitly with `[plugins] enabled = [...]` (or run
+  `flash plugins audit --write` / `flash plugins disable --id=<id>`).
+- **Local data.** Clipboard history, command history, ranking data, full
+  location marks, and a copy of your Chrome and Firefox history (for the
+  `chromium` and `firefox` history sources) stay in
+  `~/Library/Application Support/Flash`,
+  readable only by you. Clipboard history skips items that password managers
+  mark as concealed or transient.
 
 ## Modular, and loaded on demand
 
-Flash is one small resident process plus plugins. Each plugin is a separate
-program with declared capabilities. Most run in a sandbox; plugins that need
-unsandboxed access are listed in the [privacy inventory](docs/privacy.md#plugin-isolation).
-Any plugin can be turned off with one line (`[plugins] disabled = ["feed"]`).
-The surfaces you do not configure do not exist at runtime:
+Flash is a **self-serve modular app**: one small resident process whose
+runtime subsystems are composable lazy `FlashModule`s (`hints`, `normal_mode`,
+`dictation`, `status_bar`, `widgets`, `tiling`, `flashlight`, `clipboard`,
+`plugins`, `monitors`). Only modules demanded by your `flash.toml` (or woken
+on demand by a CLI command) start; everything else stays completely dormant —
+verify live with `flash resident status`.
 
-| You configure | Flash starts | Otherwise |
+Official Rust plugins run on demand as standalone zero-`unsafe` binaries in
+per-plugin Seatbelt sandboxes (keeping macOS Hardened Runtime and strict
+library validation intact across the entire bundle), while declarative data
+packs (`defaults` and `emojis`) load with zero child processes.
+
+| You configure | Flash activates | Otherwise |
 | --- | --- | --- |
-| A hotkey | That one hotkey registration | Nothing registered |
-| `[statusbar] enabled = true` | The bar, its clock and the plugins its template names | No bar polling, the native menu bar untouched |
-| `[widgets.<name>]` | One desktop window per widget per display, its sources | No windows |
-| `[monitors.<name>]` (battery, disk, memory and plugin health are built in) | Its evaluation beside the bar, the plugins and sources its value reads, an alert when it crosses a threshold | Nothing evaluated |
-| A terminal popup | A process when opened; persistent and prewarmed popups start ahead | No PTY |
-| A status plugin named in a template (feed, the AI quotas…) | That plugin, while a visible surface reads it | Not running |
-| A `sysinfo` segment in a template (CPU, memory, disks, network, battery) | That domain's sampling, while a visible surface reads it | No sampling |
-| A command such as `:screenshot screen` | Its plugin on first use | Not running |
-| A mapping that runs a plugin command | That plugin, once launch has settled | Started by its first command |
+| Only `[dictation]` + a toggle hotkey | `dictation` alone (CoreML models + on-demand mic) | Zero AX hint walks, zero clipboard poll, zero plugins |
+| Only a hint hotkey (`mouse target`) | `hints` (plus `tmux`, `wezterm`, or `kitty` if enabled) | No NORMAL mode, no Flashlight, no clipboard poll, no bar |
+| `mode flashlight` (`!claude`, `!chatgpt`, search) | `flashlight`, `clipboard`, and needed catalog plugins | No hints, no NORMAL mode, no dictation, no bar |
+| `[statusbar] enabled = true` | `status_bar`, its clock, and only the plugins its template names | No bar polling, native menu bar untouched |
+| `[widgets.<name>]` | `widgets` (one desktop window per widget per display) | No windows |
+| `[tiling] enabled = true` | `tiling` engine and workspaces | Zero tiling mutations |
+| `[monitors.<name>]` (or default monitors in NORMAL) | `monitors` evaluation beside the bar | Nothing evaluated |
+| A terminal popup | A PTY process when opened (persistent popups start ahead) | No PTY |
 | `:help` or `[debug] http_inspector_enabled` | The local help server | No listener |
-| `[startup] run` (a `defaults write` line, `killall Dock`…) | Those commands, once after launch, in order | Nothing run, no macOS setting touched |
+| `[startup] run` | Those commands, once after launch, in order | Nothing run, no macOS setting touched |
 
-What does start at launch, with any configuration: the Accessibility
-observer for the focused app, so hints are ready before you press the key;
-one on the Dock, so `missioncontrol show` and `hide` know which view is up;
-the keyboard tap that decides which keys Flash swallows; the private socket
-the `flash` command and your scripts reach it through, idle until one
-connects ([IPC protocol](docs/ipc-protocol.md)); the plugins that
-feed hints and search (browsers, terminals and the other catalog sources)
-and `media`, which follows which media apps run,
-from 2 MB to about 30 MB each ([footprint](docs/performance.md#footprint));
-and, until you disable them, the
-built-in [monitors](docs/monitors.md), which keep the `sysinfo` plugin's
-battery and disk figures sampled. The [architecture guide](docs/architecture.md#what-starts-at-launch)
-lists every one with its cost, and `flash resident status` and the `/plugins` help
-page show what is running on your Mac right now.
+See [Getting started](docs/getting-started.md#build-your-own-flash-self-serve-recipes)
+for five minimal, copy-pasteable setups (dictation-only, hints-only, AI command
+bar + voice, status bar + popups, or the full Vim workstation), and
+[runtime ownership](docs/architecture.md#what-starts-at-launch) for what each
+module owns and costs.
 
 ## Status
 
 Flash is used daily by its author on macOS 26 on Apple Silicon. CI builds and
-validates every release as a universal binary with a macOS 13 minimum;
-reports from macOS 13, 14, 15 and Intel Macs are welcome. Every push to
-`main` that passes the full test and plugin gate publishes a build: a tagged
-release when the version changed, the rolling `flash@nightly` cask otherwise.
+validates every release as a universal binary with a macOS 13 minimum; reports
+from macOS 13, 14, 15 and Intel Macs are welcome. Every push to `main` that
+passes the full test and plugin gate publishes a build: a tagged release when
+the version changed, the rolling `flash@nightly` cask otherwise.
+
 Renamed configuration keys get no compatibility shims; `flash config check`
 rejects the old ones, names the command an old name most likely meant, and the
 [changelog](CHANGELOG.md) says what to write instead.
@@ -311,6 +371,7 @@ required checks, and [development](docs/development.md#tasks) lists every task.
 
 - **Using Flash:** [install and update](docs/install.md) ·
   [getting started](docs/getting-started.md) ·
+  [coming from macOS](docs/macos.md) · [coming from Vim](docs/vim.md) ·
   [configuration](docs/configuration.md) ·
   [full default reference](config.default.toml) · [commands](docs/commands.md) ·
   [normal mode](docs/normal-mode.md) · [flashlight](docs/flashlight.md) ·

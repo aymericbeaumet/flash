@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vimium-parity-095</title>
+<style>
+:root { color-scheme: light; }
+body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1f2933; background: #f8fafc; padding: 14px 20px; }
+section { background: #fff; border: 1px solid #d7dee8; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; }
+h2 { margin: 0 0 8px; font-size: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.chip { display: inline-block; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; cursor: pointer; }
+.editable { border: 1px solid #94a3b8; border-radius: 4px; padding: 6px 8px; min-width: 180px; }
+.hidden { display: none; }
+.invisible { visibility: hidden; }
+a { color: #0357b6; }
+</style>
+</head>
+<body>
+  <section>
+    <h2>Native HTML controls</h2>
+    <div class="row">
+      <a href="#link-1">Standard Link</a>
+      <a href="#link-2" role="button">Anchor Role Button</a>
+      <button type="button">Native Button</button>
+      <button type="button" disabled>Disabled Button</button>
+      <input type="text" aria-label="Text Input" placeholder="Text">
+      <input type="search" aria-label="Search Input" placeholder="Search">
+      <input type="checkbox" aria-label="Native Checkbox">
+      <input type="radio" name="grp" aria-label="Radio One">
+      <input type="radio" name="grp" aria-label="Radio Two">
+      <input type="range" aria-label="Volume Slider" min="0" max="100" value="50">
+      <select aria-label="Status Select"><option>Open</option><option>Closed</option></select>
+      <textarea rows="1" cols="14" aria-label="Native Textarea">Note</textarea>
+      <details><summary>Explicit Summary</summary><p>Detail body</p></details>
+      <details><p>Implicit Summary</p></details>
+    </div>
+  </section>
+
+  <section>
+    <h2>ARIA clickable roles (tabindex 0, roving -1, and omitted)</h2>
+    <div class="row">
+      <div class="chip" role="button" tabindex="0">Role Button 0</div>
+      <div class="chip" role="button" tabindex="-1">Role Button -1</div>
+      <div class="chip" role="button">Role Button None</div>
+      <div class="chip" role="link" tabindex="0">Role Link 0</div>
+      <div class="chip" role="link">Role Link None</div>
+      <div class="chip" role="checkbox" aria-checked="false" tabindex="0">Role Checkbox 0</div>
+      <div class="chip" role="checkbox" aria-checked="true">Role Checkbox None</div>
+      <div class="chip" role="radio" aria-checked="false">Role Radio None</div>
+      <div class="chip" role="switch" aria-checked="false" tabindex="0">Role Switch</div>
+      <div class="chip" role="button" aria-disabled="true">Aria Disabled</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Tabs, menus, trees, and listboxes</h2>
+    <div class="row">
+      <div class="row" role="tablist" aria-label="Sections">
+        <div class="chip" role="tab" tabindex="0" aria-selected="true">Tab Active</div>
+        <div class="chip" role="tab" tabindex="-1" aria-selected="false">Tab Inactive</div>
+        <div class="chip" role="tab" aria-selected="false">Tab No Tabindex</div>
+      </div>
+      <div class="row" role="menu" aria-label="Actions">
+        <div class="chip" role="menuitem" tabindex="-1">Menu Item -1</div>
+        <div class="chip" role="menuitem">Menu Item None</div>
+        <div class="chip" role="menuitemcheckbox" aria-checked="true">Menu Check</div>
+        <div class="chip" role="menuitemradio" aria-checked="false">Menu Radio</div>
+      </div>
+    </div>
+    <div class="row" style="margin-top: 8px">
+      <div class="row" role="tree" aria-label="Tree">
+        <div class="chip" role="treeitem" tabindex="0">Tree Active</div>
+        <div class="chip" role="treeitem" tabindex="-1">Tree Child</div>
+      </div>
+      <div class="row" role="listbox" aria-label="Choices">
+        <div class="chip" role="option" tabindex="0" aria-selected="true">Choice A</div>
+        <div class="chip" role="option" tabindex="-1" aria-selected="false">Choice B</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Inline click handlers and contenteditable surfaces</h2>
+    <div class="row">
+      <div class="chip" onclick="void(0)">Onclick Div</div>
+      <span class="chip" onclick="void(0)">Onclick Span</span>
+      <ul style="display:flex;gap:8px;list-style:none;margin:0;padding:0">
+        <li class="chip" onclick="void(0)">Onclick List Item</li>
+      </ul>
+      <div class="editable" contenteditable="true" role="textbox" aria-label="ARIA Textbox Editable">ARIA editable</div>
+      <div class="editable" contenteditable="true" aria-label="Plain Editable True">Plain editable true</div>
+      <div class="editable" contenteditable="" aria-label="Plain Editable Empty">Plain editable empty</div>
+      <div class="chip" role="searchbox" contenteditable="true">Role Searchbox</div>
+      <div class="chip" role="combobox" tabindex="0" aria-expanded="false">Role Combobox</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Hidden and disabled exclusions</h2>
+    <div class="row">
+      <div class="hidden"><button type="button">Display None Button</button></div>
+      <div class="invisible"><a href="#inv">Visibility Hidden Link</a></div>
+      <input type="hidden" value="secret">
+      <button type="button">Visible Footer Action</button>
+    </div>
+  </section>
+</body>
+</html>

@@ -1,0 +1,166 @@
+{
+  "id": "tmux",
+  "name": "tmux",
+  "version": "1.0.0",
+  "description": "Inside terminal emulators, hints tmux panes, links and status tabs, answers the letter-search grid, exposes the tmux window finder and tmux session and window commands, performs core tab, pane, scroll and reload commands on the focused client, and publishes the attached client's session, window and pane.",
+  "detect": {
+    "cli": "tmux"
+  },
+  "sandbox": false,
+  "binary": "flash-plugin-tmux",
+  "settings": {
+    "ssh_hosts": {
+      "type": "string_array",
+      "description": "SSH destinations whose tmux sessions are discovered, as typed and without user@. Empty: no remote discovery."
+    }
+  },
+  "capabilities": [
+    "accessibility",
+    "app_control",
+    "process_table"
+  ],
+  "priority": 20,
+  "only_terminals": true,
+  "hints": {
+    "fallback_on_empty": true
+  },
+  "navigation": [
+    "tmux"
+  ],
+  "status": [
+    "session",
+    "window",
+    "pane"
+  ],
+  "listen": [
+    "core:focus.changed",
+    "core:apps.terminated",
+    "core:session.opened",
+    "core:ax.changed"
+  ],
+  "sources": [
+    {
+      "name": "tmux.windows",
+      "type": "terminals",
+      "kind": "locations",
+      "priority": "important",
+      "default_icon": {
+        "kind": "terminal"
+      }
+    }
+  ],
+  "commands": [
+    {
+      "command": "tmux",
+      "subcommand": "session",
+      "description": "Switch the active tmux client to a session by name and raise its terminal.",
+      "args": [
+        {
+          "name": "name",
+          "type": "string",
+          "positional": true,
+          "required": true,
+          "description": "The session to switch to"
+        }
+      ]
+    },
+    {
+      "command": "tmux",
+      "subcommand": "window",
+      "description": "Switch the active tmux client to a session:window target and raise its terminal.",
+      "args": [
+        {
+          "name": "target",
+          "type": "string",
+          "positional": true,
+          "required": true,
+          "description": "The window, as session:index"
+        }
+      ]
+    },
+    {
+      "command": "tab",
+      "subcommand": "select"
+    },
+    {
+      "command": "tab",
+      "subcommand": "next"
+    },
+    {
+      "command": "tab",
+      "subcommand": "previous"
+    },
+    {
+      "command": "tab",
+      "subcommand": "first"
+    },
+    {
+      "command": "tab",
+      "subcommand": "last"
+    },
+    {
+      "command": "tab",
+      "subcommand": "new"
+    },
+    {
+      "command": "tab",
+      "subcommand": "close",
+      "confirm": "Close this tmux window?"
+    },
+    {
+      "command": "tab",
+      "subcommand": "move_previous"
+    },
+    {
+      "command": "tab",
+      "subcommand": "move_next"
+    },
+    {
+      "command": "pane",
+      "subcommand": "next"
+    },
+    {
+      "command": "pane",
+      "subcommand": "previous"
+    },
+    {
+      "command": "pane",
+      "subcommand": "focus"
+    },
+    {
+      "command": "pane",
+      "subcommand": "split_vertical"
+    },
+    {
+      "command": "pane",
+      "subcommand": "split_horizontal"
+    },
+    {
+      "command": "pane",
+      "subcommand": "close",
+      "confirm": "Close this tmux pane?"
+    },
+    {
+      "command": "scroll",
+      "subcommand": "top"
+    },
+    {
+      "command": "scroll",
+      "subcommand": "bottom"
+    },
+    {
+      "command": "app",
+      "subcommand": "reload"
+    }
+  ],
+  "help": {
+    "topics": [
+      {
+        "name": "tmux",
+        "title": "tmux",
+        "summary": "tmux pane, link and status-bar hints, window finder, commands and status segments.",
+        "body": "# tmux\n\nInside any declared terminal emulator, this bundled plugin provides tmux pane, link and status-bar hints (`f` / `F`), the `s` letter-search text grid, the `@terminals` window finder (`tmux.windows`), the `tmux session` and `tmux window` commands, and the `flash.tmux.session`, `flash.tmux.window` and `flash.tmux.pane` status segments.\n\nIt also performs core `tab`, `pane`, `scroll` and `app reload` commands directly on the focused tmux client (closing a window or pane asks first via `confirm`). When no tmux client owns the focused terminal window, hints fall through (`fallback_on_empty`) to terminal-specific providers (`wezterm`, `kitty`) or Accessibility.\n\nRemote tmux discovery over SSH is opt-in through `[plugins.tmux] ssh_hosts`; without it, no SSH connections are opened.\n"
+      }
+    ]
+  }
+}

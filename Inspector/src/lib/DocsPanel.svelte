@@ -6,19 +6,8 @@
   import DocsNotice from "./DocsNotice.svelte";
   import { renderMarkdown } from "./markdown";
   import type { RenderContext, Rendered } from "./markdown-tree";
-  import {
-    bodyHash,
-    freshNotice,
-    freshness,
-    loadSeen,
-    markAllSeen,
-    markSeen,
-    readingKey,
-    type SeenGuides,
-  } from "./reading";
   import { router } from "./router.svelte";
   import { parseRoute, paths } from "./routes";
-  import { toasts } from "./toasts.svelte";
   import type { DocTopic } from "./types";
 
   /**
@@ -28,8 +17,6 @@
    * path.
    */
   let { param, docs = [] }: { param: string; docs?: DocTopic[] } = $props();
-
-  let seen = $state<SeenGuides | null>(loadSeen());
 
   const normalize = (text: string) => text.trim().toLowerCase();
   const matches = (doc: DocTopic, name: string) => normalize(doc.name) === normalize(name);
@@ -78,9 +65,6 @@
   });
   const markdown = $derived(page?.markdown ?? topic?.body ?? "");
   const minutes = $derived(readingMinutes(markdown));
-  /** Pages new or changed since this browser last read them; the resident's help only. */
-  const reading = $derived(docsStore.readable(docs));
-  const fresh = $derived(freshness(reading, seen));
   const helpCommand = $derived(
     topic ? `flash help show --topic='${topic.name.replaceAll("'", "'\\''")}'` : "",
   );
@@ -89,49 +73,13 @@
     if (page && manual && rendered) return pageArticle(manual, page, rendered);
     if (!topic || !rendered) return undefined;
     return {
-      crumbs: [{ label: "Documentation", href: paths.docs() }, { label: "Plugin guides" }],
+      crumbs: [{ label: "Plugin guides" }],
       title: topic.title,
       summary: topic.summary,
-      up: { href: paths.docs(), title: "Documentation" },
+      up: { href: paths.docs(), title: "Overview" },
     };
   });
-  const current = $derived(
-    page
-      ? { name: page.path, hash: page.hash }
-      : topic
-        ? { name: topic.name, hash: bodyHash(topic.body) }
-        : undefined,
-  );
 
-  const currentLabel = $derived(
-    article
-      ? `${article.crumbs[article.crumbs.length - 1].label} · ${article.title}`
-      : "Documentation",
-  );
-
-  // The first visit records every page as seen: badges mark what changes
-  // from here on. Opening a page acknowledges its current text.
-  $effect(() => {
-    if (!reading.length) return;
-    if (!seen) {
-      seen = markAllSeen(reading);
-      return;
-    }
-    if (current && fresh.get(current.name)) seen = markSeen(current, seen);
-  });
-  // While anything is new or updated, a toast says what the ✨ marks. It
-  // closes when the last fresh page is opened, on Mark all as read, and with
-  // this view; a dismissal holds until the documentation changes again.
-  const noticeKey = $derived(fresh.size ? readingKey(reading) : "");
-  $effect(() => {
-    if (!noticeKey) return;
-    const id = toasts.show(
-      freshNotice(noticeKey, () => {
-        seen = markAllSeen(reading);
-      }),
-    );
-    return () => toasts.close(id);
-  });
   // An alias settles on its page's path, keeping the anchor.
   $effect(() => {
     if (!page || page.path === param.replace(/^\/+|\/+$/g, "")) return;
@@ -139,18 +87,11 @@
   });
 </script>
 
-<DocsLayout
-  index={manual}
-  guides={docs}
-  active={page?.path ?? topic?.name}
-  {fresh}
-  label={currentLabel}
->
+<DocsLayout>
   {#if article && rendered}<Article
       {article}
       {rendered}
       {minutes}
-      fresh={current && fresh.get(current.name)}
       help={topic ? helpCommand : undefined}
     />
   {:else}<DocsNotice

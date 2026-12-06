@@ -93,10 +93,13 @@ run = "./Scripts/build-tmux-oracle.sh"
 description = "Build, validate and zip the clean universal release bundle (build/Flash.app, build/Flash.zip)"
 run = "./Scripts/build.sh --release"
 
-[tasks."generate:otlp"]
-description = "Regenerate the OTLP types in Sources/FlashOTLP from the pinned opentelemetry-proto"
-tools = { protoc = "36.2" }
-run = "./Scripts/generate-otlp.sh"
+[tasks."build:protocol"]
+description = "Generate Protocol v1 IR and Swift/Rust wire bindings from protocol/v1.json"
+run = "python3 -I Scripts/generate-protocol.py --ir protocol/ir.json --swift Sources/flash/Plugins/Generated/ProtocolV1.swift --rust Plugins/sdk/flash-plugin/src/generated.rs"
+
+[tasks."build:emojis"]
+description = "Compile Resources/emojis tables into the bundled AOT Sources/flash/Resources/emojis.json catalog"
+run = "python3 -I Scripts/build-emojis.py"
 
 [tasks."update:bangs"]
 description = "Refresh the searchproviders plugin's vendored Kagi bang snapshot (-- <commit>: pin one)"
@@ -144,9 +147,9 @@ description = "Run the plugin gate: Rust lint, units and dev builds (-- --lane l
 run = "./Scripts/test-plugins.sh"
 
 [tasks."test:plugin"]
-description = "Run one plugin crate's cargo tests: mise run test:plugin <id> (a directory under Plugins/)"
-usage = 'arg "<id>" help="Plugin directory under Plugins/, such as terminals or _flash_plugin_rust"'
-run = 'cd "Plugins/${usage_id}" && cargo test --workspace --locked'
+description = "Run one plugin crate's cargo tests in the shared Plugins workspace: mise run test:plugin <package>"
+usage = 'arg "<id>" help="Workspace package under Plugins/ (e.g. flash_plugin or flash-plugin-terminals)"'
+run = 'cargo test --manifest-path Plugins/Cargo.toml -p "${usage_id}" --locked'
 
 [tasks."fmt:inspector"]
 description = "Format the help UI sources in place (prettier)"

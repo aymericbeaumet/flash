@@ -4,12 +4,13 @@
 with a powerful and compact configuration syntax": it grabs keys and mouse
 buttons from the X server and runs each binding's command "via SHELL -c
 COMMAND", with chord chains, brace expansion, and prefixes that fire on
-release or replay the key to the app. It is BSD-2-Clause C for X11 on Linux
-and the BSDs, about 2,900 stars, 0.6.3 in September 2025, and the usual
-keyboard half of a [bspwm](bspwm.md) setup. It does not run on macOS, where
-skhd is the closest daemon ([skhd](skhd.md)). Flash
-binds chords too, and its NORMAL sequences and [layers](../layers.md) are
-where sxhkd's chains go.
+release or replay the key to the app.
+
+It is BSD-2-Clause C for X11 on Linux and the BSDs, about 2,900 stars, 0.6.3
+in September 2025, and the usual keyboard half of a [bspwm](bspwm.md) setup.
+It does not run on macOS, where skhd is the closest daemon ([skhd](skhd.md)).
+Flash binds chords too, and its NORMAL sequences and [layers](../layers.md)
+are where sxhkd's chains go.
 
 | | sxhkd | Flash |
 | --- | --- | --- |

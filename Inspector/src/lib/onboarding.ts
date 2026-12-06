@@ -1,15 +1,8 @@
 import { paths } from "./routes.ts";
 import type { InspectorState, MappingRow } from "./types.ts";
 
-/** Manual pages the homepage can mark read. Opening the page does it; Flash never sees the list. */
-export const guideTopics = ["getting-started", "hints", "normal-mode", "configuration"] as const;
-
-export type GuideTopic = (typeof guideTopics)[number];
-
-const readKey = "flash.help.read-guides";
-
 export type StepStatus = "done" | "todo" | "attention" | "waiting";
-export type StepSection = "setup" | "read" | "configure" | "further";
+export type StepSection = "setup" | "configure" | "further";
 
 export interface Step {
   id: string;
@@ -22,8 +15,6 @@ export interface Step {
   href?: string;
   hrefLabel?: string;
   snippet?: string;
-  /** Set on read-steps so the page can toggle the browser mark. */
-  guide?: GuideTopic;
 }
 
 export interface OnboardingSection {
@@ -47,49 +38,7 @@ export interface Onboarding {
   sections: OnboardingSection[];
 }
 
-export function isGuideTopic(topic: string): topic is GuideTopic {
-  return (guideTopics as readonly string[]).includes(topic);
-}
-
-export function loadReadGuides(): Set<string> {
-  try {
-    if (typeof localStorage === "undefined") return new Set();
-    const parsed = JSON.parse(localStorage.getItem(readKey) ?? "[]") as unknown;
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(
-      parsed.filter((item): item is string => typeof item === "string" && isGuideTopic(item)),
-    );
-  } catch {
-    return new Set();
-  }
-}
-
-function storeReadGuides(ids: Set<string>) {
-  if (typeof localStorage === "undefined") return;
-  localStorage.setItem(readKey, JSON.stringify([...ids].filter(isGuideTopic).sort()));
-}
-
-/** Remember that this browser opened a tracked guide. Unknown topics are ignored. */
-export function markGuideRead(topic: string) {
-  if (!isGuideTopic(topic)) return;
-  const ids = loadReadGuides();
-  if (ids.has(topic)) return;
-  ids.add(topic);
-  storeReadGuides(ids);
-}
-
-export function markGuideUnread(topic: string) {
-  if (!isGuideTopic(topic)) return;
-  const ids = loadReadGuides();
-  if (!ids.delete(topic)) return;
-  storeReadGuides(ids);
-}
-
-export function buildOnboarding(
-  state: InspectorState,
-  connected: boolean,
-  read: ReadonlySet<string>,
-): Onboarding {
+export function buildOnboarding(state: InspectorState, connected: boolean): Onboarding {
   const known = state.snapshot_at_unix_ms != null;
   const rows = state.mappings?.rows ?? [];
   const runtime = state.runtime;
@@ -103,32 +52,6 @@ export function buildOnboarding(
       runtime?.config_path,
       runtime?.config_error,
       hasUserOverride(state.config_sources),
-    ),
-  ];
-  const readSteps: Step[] = [
-    guideStep(
-      "getting-started",
-      "Read Getting started",
-      "One shortcut, then the grid, search, and NORMAL mode.",
-      read,
-    ),
-    guideStep(
-      "hints",
-      "Read hints",
-      "Labels, clicks, and what to do when an app draws nothing.",
-      read,
-    ),
-    guideStep(
-      "normal-mode",
-      "Read NORMAL mode",
-      "How keys are captured, and how you type again.",
-      read,
-    ),
-    guideStep(
-      "configuration",
-      "Read configuration",
-      "The TOML file, layers, and what a save applies.",
-      read,
     ),
   ];
   const configure: Step[] = [
@@ -170,10 +93,10 @@ export function buildOnboarding(
     mappingStep(known, rows, {
       id: "bigram",
       section: "further",
-      title: "Jump to a letter",
-      match: (row) => row.action.startsWith("flash mouse bigram"),
-      done: "Type the two letters you see. The defaults bind this to s in NORMAL.",
-      missing: "No key runs flash mouse bigram. In NORMAL the default is s.",
+      title: "Jump to text",
+      match: (row) => row.action.startsWith("flash mouse text"),
+      done: "Type the character you see, or Space for word starts. The defaults bind this to s in NORMAL.",
+      missing: "No key runs flash mouse text. In NORMAL the default is s.",
       href: paths.docs("hints"),
       hrefLabel: "Hints",
     }),
@@ -189,12 +112,6 @@ export function buildOnboarding(
       steps: setup,
     },
     {
-      id: "read",
-      title: "Read next",
-      intro: "Opening a guide from here marks it read in this browser. Flash does not store that.",
-      steps: readSteps,
-    },
-    {
       id: "configure",
       title: "Make it yours",
       intro: "Saved mappings and the status bar, read from the running configuration.",
@@ -207,7 +124,7 @@ export function buildOnboarding(
       steps: further,
     },
   ];
-  const tracked = [...setup, ...readSteps, ...configure];
+  const tracked = [...setup, ...configure];
   const scored = known ? tracked : [];
   const settled = scored.filter((step) => step.status !== "waiting");
   const done = settled.filter((step) => step.status === "done").length;
@@ -256,8 +173,7 @@ function lede(
   if (blockers > 0) {
     return `${done} of ${total} checklist items are done. ${blockers === 1 ? "One item needs" : `${blockers} items need`} attention.`;
   }
-  if (done === total)
-    return "Permissions, guides, and the recommended setup are all in place on this Mac.";
+  if (done === total) return "Permissions and the recommended setup are all in place on this Mac.";
   return `${done} of ${total} checklist items are already done on this Mac.`;
 }
 
@@ -430,26 +346,6 @@ function configStep(
     paths.docs("configuration"),
     "Configuration",
   );
-}
-
-function guideStep(
-  topic: GuideTopic,
-  title: string,
-  body: string,
-  read: ReadonlySet<string>,
-): Step {
-  const done = read.has(topic);
-  return {
-    id: `read-${topic}`,
-    section: "read",
-    title,
-    evidence: done ? "Opened in this browser." : "Not opened from this browser yet.",
-    body,
-    status: done ? "done" : "todo",
-    href: paths.docs(topic),
-    hrefLabel: "Open the page",
-    guide: topic,
-  };
 }
 
 interface MappingSpec {
@@ -635,7 +531,7 @@ function pluginsStep(known: boolean, plugins: NonNullable<InspectorState["plugin
       "done",
       "Plugins are healthy",
       `${running.length} running.`,
-      "Plugins add catalogs, actions, status values, and answers. Disable one with [plugins] disabled.",
+      "Plugins add catalogs, actions, status values, and answers. Run `flash plugins audit --write` or edit `[plugins] enabled`.",
       paths.docs("plugins"),
       "Plugins",
     );
@@ -653,7 +549,7 @@ function pluginsStep(known: boolean, plugins: NonNullable<InspectorState["plugin
 }
 
 function widgetsStep(known: boolean, config: Record<string, unknown> | null): Step {
-  const snippet = `[widgets.cpu]\nanchor = "top_right"\nfont_size = 16\ntemplate = "CPU #[meter=20]#{flash.plugin.sysinfo.cpu_percent}#[nometer] #{flash.plugin.sysinfo.cpu_percent}%%"`;
+  const snippet = `[widgets.cpu]\nanchor = "top_right"\nfont_size = 16\ntemplate = "CPU #[meter=20]#{flash.sysinfo.cpu_percent}#[nometer] #{flash.sysinfo.cpu_percent}%%"`;
   const names = enabledNames(record(config?.widgets));
   if (!known) {
     return step(

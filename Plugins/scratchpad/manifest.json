@@ -1,0 +1,39 @@
+{
+  "id": "scratchpad",
+  "name": "Scratchpad",
+  "version": "1.0.0",
+  "description": "Toggle any app as a centered floating drop-down window on the active screen.",
+  "detect": "universal",
+  "binary": "flash-plugin-scratchpad",
+  "capabilities": [
+    "windows",
+    "app_control"
+  ],
+  "commands": [
+    {
+      "command": "scratchpad",
+      "subcommand": "toggle",
+      "description": "Toggle a floating drop-down app window centered on the active screen",
+      "args": [
+        {
+          "name": "app",
+          "type": "string",
+          "required": true,
+          "description": "App name or bundle ID"
+        },
+        {
+          "name": "width",
+          "type": "string",
+          "required": false,
+          "description": "Width percentage (default 78%)"
+        },
+        {
+          "name": "height",
+          "type": "string",
+          "required": false,
+          "description": "Height percentage (default 78%)"
+        }
+      ]
+    }
+  ]
+}

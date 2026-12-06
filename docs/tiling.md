@@ -3,24 +3,26 @@
 Flash can tile windows the way [AeroSpace](alternatives/aerospace.md) does:
 each workspace is a tree of windows laid out in containers, every display
 shows one workspace, and the windows of the others are moved off screen.
-It runs inside the resident, through Accessibility, with no SIP change and
-no extra process. It is off by default.
+It runs in the opt-in, Seatbelt-sandboxed `tiling` plugin over the host
+`host.windows` HAL, with no SIP change and automatic crash-safe unparking.
+It is off by default (`detect = "opt_in"`).
 
 ```toml
-[tiling]
-enabled = true
-workspaces = ["1", "2", "3", "4"]
+[plugins]
+enabled = ["tiling"] # alongside your other enabled plugins
 
-[tiling.gaps]
-inner = 8
-outer = 8
+[plugins.tiling]
+workspaces = ["1", "2", "3", "4"]
+gap_inner = 8
+gap_outer = 8
 ```
 
-Saving the file starts tiling: every window Flash's window catalog knows
-joins the workspace its display shows and takes a tile there. Turning it off
-again, or quitting Flash, brings every hidden window back on screen. Run
-`flash config check` to validate the section; `config.default.toml` lists
-every key.
+Enabling `"tiling"` (or running `flash plugins enable --id=tiling`) starts
+tiling: every window Flash's window catalog knows joins the workspace its
+display shows and takes a tile there. Disabling or unloading `tiling`,
+or quitting Flash, brings every hidden window back on screen automatically.
+Run `flash config check` to validate the settings; `config.default.toml`
+lists every key.
 
 No key is bound by default. The [layer](layers.md) below is a starting
 point, entered with `alt+t` and left with Escape:
@@ -88,17 +90,18 @@ Moving focus is `window focus --direction=`, which reads the windows' frames
 ([windows](windows.md)), so it crosses containers and displays the way the
 tiles look. Windows on hidden workspaces are never its targets.
 
-`[tiling.gaps]` sets `inner` (between windows) and `outer` (to the edges of
-the usable frame, the Dock and the [status bar](statusbar.md) band left out);
-`inner_horizontal`, `inner_vertical`, `outer_left`, `outer_right`,
-`outer_top` and `outer_bottom` override one side. Each is 0–200 points.
+`[plugins.tiling]` gap keys `gap_inner` (between windows) and `gap_outer` (to
+the edges of the usable frame, the Dock and the [status bar](statusbar.md) band
+left out) set uniform gaps; `gap_inner_horizontal`, `gap_inner_vertical`,
+`gap_outer_left`, `gap_outer_right`, `gap_outer_top` and `gap_outer_bottom`
+override one side. Each is 0–200 points.
 
 ## Workspaces
 
 Every display shows one workspace. `workspaces` lists the ones always
-offered, in order, for `#{flash.workspaces}` and `workspace next`; others
-are made by `workspace switch --name=<name>` and dropped once they are
-empty and hidden. A name is one word, at most 32 characters.
+offered, in order, for `#{flash.tiling.workspaces}` and `workspace next`;
+others are made by `workspace switch --name=<name>` and dropped once they
+are empty and hidden. A name is one word, at most 32 characters.
 
 | Command | What it does |
 | --- | --- |
@@ -109,25 +112,25 @@ empty and hidden. A name is one word, at most 32 characters.
 | `workspace move_to_monitor --direction=<next\|previous>` | Shows the focused workspace on the next or previous display, swapping it with the one shown there; a pinned workspace stays put |
 | `workspace list` | One line per workspace: its name, its window count, the display showing it, `*` on the focused one |
 
-`[tiling.monitors]` pins a workspace to one display: `"main"`, `"secondary"`
-(the first other display, left to right), or a display's number from 1,
-counted left to right:
+`[plugins.tiling] monitors` pins a workspace to one display with
+`"<workspace>=<target>"` entries (`"main"`, `"secondary"` — the first other
+display, left to right — or a display's number from 1, counted left to right):
 
 ```toml
-[tiling.monitors]
-"9" = "secondary"
-"web" = 1
+[plugins.tiling]
+monitors = ["9=secondary", "web=1"]
 ```
 
-macOS has no API for a third-party app to switch or create Spaces without
-SIP changes, so Flash emulates workspaces as AeroSpace does: the windows of a
-hidden workspace are moved off the bottom-right corner of the display it
-was last shown on, with their size kept, or off the bottom-left corner when
-another display lies beyond the bottom-right. macOS keeps a sliver of every
-window on screen, about a point here; arrange displays so each has a free
-bottom corner, and a Dock that hides at the bottom covers the sliver. An app
-that pulls its parked window back on screen gets it parked again once;
-one that insists keeps it there.
+macOS has no API for a third-party app to switch or create Spaces without SIP
+changes, so Flash emulates workspaces as AeroSpace does: the windows of a
+hidden workspace are moved off the bottom-right corner of the display it was
+last shown on, with their size kept, or off the bottom-left corner when
+another display lies beyond the bottom-right.
+
+macOS keeps a sliver of every window on screen, about a point here; arrange
+displays so each has a free bottom corner, and a Dock that hides at the bottom
+covers the sliver. An app that pulls its parked window back on screen gets it
+parked again once; one that insists keeps it there.
 
 Focusing a hidden window (Command-Tab, `window switch`, a click in the Dock)
 shows its workspace on its pinned display or the focused one, as in
@@ -149,35 +152,37 @@ Dialogs, sheets and other windows that are not `AXStandardWindow` float:
 Flash keeps them in their workspace, hides and shows them with it, and never
 resizes them. `tile float` floats a tiled window or tiles a floating one.
 
-`[[tiling.rules]]` decide for a new window, the first match winning:
+`[[window_rules]]` decide for a new window, the first match winning:
 
 ```toml
-[[tiling.rules]]
+[[window_rules]]
 bundle_id = "com.apple.finder"
 title_contains = "Info"   # optional, letter case ignored
 float = true
 
-[[tiling.rules]]
+[[window_rules]]
 bundle_id = "com.tinyspeck.slackmacgap"
 workspace = "chat"
 ```
 
-A rule applies once, when Flash first sees the window, like the
+A rule matches by any combination of `bundle_id`, `app`, `title_contains`,
+`role` and `subrole`, and can set `float`, `workspace`, `layout` (`"tiles"` or
+`"accordion"`), and placement (`position` or `x`/`y`/`width`/`height`, `screen`).
+A rule applies once, when Flash first sees the window, like
 [placement rules](windows.md#place-windows-as-they-appear), so a window that
 sets its title late may miss a `title_contains` rule. While tiling is on,
-`[[window_rules]]` and window layout tracking stand aside: tiling owns where
-windows go.
+tiling owns where tiled windows go; floating rules can also specify a placement.
 
 ## The mouse and other tools
 
-Dragging a tiled window by hand and letting go with the pointer over
-another tile of its workspace swaps the two, as yabai's
-`mouse_drop_action swap` does; letting go on another display moves it to
-the workspace shown there. Anywhere else, once the mouse button is up, it
-goes back to its tile. The drop is judged by where the pointer is when the
-button comes up, against the tiles as they were laid out, so a window
-dropped on its own tile, in a gap, or on a sibling of its accordion stays
-put.
+Dragging a tiled window by hand and letting go with the pointer over another
+tile of its workspace swaps the two, as yabai's `mouse_drop_action swap` does;
+letting go on another display moves it to the workspace shown there. Anywhere
+else, once the mouse button is up, it goes back to its tile.
+
+The drop is judged by where the pointer is when the button comes up, against
+the tiles as they were laid out, so a window dropped on its own tile, in a
+gap, or on a sibling of its accordion stays put.
 
 A tiled window resized by hand keeps the edge you dragged: the split that
 edge sits on moves, the window across it giving or taking the difference,
@@ -193,15 +198,16 @@ fight over the same windows: run one.
 
 ## The bar and plugins
 
-`#{flash.workspace}` is the focused workspace and `#{flash.workspaces}` every
-listed one, space separated; both are empty while tiling is off.
+`#{flash.tiling.workspace}` is the focused workspace and
+`#{flash.tiling.workspaces}` every listed one, space separated; both are
+empty while the `tiling` plugin is disabled.
 
 ```toml
 [statusbar]
-template = "#[align=left]#[pill] #{flash.workspace} #[nopill] #{flash.workspaces}#[align=right]%H:%M"
+template = "#[align=left]#[pill] #{flash.tiling.workspace} #[nopill] #{flash.tiling.workspaces}#[align=right]%H:%M"
 ```
 
-Plugins and [monitors](monitors.md) that listen for `core:workspace.changed`
+Plugins and [monitors](monitors.md) that listen for `tiling:workspace.changed`
 receive `{workspace, previous?, workspaces}` whenever the focused workspace
 changes, the equivalent of AeroSpace's `exec-on-workspace-change` and
 yabai's `space_changed` signal.
@@ -213,32 +219,34 @@ yabai's `space_changed` signal.
 | Layout model | i3-like tree: tiles and accordion, h/v | bsp, stack, float per Space | AeroSpace's tree: tiles and accordion, h/v |
 | Normalization | Flatten one-child containers, opposite orientation | Not a tree of containers | The same two rules, always on |
 | Workspaces | Emulated, windows parked in a bottom corner | Native Spaces | Emulated, parked in a bottom corner |
-| Multi-monitor | One workspace pool, `workspace-to-monitor-force-assignment` | Spaces per display | One pool, `[tiling.monitors]` (main, secondary, index) |
-| Floating | Dialog heuristics, `on-window-detected` | `yabai -m rule` | Non-standard windows, `[[tiling.rules]]` |
-| Gaps | `gaps.inner.*`, `gaps.outer.*` | `window_gap`, padding | `[tiling.gaps]` |
+| Multi-monitor | One workspace pool, `workspace-to-monitor-force-assignment` | Spaces per display | One pool, `[plugins.tiling] monitors` (main, secondary, index) |
+| Floating | Dialog heuristics, `on-window-detected` | `yabai -m rule` | Non-standard windows, `[[window_rules]]` |
+| Gaps | `gaps.inner.*`, `gaps.outer.*` | `window_gap`, padding | `[plugins.tiling] gap_inner*` / `gap_outer*` |
 | Binding modes | `[mode.*.binding]` | skhd modes | [Layers](layers.md) |
-| Workspace events | `exec-on-workspace-change` | Signals | `core:workspace.changed`: monitors, `flash events watch` |
-| Bar | External (SketchyBar) | External | Built in: `#{flash.workspace}` |
+| Workspace events | `exec-on-workspace-change` | Signals | `tiling:workspace.changed`: monitors, plugins |
+| Bar | External (SketchyBar) | External | Built in: `#{flash.tiling.workspace}` |
 | CLI | `aerospace …` | `yabai -m …` | `flash tile …`, `flash workspace …` |
 | Mouse | Drag to move between monitors | Modifier drag and resize, drop to swap | Drag between displays, drop on a tile to swap, resize by edge |
 
 ### Out of scope, and why
 
 - **Anything yabai needs SIP for**: creating, moving or destroying Spaces,
-  window shadows, opacity, animations, scratchpads, window layers, sticky
-  windows and arbitrary picture-in-picture. Those come from a scripting
-  addition injected into Dock.app with System Integrity Protection partly
-  off; Flash runs on a stock, managed Mac and never asks for that.
+  window shadows, opacity, animations, window layers, sticky windows and
+  arbitrary picture-in-picture. Those come from a scripting addition injected
+  into Dock.app with System Integrity Protection partly off; Flash runs on a
+  stock, managed Mac and never asks for that. (For drop-down scratchpads, use
+  Flash's [`scratchpad toggle`](windows.md#single-key-floating-scratchpad)
+  plugin command, which works without SIP.)
 - **Tiling native Spaces.** Accessibility lists only the active Space's
   windows and no public API moves a window between Spaces, so a workspace is
   Flash's own, as in AeroSpace. One native Space per display works best;
   windows on other Spaces join once Flash sees them.
-- **Reading pixels.** Flash never captures the screen, so there are no
-  window thumbnails or animated transitions drawn from window contents.
-- **A second process.** The CLI is the resident's `flash` command, over the
-  resident's one [socket](ipc-protocol.md) like every other command;
-  `flash events watch --name=core:workspace.changed` streams the workspace
-  changes yabai's signals and AeroSpace's `exec-on-workspace-change` report.
+- **Window thumbnails and capture-driven animations.** Flash never captures
+  window thumbnails for the switcher or animated transitions (local OCR is
+  strictly activation-only for opaque hint fallback).
+- **External scripting daemons.** The CLI is the resident's `flash` command,
+  over the resident's one [socket](ipc-protocol.md) like every other command;
+  the `tiling` plugin emits `tiling:workspace.changed` on the host event bus.
 
 ## Limits
 
@@ -248,8 +256,6 @@ yabai's `space_changed` signal.
   tiling a window, or use `tile fullscreen`.
 - Mission Control shows parked windows small, at the display's corner;
   "Group windows by application" in Mission Control's settings helps.
-- Restarting Flash forgets the trees: windows tile again in the order the
-  catalog lists them.
 - A hidden app's windows (Command-H) keep their tiles, leaving the space
   empty until the app is shown again; a minimized window leaves its tile and
   takes a new one when it comes back.
@@ -259,29 +265,27 @@ yabai's `space_changed` signal.
 These are planned, in roughly this order:
 
 - **Modifier-drag move and resize** as in yabai, from anywhere in a window.
-- **Persistence across restarts**: each workspace's tree and which display
-  showed it, saved on quit and matched to windows by app and title on launch.
 - **Per-display gaps** (AeroSpace's `monitor.<pattern>` values) and
   accordion padding per workspace.
 - **`workspace summon`** (bring a workspace to the focused display from
   another) and **focus follows mouse**.
 - **Window queries**: `workspace list --format=json` with each workspace's
   windows, for scripts.
-- **One window catalog**: the window switcher and display recovery read
-  their own snapshots today; tiling already reads the navigation catalog,
-  and the other two should too.
 
 ## Keeping layouts across restarts
 
-With `[tiling] persist = true` (the default), Flash saves workspace trees,
-weights, floating windows and display assignments in
-`~/Library/Application Support/Flash/tiling.json`. It restores windows by app
-and window number, falling back to a title hash and the nearest previous frame
-when an app has restarted. Unmatched windows join the workspace shown on their
-display. Explicit placement and floating rules take precedence.
+With `[plugins.tiling] persist = true` (the default), the `tiling` plugin saves
+workspace trees, weights, floating windows and display assignments in
+`~/Library/Application Support/Flash/Plugins/data/tiling/tiling.json` (migrating
+any legacy `~/Library/Application Support/Flash/tiling.json` automatically). It
+restores windows by app and window number, falling back to a title hash and the
+nearest previous frame when an app has restarted. Unmatched windows join the
+workspace shown on their display. Explicit placement and floating rules take
+precedence.
 
 As windows arrive, the stored split takes shape again. A tile command or manual
 move/resize ends restoration for that workspace, preserving the new layout.
-Writes are atomic, private, and coalesced on the window layout queue. A malformed
-file is ignored. Set `persist = false` to stop saving and remove the saved layout.
-Tiling itself stays off until you set `enabled = true`.
+Writes are atomic (`0600`), private, and debounced on the host clock. A
+malformed file is ignored. Set `persist = false` to stop saving and remove the
+saved layout. Blue-green plugin reloads also preserve live state directly
+across `plugin.snapshot`.

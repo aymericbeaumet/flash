@@ -18,15 +18,19 @@ import { measureSite, overBudget, type SiteBudget, type SiteSizes } from "./scri
 // and capability: its budget was measured again the same day, at 155.9 KiB.
 // The script was measured again on 2026-11-22, at 92.0 KiB (33.8 KiB gzipped):
 // Svelte 5.59's runtime, with its custom renderer API, is 10.6 KiB larger.
+// The search outline was measured again on 2026-12-06 (183 pages), at 64.8 KiB
+// (12.9 KiB gzipped). Total HTML was re-measured on 2026-12-06 (183 pages, with
+// auto-linked config/command tokens in code examples and inline code), at
+// 7279.5 KiB (1871.3 KiB gzipped; median page 8.4 KiB gzipped).
 const KiB = 1024;
 const budget: SiteBudget = {
-  html: { raw: 8700 * KiB, gzip: 1860 * KiB },
+  html: { raw: 8700 * KiB, gzip: 2090 * KiB },
   medianPage: { raw: 45 * KiB, gzip: 9 * KiB },
   largestPage: { raw: 175 * KiB, gzip: 49.5 * KiB },
   js: { raw: 103 * KiB, gzip: 37.8 * KiB },
   css: { raw: 40.5 * KiB, gzip: 7.9 * KiB },
   navigation: { raw: 39.5 * KiB, gzip: 5.8 * KiB },
-  searchOutline: { raw: 66 * KiB, gzip: 12.4 * KiB },
+  searchOutline: { raw: 72.5 * KiB, gzip: 14.5 * KiB },
 };
 
 const weight = (raw: number, gzip: number) => ({ raw, gzip });

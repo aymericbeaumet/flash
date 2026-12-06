@@ -2,17 +2,43 @@ import FlashCore
 import Foundation
 import TOMLKit
 
-/// `[monitors.<name>]`.
+/// `[monitors.<name>]` and `[startup]`.
 extension ConfigLoader {
-  static let monitorKeys: Set<String> = [
-    "enabled", "value", "message", "detail", "warning", "error", "direction", "interval",
-    "event", "app", "usb", "idle", "at", "days", "run", "alert", "notify", "timeout", "cooldown",
-  ]
+  static func applyStartup(
+    _ table: TOMLTable?, locations: ConfigSourceLocationIndex, sourceURL: URL?,
+    into config: inout Config
+  ) {
+    guard let table else { return }
+    if let raw = table["run"] {
+      let location = locations.location(for: ["startup", "run"])
+      if raw.array?.isEmpty == true {
+        config.startup.run = []
+        config.recordLocation(path: "startup.run", location: location)
+      } else if let steps = parseMonitorRun(raw, sourceURL: sourceURL) {
+        if steps.contains(where: { step in
+          if case .flashCommand(.pluginCommand(let cmd, let sub, _)) = step {
+            return cmd == "startup" && sub == "run"
+          }
+          return false
+        }) {
+          config.addDiagnostic(
+            "startup.run cannot run startup run: it would start itself again", location: location)
+        } else {
+          config.startup.run = steps
+          config.recordLocation(path: "startup.run", location: location)
+        }
+      } else {
+        config.addDiagnostic(
+          "startup.run must be a list of commands run in order, each [\"flash\", \"<topic>\", "
+            + "\"<action>\", …] or an executable with its arguments ([\"killall\", \"Dock\"])",
+          location: location)
+      }
+    }
+    applyFields(
+      startupScalarFields, from: table, path: ["startup"], locations: locations, into: &config,
+      section: \.startup)
+  }
 
-  /// `[monitors.<name>]` tables. A later layer overrides only the keys it
-  /// sets, so a user file can retune or disable a built-in monitor; a
-  /// threshold set to `false` removes it. Whether the result is complete is
-  /// judged once every layer is applied (`diagnoseMonitors`).
   static func applyMonitors(
     _ table: TOMLTable?, locations: ConfigSourceLocationIndex, sourceURL: URL?,
     into config: inout Config
@@ -21,11 +47,7 @@ extension ConfigLoader {
     for (name, value) in table {
       let path = ["monitors", name]
       let dotted = "monitors.\(name)"
-      guard !name.isEmpty,
-        name.unicodeScalars.allSatisfy({
-          $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-")
-        })
-      else {
+      guard isValidConfigIdentifier(name) else {
         config.addDiagnostic(
           "monitor name '\(name)' must use only letters, digits, '_' and '-'",
           location: locations.location(for: path))
@@ -39,36 +61,17 @@ extension ConfigLoader {
       }
       warnUnknownKeys(
         in: definition, known: monitorKeys, path: path, locations: locations, into: &config)
-      if config.monitors[name] == nil { config.monitors[name] = Config.Monitor() }
-      func key(_ key: String) -> [String] { path + [key] }
-      applyBool(
-        definition["enabled"], path: key("enabled"),
-        message: "\(dotted).enabled must be true or false", locations: locations, into: &config
-      ) { value, config in config.monitors[name]?.enabled = value }
-      applyString(
-        definition["value"], path: key("value"),
-        message: "\(dotted).value must be a non-empty status format string",
-        locations: locations, into: &config, validate: { !$0.isEmpty },
-        assign: { value, config in config.monitors[name]?.value = value })
-      applyString(
-        definition["message"], path: key("message"),
-        message: "\(dotted).message must be a status format string", locations: locations,
-        into: &config
-      ) { value, config in config.monitors[name]?.message = value }
-      applyString(
-        definition["detail"], path: key("detail"),
-        message: "\(dotted).detail must be a status format string", locations: locations,
-        into: &config
-      ) { value, config in config.monitors[name]?.detail = value }
-      for (field, keyPath) in [
-        ("warning", \Config.Monitor.warning), ("error", \Config.Monitor.error),
-      ] {
+      var monitor = config.monitors[name] ?? Config.Monitor()
+      applyFields(
+        monitorScalarFields, from: definition, path: path, locations: locations, into: &monitor,
+        config: &config)
+      for (field, kp) in [("warning", \Config.Monitor.warning), ("error", \Config.Monitor.error)] {
         guard let raw = definition[field] else { continue }
-        let location = locations.location(for: key(field))
+        let location = locations.location(for: path + [field])
         if raw.bool == false {
-          config.monitors[name]?[keyPath: keyPath] = nil
+          monitor[keyPath: kp] = nil
         } else if let number = raw.double ?? raw.int.map(Double.init), number.isFinite {
-          config.monitors[name]?[keyPath: keyPath] = number
+          monitor[keyPath: kp] = number
         } else {
           config.addDiagnostic(
             "\(dotted).\(field) must be a number, or false to remove it", location: location)
@@ -76,118 +79,59 @@ extension ConfigLoader {
         }
         config.recordLocation(path: "\(dotted).\(field)", location: location)
       }
-      applyString(
-        definition["direction"], path: key("direction"),
-        message: "\(dotted).direction must be \"above\" or \"below\"", locations: locations,
-        into: &config, validate: { MonitorDirection(rawValue: $0) != nil },
-        assign: { value, config in
-          config.monitors[name]?.direction = MonitorDirection(rawValue: value) ?? .above
-        })
-      applyInt(
-        definition["interval"], path: key("interval"),
-        message: "\(dotted).interval must be an integer between 1 and 86400 (seconds)",
-        locations: locations, into: &config, validate: { (1...86_400).contains($0) },
-        assign: { value, config in config.monitors[name]?.intervalSeconds = Double(value) })
-      if let raw = definition["event"] {
-        let location = locations.location(for: key("event"))
-        let patterns = raw.string.map { [$0] } ?? stringArrayValue(raw)
-        if let patterns, !patterns.isEmpty, patterns.allSatisfy({ !$0.trimmed.isEmpty }) {
-          config.monitors[name]?.event = patterns
-          config.recordLocation(path: "\(dotted).event", location: location)
+      func applyList<T>(
+        _ field: String, message: String, parse: (String) -> T?,
+        assign: ([T]) -> Void
+      ) {
+        guard let raw = definition[field] else { return }
+        let location = locations.location(for: path + [field])
+        let items = (raw.string.map { [$0] } ?? stringArrayValue(raw))?.map(parse)
+        if let items, !items.isEmpty, items.allSatisfy({ $0 != nil }) {
+          assign(items.compactMap { $0 })
+          config.recordLocation(path: "\(dotted).\(field)", location: location)
         } else {
-          config.addDiagnostic(
-            "\(dotted).event must be a host event name or glob (\"core:system.woke\"), or a list",
-            location: location)
+          config.addDiagnostic("\(dotted).\(field) \(message)", location: location)
         }
       }
-      applyString(
-        definition["app"], path: key("app"),
-        message: "\(dotted).app must be a bundle identifier", locations: locations,
-        into: &config, validate: { !$0.isEmpty },
-        assign: { value, config in config.monitors[name]?.app = value })
+      applyList(
+        "event", message: "must be a host event name or glob (\"core:system.woke\"), or a list",
+        parse: { $0.trimmed.isEmpty ? nil : $0 }, assign: { monitor.event = $0 })
+      applyList(
+        "at", message: "must be a time of day as \"HH:MM\" (\"09:55\"), or a list of them",
+        parse: ClockTime.init, assign: { monitor.at = $0 })
+      applyList(
+        "days", message: "must be a day of the week (\"mon\" through \"sun\"), or a list of them",
+        parse: Weekday.init, assign: { monitor.days = $0 })
       if let raw = definition["usb"] {
-        let location = locations.location(for: key("usb"))
+        let location = locations.location(for: path + ["usb"])
         if let filter = parseUSBDeviceFilter(
-          raw, path: key("usb"), dotted: "\(dotted).usb", location: location,
+          raw, path: path + ["usb"], dotted: "\(dotted).usb", location: location,
           locations: locations, into: &config)
         {
-          config.monitors[name]?.usb = filter
+          monitor.usb = filter
           config.recordLocation(path: "\(dotted).usb", location: location)
         }
       }
-      applyBool(
-        definition["alert"], path: key("alert"),
-        message: "\(dotted).alert must be true or false", locations: locations, into: &config
-      ) { value, config in config.monitors[name]?.alert = value }
-      applyBool(
-        definition["notify"], path: key("notify"),
-        message: "\(dotted).notify must be true or false", locations: locations, into: &config
-      ) { value, config in config.monitors[name]?.notify = value }
-      applyInt(
-        definition["timeout"], path: key("timeout"),
-        message: "\(dotted).timeout must be an integer between 1 and 86400 (seconds)",
-        locations: locations, into: &config,
-        validate: { MonitorRunDefaults.timeoutRange.contains($0) },
-        assign: { value, config in config.monitors[name]?.timeoutSeconds = value })
-      applyInt(
-        definition["idle"], path: key("idle"),
-        message: "\(dotted).idle must be an integer between 1 and 86400 (seconds)",
-        locations: locations, into: &config,
-        validate: { IdleWatch.secondsRange.contains($0) },
-        assign: { value, config in config.monitors[name]?.idleSeconds = value })
-      if let raw = definition["at"] {
-        let location = locations.location(for: key("at"))
-        let times = (raw.string.map { [$0] } ?? stringArrayValue(raw))?.map(ClockTime.init)
-        if let times, !times.isEmpty, times.allSatisfy({ $0 != nil }) {
-          config.monitors[name]?.at = times.compactMap { $0 }
-          config.recordLocation(path: "\(dotted).at", location: location)
-        } else {
-          config.addDiagnostic(
-            "\(dotted).at must be a time of day as \"HH:MM\" (\"09:55\"), or a list of them",
-            location: location)
-        }
-      }
-      if let raw = definition["days"] {
-        let location = locations.location(for: key("days"))
-        let days = (raw.string.map { [$0] } ?? stringArrayValue(raw))?.map(Weekday.init)
-        if let days, !days.isEmpty, days.allSatisfy({ $0 != nil }) {
-          config.monitors[name]?.days = days.compactMap { $0 }
-          config.recordLocation(path: "\(dotted).days", location: location)
-        } else {
-          config.addDiagnostic(
-            "\(dotted).days must be a day of the week (\"mon\" through \"sun\"), or a list of them",
-            location: location)
-        }
-      }
-      applyInt(
-        definition["cooldown"], path: key("cooldown"),
-        message: "\(dotted).cooldown must be an integer between 0 and 604800 (seconds)",
-        locations: locations, into: &config,
-        validate: { MonitorRunDefaults.cooldownRange.contains($0) },
-        assign: { value, config in config.monitors[name]?.cooldownSeconds = value })
       if let raw = definition["run"] {
-        let location = locations.location(for: key("run"))
+        let location = locations.location(for: path + ["run"])
         if raw.bool == false {
-          config.monitors[name]?.run = []
+          monitor.run = []
+          config.recordLocation(path: "\(dotted).run", location: location)
         } else if let steps = parseMonitorRun(raw, sourceURL: sourceURL) {
-          config.monitors[name]?.run = steps
+          monitor.run = steps
+          config.recordLocation(path: "\(dotted).run", location: location)
         } else {
           config.addDiagnostic(
             "\(dotted).run must be a command array, [\"flash\", \"<topic>\", \"<action>\", …] "
               + "or an executable with its arguments, a list of such commands run in order, "
               + "or false to remove it",
             location: location)
-          continue
         }
-        config.recordLocation(path: "\(dotted).run", location: location)
       }
+      config.monitors[name] = monitor
     }
   }
 
-  /// A monitor's `usb` table, `{ vendor_id = 0x05ac, product_id = 0x024f,
-  /// name = "Keyboard" }` or `[monitors.<name>.usb]`: any subset, never
-  /// empty. An inline table's keys share its line, so their diagnostics
-  /// fall back to the table's location.
   private static func parseUSBDeviceFilter(
     _ raw: any TOMLValueConvertible, path: [String], dotted: String,
     location: ConfigLocation?, locations: ConfigSourceLocationIndex, into config: inout Config
@@ -208,12 +152,12 @@ extension ConfigLoader {
       valid = false
     }
     var filter = USBDeviceFilter()
-    for (key, keyPath) in [
+    for (key, kp) in [
       ("vendor_id", \USBDeviceFilter.vendorID), ("product_id", \USBDeviceFilter.productID),
     ] {
       guard let value = table[key] else { continue }
       if let id = value.int, (0...0xFFFF).contains(id) {
-        filter[keyPath: keyPath] = id
+        filter[keyPath: kp] = id
       } else {
         config.addDiagnostic(
           "\(dotted).\(key) must be an integer between 0 and 65535 (0x05ac)",
@@ -240,9 +184,6 @@ extension ConfigLoader {
     return filter
   }
 
-  /// A monitor's `run`: one command, or a non-empty list of commands run in
-  /// order. A list mixing commands and words, or holding an empty command,
-  /// is malformed.
   static func parseMonitorRun(_ raw: any TOMLValueConvertible, sourceURL: URL?)
     -> [MappingCommand]?
   {
@@ -258,19 +199,14 @@ extension ConfigLoader {
     return steps
   }
 
-  /// After every layer: an enabled monitor without a value or a threshold,
-  /// or with thresholds in the wrong order, is reported and does not run.
   static func diagnoseMonitors(into config: inout Config) {
     for name in config.monitors.keys.sorted() {
-      guard let monitor = config.monitors[name], monitor.enabled,
-        let problem = monitor.problem
+      guard let monitor = config.monitors[name], monitor.enabled, let problem = monitor.problem
       else { continue }
-      let locations = config.valueLocations
       let location = [
         "value", "event", "warning", "error", "run", "app", "usb", "direction", "timeout",
         "cooldown", "notify", "enabled",
-      ]
-      .compactMap { locations["monitors.\(name).\($0)"] }.first
+      ].compactMap { config.valueLocations["monitors.\(name).\($0)"] }.first
       config.addDiagnostic("monitors.\(name)\(problem)", location: location)
     }
   }

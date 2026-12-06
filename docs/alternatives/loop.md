@@ -1,13 +1,14 @@
 # Flash and Loop
 
-[Loop](https://github.com/MrKai77/Loop) is "Window management made
-elegant": hold a trigger key and move the pointer toward a direction on a
-radial menu, watch a preview of where the window will land, and let go. The
-same trigger key with another key runs any action without the mouse, and
-pressing a combination again cycles through a list of actions. It is GPL-3.0
-Swift by Kai, about 12,000 GitHub stars, free, for macOS 13 and later.
-1.4.0 in January 2026 added focus navigation, screen switching by side and
-left- or right-specific trigger keys, 1.4.2 followed the same month, and
+[Loop](https://github.com/MrKai77/Loop) is "Window management made elegant":
+hold a trigger key and move the pointer toward a direction on a radial menu,
+watch a preview of where the window will land, and let go. The same trigger
+key with another key runs any action without the mouse, and pressing a
+combination again cycles through a list of actions.
+
+It is GPL-3.0 Swift by Kai, about 12,000 GitHub stars, free, for macOS 13 and
+later. 1.4.0 in January 2026 added focus navigation, screen switching by side
+and left- or right-specific trigger keys, 1.4.2 followed the same month, and
 commits continue in October 2026.
 
 | | Loop | Flash |
@@ -73,7 +74,7 @@ commits continue in October 2026.
 | Maximize, almost maximize | `--position=maximized`; `--x=5% --y=5% --width=90% --height=90%` |
 | Centre, macOS centre | `--position=centered` resizes to 70 % by 80 % and centres; there is no centre that keeps the size |
 | Fullscreen | `window fullscreen` (native) |
-| Minimize, hide | `window minimize`; `window restore` brings it back. No hide command |
+| Minimize, hide | `window minimize` (`window restore` brings it back), `app hide`, `app hide_others`, `app show_all`, `app raise` |
 | Next, previous, left or right screen | `window move --screen=+1` or `--screen=-1` |
 | Focus by direction | `window focus --direction=left`, `right`, `up` or `down` |
 | Grow, shrink, move, larger, smaller | Not available outside [tiling](../tiling.md) (`tile resize`) |
@@ -115,15 +116,17 @@ sticky = false
 
 ## Using both
 
-They divide the work naturally: keep Loop for the mouse, with its radial
-menu, preview, cycles and stash, and use Flash's keys for the frames you
-always want. Give them different chords; Flash binds no `ctrl+alt` chord by
-default, and `flash resident doctor` lists any Flash hotkey another app
-holds. Both write the same window frames: Flash keeps a window that sits in
-one of its slots in that layout through display changes, whoever put it
-there, and lets go of one moved to any other frame
-([display changes](../windows.md#display-changes)). Leave Flash's `[tiling]` off while Loop arranges windows: a
-tiled window goes back to its tile after any other tool moves it.
+They divide the work naturally: keep Loop for the mouse, with its radial menu,
+preview, cycles and stash, and use Flash's keys for the frames you always
+want. Give them different chords; Flash binds no `ctrl+alt` chord by default,
+and `flash resident doctor` lists any Flash hotkey another app holds.
+
+Both write the same window frames: Flash keeps a window that sits in one of
+its slots in that layout through display changes, whoever put it there, and
+lets go of one moved to any other frame
+([display changes](../windows.md#display-changes)). Leave Flash's `tiling`
+plugin disabled while Loop arranges windows: a tiled window goes back to its
+tile after any other tool moves it.
 
 *Checked 2026-10-23 against the Loop
 [README](https://github.com/MrKai77/Loop),

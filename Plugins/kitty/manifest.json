@@ -1,0 +1,39 @@
+{
+  "id": "kitty",
+  "name": "Kitty",
+  "version": "1.0.0",
+  "description": "Hints Kitty splits and visible terminal links and supplies the letter-search text grid when no tmux client owns the focused window.",
+  "detect": {
+    "any": [
+      {
+        "bundle": "net.kovidgoyal.kitty"
+      },
+      {
+        "cli": "kitten"
+      }
+    ]
+  },
+  "sandbox": false,
+  "binary": "flash-plugin-kitty",
+  "capabilities": [],
+  "priority": 15,
+  "only_bundle_ids": [
+    "net.kovidgoyal.kitty"
+  ],
+  "terminal_emulators": [
+    "net.kovidgoyal.kitty"
+  ],
+  "hints": {
+    "fallback_on_empty": true
+  },
+  "help": {
+    "topics": [
+      {
+        "name": "kitty",
+        "title": "Kitty",
+        "summary": "Kitty split and link hints plus the letter-search text grid.",
+        "body": "# Kitty\n\nProvides direct screen-text hints (`f` / `F`) and the letter-search grid (`s`) for Kitty tabs and split layouts via `kitten @ ls` and `kitten @ get-text --extent=screen --ansi` over Kitty's remote-control Unix socket.\n\nWhen a tmux client is attached inside Kitty, the `tmux` plugin runs first (priority 20) and handles the window; when no tmux client owns the window, Flash falls through to this plugin (priority 15) and then to Accessibility if Kitty remote control is not enabled.\n"
+      }
+    ]
+  }
+}

@@ -1,16 +1,18 @@
 # Flash and xmonad
 
 [xmonad](https://xmonad.org) is "a tiling window manager for X11", "written,
-configured and extensible in Haskell": windows tile the screen without gaps
-or overlap, layouts apply per workspace, and xmonad-contrib adds "hundreds of
+configured and extensible in Haskell": windows tile the screen without gaps or
+overlap, layouts apply per workspace, and xmonad-contrib adds "hundreds of
 additional community-maintained tiling algorithms and extension modules",
 which together are "quite literally, libraries for creating your own window
-manager". It is BSD-3, about 3,600 stars, with xmonad 0.18.1 and
-xmonad-contrib 0.18.2 released in March 2026; the core is deliberately
-small and stable. It manages X11 windows only, so it has nothing to tile on a
-Mac. There, [Amethyst](amethyst.md) is the tiler built "à la xmonad",
-and Flash covers the keyboard, the bar and a scratchpad, with an opt-in
-[tiling](../tiling.md) tree that is i3's model rather than xmonad's.
+manager".
+
+It is BSD-3, about 3,600 stars, with xmonad 0.18.1 and xmonad-contrib 0.18.2
+released in March 2026; the core is deliberately small and stable. It manages
+X11 windows only, so it has nothing to tile on a Mac. There,
+[Amethyst](amethyst.md) is the tiler built "à la xmonad", and Flash covers the
+keyboard, the bar and a scratchpad, with an opt-in [tiling](../tiling.md) tree
+that is i3's model rather than xmonad's.
 
 | | xmonad | Flash |
 | --- | --- | --- |
@@ -19,7 +21,7 @@ and Flash covers the keyboard, the bar and a scratchpad, with an opt-in
 | Model | Master area and stack; layouts as Haskell values (`Tall`, `Mirror`, `Full`, contrib's many more) | One tree of containers: tiles or accordion, horizontal or vertical; no master area |
 | Workspaces | Real, one per screen, `view` and `greedyView` | Emulated: hidden windows parked in a bottom corner |
 | Keys | `keys` and EZConfig (`"M-S-<Return>"`), Submap, per-window keys from contrib | Chords in every mode, NORMAL keys and sequences, layers, per-app tables |
-| Bar | xmobar or any bar through `XMonad.Hooks.StatusBar` | Built in, with `#{flash.workspace}` |
+| Bar | xmobar or any bar through `XMonad.Hooks.StatusBar` | Built in, with `#{flash.tiling.workspace}` |
 | Configuration | `xmonad.hs`, compiled; `M-q` recompiles and restarts | `flash.toml`, applied on save, `flash config check` |
 | Maintenance | 0.18.1 / contrib 0.18.2, March 2026; steady | 2.0.0, November 2026; tiling is new |
 
@@ -63,12 +65,12 @@ and Flash covers the keyboard, the bar and a scratchpad, with an opt-in
   same process shown and hidden on one key.
 - `window switch` (`:ls`) lists every window with a hint label, the job of
   `XMonad.Actions.WindowBringer` or a window prompt.
-- [Monitors](../monitors.md) on `core:workspace.changed` take the place of
+- [Monitors](../monitors.md) on `tiling:workspace.changed` take the place of
   a `logHook` that prints workspaces for a bar.
 
 ## Moving from xmonad
 
-| xmonad | Flash (`[tiling] enabled = true`) |
+| xmonad | Flash (`tiling` plugin enabled) |
 | --- | --- |
 | `M-j`, `M-k` (focus down and up the stack) | `window focus --direction=down` / `up`, by geometry; `--direction=next` / `previous` walk the stacking order |
 | `M-Return` (swap with master) | No master: `tile swap --direction=left` swaps with the left neighbour |
@@ -79,26 +81,26 @@ and Flash covers the keyboard, the bar and a scratchpad, with an opt-in
 | `M-S-c` | `window close` |
 | `M-1` … `M-9`, `M-S-1` … `M-S-9` | `workspace switch --name=1`, `workspace move_window --name=1` |
 | `M-w`, `M-e`, `M-r` (screens) | `window focus --direction=` crosses displays; `workspace move_to_monitor --direction=next` moves a workspace |
-| `className =? "Gimp" --> doFloat` | `[[tiling.rules]]` with `bundle_id` and `float = true` |
-| `className =? "Slack" --> doShift "chat"` | `[[tiling.rules]]` with `workspace = "chat"` |
-| `XMonad.Layout.Spacing` | `[tiling.gaps]` |
+| `className =? "Gimp" --> doFloat` | `[[window_rules]]` with `bundle_id` and `float = true` |
+| `className =? "Slack" --> doShift "chat"` | `[[window_rules]]` with `workspace = "chat"` |
+| `XMonad.Layout.Spacing` | `[plugins.tiling] gap_inner` / `gap_outer` |
 | `XMonad.Util.NamedScratchpad` | A `persistent = true` terminal popup, `mode terminal --name=` |
 | `XMonad.Actions.Submap` | A layer with `sticky = false` |
 | `spawn "dmenu_run"`, `XMonad.Prompt` | `mode flashlight`; `menu choose` for scripts that pipe to dmenu |
-| xmobar through `XMonad.Hooks.StatusBar` | `[statusbar]` with `#{flash.workspaces}` |
+| xmobar through `XMonad.Hooks.StatusBar` | `[statusbar]` with `#{flash.tiling.workspaces}` |
 | `M-q` (recompile, restart) | Save the file; `flash config check` validates it |
 
 ```toml
-[tiling]
-enabled = true
+[plugins]
+enabled = ["tiling"]
+
+[plugins.tiling]
 workspaces = ["1", "2", "3", "4", "chat"]
 layout = "tiles"
+gap_inner = 4
+gap_outer = 4
 
-[tiling.gaps]
-inner = 4
-outer = 4
-
-[[tiling.rules]]
+[[window_rules]]
 bundle_id = "com.tinyspeck.slackmacgap"
 workspace = "chat"
 
@@ -125,7 +127,7 @@ persistent = true
 
 [statusbar]
 enabled = true
-template = "#[align=left]#[pill] #{flash.workspace} #[nopill] #{flash.workspaces}#[align=right]%H:%M"
+template = "#[align=left]#[pill] #{flash.tiling.workspace} #[nopill] #{flash.tiling.workspaces}#[align=right]%H:%M"
 ```
 
 A Submap of launchers is a one-shot layer. Layers live in Flash's modes,
@@ -150,7 +152,7 @@ sticky = false
 
 ## Using Amethyst for the layouts
 
-If the master and stack are what you miss, leave Flash's `[tiling]` off and
+If the master and stack are what you miss, leave Flash's `tiling` plugin disabled and
 let Amethyst tile: its default modifiers are Option-Shift and
 Control-Option-Shift, so keep Flash's window chords off those, and Flash
 still brings the bar, hints, NORMAL mode and popups.

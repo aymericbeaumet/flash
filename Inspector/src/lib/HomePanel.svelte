@@ -4,28 +4,17 @@
   import { monitorCounts } from "./monitors";
   import LivePageHeader from "./LivePageHeader.svelte";
   import SectionHead from "./SectionHead.svelte";
-  import {
-    buildOnboarding,
-    loadReadGuides,
-    markGuideRead,
-    markGuideUnread,
-    type Step,
-    type StepStatus,
-  } from "./onboarding";
+  import { buildOnboarding, type Step, type StepStatus } from "./onboarding";
   import { paths } from "./routes";
   import { copyText } from "./toasts.svelte";
   import type { InspectorState } from "./types";
 
   let { snapshot, connected }: { snapshot: InspectorState; connected: boolean } = $props();
-  let revision = $state(0);
   let filter = $state<"all" | "todo" | "done">("all");
   let openId = $state<string | null>(null);
   let chosen = $state(false);
 
-  const model = $derived.by(() => {
-    revision;
-    return buildOnboarding(snapshot, connected, loadReadGuides());
-  });
+  const model = $derived(buildOnboarding(snapshot, connected));
   const visible = $derived(
     model.sections
       .map((section) => ({
@@ -57,13 +46,6 @@
     openId = id;
     await tick();
     document.getElementById(`step-${id}`)?.scrollIntoView({ block: "nearest" });
-  }
-
-  function toggleGuide(step: Step) {
-    if (!step.guide) return;
-    if (step.status === "done") markGuideUnread(step.guide);
-    else markGuideRead(step.guide);
-    revision += 1;
   }
 
   function copySnippet(step: Step) {
@@ -190,8 +172,7 @@
     {#snippet help()}
       <p
         >This page checks your Mac against what Flash needs and suggests what to set up next. Flash
-        reports permissions, the configuration file, shortcuts, plugins and the status bar itself;
-        the guides you have read are remembered by this browser only.</p
+        reports permissions, the configuration file, shortcuts, plugins and the status bar itself.</p
       >
       <p
         >Open it with <code>flash help show</code>, or jump to a guide with
@@ -344,18 +325,11 @@
                 <pre class="well">{step.snippet}</pre>
                 <button type="button" class="copy" onclick={() => copySnippet(step)}>Copy</button>
               {/if}
-              <div class="step-links">
-                {#if step.href}<a
-                    href={step.href}
-                    onclick={() => step.guide && markGuideRead(step.guide)}
-                    >{step.hrefLabel} <Icon name="arrow" size={14} /></a
-                  >{/if}
-                {#if step.guide}
-                  <button type="button" onclick={() => toggleGuide(step)}
-                    >{step.status === "done" ? "Mark as unread" : "Mark as read"}</button
-                  >
-                {/if}
-              </div>
+              {#if step.href}
+                <div class="step-links">
+                  <a href={step.href}>{step.hrefLabel} <Icon name="arrow" size={14} /></a>
+                </div>
+              {/if}
             </div>
           </article>
         {/each}
@@ -680,10 +654,6 @@
     align-items: center;
     gap: 6px;
     font-size: 13px;
-  }
-  .step-links button {
-    min-height: 30px;
-    font-size: 12px;
   }
   @media (max-width: 1100px) {
     .gauges {

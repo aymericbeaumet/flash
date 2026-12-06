@@ -18,7 +18,7 @@ Add this to `~/.config/flash/flash.toml` and save:
 [widgets.cpu]
 anchor = "top_right"
 font_size = 16
-template = "CPU #[meter=20]#{flash.plugin.sysinfo.cpu_percent}#[nometer] #{flash.plugin.sysinfo.cpu_percent}%%"
+template = "CPU #[meter=20]#{flash.sysinfo.cpu_percent}#[nometer] #{flash.sysinfo.cpu_percent}%%"
 ```
 
 ```text
@@ -28,8 +28,9 @@ CPU ███████▍             37%
 Each `[widgets.<name>]` table (names use letters, digits, `_` and `-`) is one
 widget. It appears on save; set `enabled = false` or delete the table and it
 goes away. Ready-made panels live in [`examples/widgets`](examples/widgets/README.md).
-If a metric stays empty, open the live [plugins](/plugins) page; the
-[runtime](/state) page shows the configuration Flash loaded.
+If a metric stays empty, check [plugins](/plugins) and [runtime](/state) in
+[browser help](help.md) (`:help`) to inspect plugin health and the loaded
+configuration.
 
 ## Lines
 
@@ -48,8 +49,8 @@ screen:
 
 ```toml
 template = """
-CPU #{flash.plugin.sysinfo.cpu_percent}%% \
- MEM #{flash.plugin.sysinfo.memory_percent}%%
+CPU #{flash.sysinfo.cpu_percent}%% \
+ MEM #{flash.sysinfo.memory_percent}%%
 """
 ```
 
@@ -58,7 +59,7 @@ by `strftime`, so `%H:%M` in it is the time. A conditional branch is expanded
 a second time, as in tmux, so a percent sign inside `#{?…}` is written `%%%%`.
 
 A multi-line value — a process table such as
-`flash.plugin.processes.top_cpu`, a source that prints several lines,
+`flash.processes.top_cpu`, a source that prints several lines,
 `#{flash.calendar}` — spreads over as many widget lines.
 
 ## Styling
@@ -107,7 +108,7 @@ empty part of the bar is spaces, so a `bg=` in the same marker draws the track:
 | --- | --- |
 | `[#[meter=10]37#[nometer]]` | `[███▊      ]` |
 | `[#[meter=10/8]2.5#[nometer]]` | `[███▏      ]` |
-| `#[meter=10 fg=green bg=colour236]#{flash.plugin.sysinfo.memory_percent}#[nometer default]` | A green bar on a grey track |
+| `#[meter=10 fg=green bg=colour236]#{flash.sysinfo.memory_percent}#[nometer default]` | A green bar on a grey track |
 
 `#[spark]` … `#[nospark]` draws **every number** of the enclosed text as one
 of `▁▂▃▄▅▆▇█`, scaled from 0 to the largest of them — the same scale as the
@@ -119,16 +120,19 @@ clamps; with a single number it is a one-cell gauge:
 | `#[spark]0 1536 48213 20000 3000 100 0#[nospark]` | `▁▁█▃▁▁▁` |
 | `#[spark=0/100]12 18 23 40 55 30 20 10 95#[nospark]` | `▁▂▂▃▄▃▂▁▇` |
 | `#[spark=0/100]85#[nospark]` | `▆` |
-| `#[spark]#{flash.plugin.sysinfo.network_down_history}#[nospark]` | The last 20 download rates |
+| `#[spark]#{flash.sysinfo.network_down_history}#[nospark]` | The last 20 download rates |
 
 The drawing replaces all the enclosed text, so labels and units go outside the
 markers. Text without a number is left as it was, so a meter over a value that
 is not published yet shows nothing rather than an empty bar. Numbers are ASCII
 decimals such as `42`, `-3` or `0.75`; a `-` right after a digit is a
-separator, not a sign. A value split across several fragments or restyled
-inside the markers is read as one text, and the drawing takes the style of its
-first part. Only `#[nometer]` ends a meter and only `#[nospark]` a sparkline
-(`#[default]` does not); a new `#[meter=…]` or `#[spark…]` starts a new drawing.
+separator, not a sign.
+
+A value split across several fragments or restyled inside the markers is read
+as one text, and the drawing takes the style of its first part. Only
+`#[nometer]` ends a meter and only `#[nospark]` a sparkline (`#[default]` does
+not); a new `#[meter=…]` or `#[spark…]` starts a new drawing.
+
 A drawing never spans a line break: each line inside the markers is drawn on
 its own. A malformed marker — `meter=0`, `meter=201`, `meter=10/0`,
 `spark=5/5` — is ignored as a whole, like any invalid tmux style. Inside a
@@ -144,25 +148,25 @@ Everything the bar can show is available. These values suit widgets:
 
 | Value | Meaning |
 | --- | --- |
-| `#{flash.plugin.sysinfo.cpu_percent}` | Total CPU, integer 0–100. |
-| `#{flash.plugin.sysinfo.cpu_history}` | The last 20 CPU totals, oldest first, space-separated. |
-| `#{flash.plugin.sysinfo.cpu_load}` | One-minute load average, `3.47`. |
-| `#{flash.plugin.sysinfo.cpu_uptime}` | Time since boot, sleep included, `3d 4h`. |
-| `#{flash.plugin.sysinfo.memory_percent}`, `history` | Used memory 0–100, and its last 20 samples. |
-| `#{flash.plugin.sysinfo.memory_pressure}` | Memory pressure 0–100: the share of memory the kernel does not count as available. |
-| `#{flash.plugin.sysinfo.disks_percent}` | Startup-volume usage 0–100. |
-| `#{flash.plugin.sysinfo.disks_read_bps}`, `write_bps` | Disk rates in whole bytes per second. |
-| `#{flash.plugin.sysinfo.disks_read}`, `write` | The same rates in binary units, `1.5 MiB/s`. |
-| `#{flash.plugin.sysinfo.network_down_bps}`, `up_bps` | Default-route rates in whole bytes per second. |
-| `#{flash.plugin.sysinfo.network_down_history}`, `up_history` | Their last 20 samples. |
-| `#{flash.plugin.sysinfo.network_address}` | First IPv4 address of the default-route interface. |
-| `#{flash.plugin.sysinfo.power_percent}` | Battery charge 0–100; empty without a battery. |
-| `#{flash.plugin.sysinfo.power_state}` | `charging`, `discharging`, `charged` or `ac`. |
-| `#{flash.plugin.terminals.session}`, `window`, `pane` | The attached local tmux client's session, window and pane; empty without one. |
+| `#{flash.sysinfo.cpu_percent}` | Total CPU, integer 0–100. |
+| `#{flash.sysinfo.cpu_history}` | The last 20 CPU totals, oldest first, space-separated. |
+| `#{flash.sysinfo.cpu_load}` | One-minute load average, `3.47`. |
+| `#{flash.sysinfo.cpu_uptime}` | Time since boot, sleep included, `3d 4h`. |
+| `#{flash.sysinfo.memory_percent}`, `history` | Used memory 0–100, and its last 20 samples. |
+| `#{flash.sysinfo.memory_pressure}` | Memory pressure 0–100: the share of memory the kernel does not count as available. |
+| `#{flash.sysinfo.disks_percent}` | Startup-volume usage 0–100. |
+| `#{flash.sysinfo.disks_read_bps}`, `write_bps` | Disk rates in whole bytes per second. |
+| `#{flash.sysinfo.disks_read}`, `write` | The same rates in binary units, `1.5 MiB/s`. |
+| `#{flash.sysinfo.network_down_bps}`, `up_bps` | Default-route rates in whole bytes per second. |
+| `#{flash.sysinfo.network_down_history}`, `up_history` | Their last 20 samples. |
+| `#{flash.sysinfo.network_address}` | First IPv4 address of the default-route interface. |
+| `#{flash.sysinfo.power_percent}` | Battery charge 0–100; empty without a battery. |
+| `#{flash.sysinfo.power_state}` | `charging`, `discharging`, `charged` or `ac`. |
+| `#{flash.tmux.session}`, `window`, `pane` | The attached local tmux client's session, window and pane; empty without one. |
 | `#{flash.calendar}` | The 75-column [calendar](calendar.md): three months, the day's progress, time zone, DST and moon. |
-| `#{flash.plugin.calendar.next}`, `next_title`, `next_in`, `next_minutes`, `next_start`, `next_end`, `next_ongoing`, `next_link` | The `calendar` plugin's [next meeting](calendar.md#next-meeting): `Standup in 12m`, and its parts. Reading one asks macOS for Calendars access once. |
-| `#{flash.plugin.processes.top_cpu}`, `top_mem` | The busiest processes by CPU or resident memory, one row each. |
-| `#{flash.plugin.processes.focused_app_details}` | The focused app's CPU, memory, sockets, threads, uptime and disk I/O. |
+| `#{flash.calendar.next}`, `next_title`, `next_in`, `next_minutes`, `next_start`, `next_end`, `next_ongoing`, `next_link` | The `calendar` plugin's [next meeting](calendar.md#next-meeting): `Standup in 12m`, and its parts. Reading one asks macOS for Calendars access once. |
+| `#{flash.processes.top_cpu}`, `top_mem` | The busiest processes by CPU or resident memory, one row each. |
+| `#{flash.processes.focused_app_details}` | The focused app's CPU, memory, sockets, threads, uptime and disk I/O. |
 | `#{flash.source.<name>}` | The output of a [named source](status-format.md#jobs-sources-and-flash-styles). |
 | `#{flash.history.<name>}` | The last N numeric outputs of a source with `history = N`, oldest first. |
 | `#(command)` | A tmux shell job, re-run every widget `interval`. |
@@ -222,26 +226,28 @@ The whole format is written inline in `template`; there is no
 Widgets are evaluated by the status bar's controller, beside the bar: one set
 of sources and jobs, one clock deadline on the shared `PollScheduler`, and no
 timer of their own. A source shown by the bar and a widget runs once. Each
-surface is re-evaluated only when a value it read changed. A job shown by
-several surfaces refreshes at the fastest of their intervals. Time is never
-polled: every surface shares one clock tick, at the next boundary of the finest
-unit any of them shows (see [status formats](status-format.md#time)), so a
-seconds widget ticks every second and a date-only one at midnight. Meters and
-sparklines are drawn
-while the document is parsed, with no extra evaluation.
+surface is re-evaluated only when a value it read changed.
+
+A job shown by several surfaces refreshes at the fastest of their intervals.
+Time is never polled: every surface shares one clock tick, at the next
+boundary of the finest unit any of them shows (see
+[status formats](status-format.md#time)), so a seconds widget ticks every
+second and a date-only one at midnight. Meters and sparklines are drawn while
+the document is parsed, with no extra evaluation.
 
 A widget whose windows are all covered — a maximized or full-screen app over
 the desktop — stops refreshing: its sources, jobs and clock no longer count
 until a window is visible again. Its plugin segments stop being observed at
 the same moment, so their plugins stop sampling for it and sample again, at
-once, when it shows: it comes back on the figures it last showed, replaced
-as the fresh ones land. After 30 seconds covered, a status plugin only it reads
-also stops its process; the delay keeps briefly covering the desktop from
-respawning plugins. macOS
-reports that coverage per window; a
-widget whose window has never been reported visible is treated as visible, so
-a display that does not report occlusion keeps its widgets live. The budget
-and how to measure it are in [performance](performance.md#widgets-budget).
+once, when it shows: it comes back on the figures it last showed, replaced as
+the fresh ones land.
+
+After 30 seconds covered, a status plugin only it reads also stops its
+process; the delay keeps briefly covering the desktop from respawning plugins.
+macOS reports that coverage per window; a widget whose window has never been
+reported visible is treated as visible, so a display that does not report
+occlusion keeps its widgets live. The budget and how to measure it are in
+[performance](performance.md#widgets-budget).
 
 ## Coming from conky
 
@@ -257,17 +263,17 @@ and how to measure it are in [performance](performance.md#widgets-budget).
 | `${alignr}`, `${alignc}` | `#[align=right]`, `#[align=centre]` |
 | `${hr}` | `#{R:─,#{flash.widget.columns}}` |
 | `${time %H:%M}` | `%H:%M` in the template (it is `strftime`-expanded) |
-| `${cpu}` | `#{flash.plugin.sysinfo.cpu_percent}` |
-| `${cpubar}` | `#[meter=20]#{flash.plugin.sysinfo.cpu_percent}#[nometer]` |
-| `${cpugraph}` | `#[spark]#{flash.plugin.sysinfo.cpu_history}#[nospark]` |
-| `${memperc}`, `${membar}` | `#{flash.plugin.sysinfo.memory_percent}`, `#[meter=20]#{flash.plugin.sysinfo.memory_percent}#[nometer]` |
-| `${fs_used_perc /}`, `${fs_bar /}` | `#{flash.plugin.sysinfo.disks_percent}`, `#[meter=20]#{flash.plugin.sysinfo.disks_percent}#[nometer]` |
-| `${diskio_read}`, `${diskio_write}` | `#{flash.plugin.sysinfo.disks_read}`, `#{flash.plugin.sysinfo.disks_write}` |
-| `${loadavg 1}`, `${uptime_short}` | `#{flash.plugin.sysinfo.cpu_load}`, `#{flash.plugin.sysinfo.cpu_uptime}` |
-| `${downspeed}`, `${downspeedgraph}` | `#{flash.plugin.sysinfo.network_down_bps}`, `#[spark]#{flash.plugin.sysinfo.network_down_history}#[nospark]` |
-| `${addr}` | `#{flash.plugin.sysinfo.network_address}` |
-| `${battery_percent}`, `${battery_bar}` | `#{flash.plugin.sysinfo.power_percent}`, `#[meter=20]#{flash.plugin.sysinfo.power_percent}#[nometer]` |
-| `${top name 1}` … | `#{flash.plugin.processes.top_cpu}` (`#{flash.plugin.processes.top_mem}` for `${top_mem}`), `[plugins.processes] top_count` rows |
+| `${cpu}` | `#{flash.sysinfo.cpu_percent}` |
+| `${cpubar}` | `#[meter=20]#{flash.sysinfo.cpu_percent}#[nometer]` |
+| `${cpugraph}` | `#[spark]#{flash.sysinfo.cpu_history}#[nospark]` |
+| `${memperc}`, `${membar}` | `#{flash.sysinfo.memory_percent}`, `#[meter=20]#{flash.sysinfo.memory_percent}#[nometer]` |
+| `${fs_used_perc /}`, `${fs_bar /}` | `#{flash.sysinfo.disks_percent}`, `#[meter=20]#{flash.sysinfo.disks_percent}#[nometer]` |
+| `${diskio_read}`, `${diskio_write}` | `#{flash.sysinfo.disks_read}`, `#{flash.sysinfo.disks_write}` |
+| `${loadavg 1}`, `${uptime_short}` | `#{flash.sysinfo.cpu_load}`, `#{flash.sysinfo.cpu_uptime}` |
+| `${downspeed}`, `${downspeedgraph}` | `#{flash.sysinfo.network_down_bps}`, `#[spark]#{flash.sysinfo.network_down_history}#[nospark]` |
+| `${addr}` | `#{flash.sysinfo.network_address}` |
+| `${battery_percent}`, `${battery_bar}` | `#{flash.sysinfo.power_percent}`, `#[meter=20]#{flash.sysinfo.power_percent}#[nometer]` |
+| `${top name 1}` … | `#{flash.processes.top_cpu}` (`#{flash.processes.top_mem}` for `${top_mem}`), `[plugins.processes] top_count` rows |
 | `${exec cmd}` | `#(cmd)` |
 | `${execi 60 cmd}` | `[statusbar.sources.x]` with `command = [...]` and `interval = 60`, shown as `#{flash.source.x}` |
 | `${execgraph …}` | A source with `history = N`, drawn with `#[spark]#{flash.history.x}#[nospark]` |

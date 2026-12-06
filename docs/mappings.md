@@ -1,17 +1,15 @@
 # Mapping syntax
 
-The live [key mappings](/mappings) page shows the effective bindings from
-defaults, plugins and your configuration, grouped by mode. With the search
-empty they stay alphabetical by the command; a search ranks what the binding
-does, and a close spelling still matches. Each row's `?` explains that
-binding, and its Source column uses the same badge as the command list. Press
-`?` in NORMAL or run `:mappings` to open it; it focuses its search. Above the
-list, your layout is drawn with what each key does in the mode picked under
-it: NORMAL, Text (NORMAL in a field you engaged), VISUAL, HOLD, HYPER, INSERT,
-COMMAND, TERMINAL, each of your layers or all of them, with free keys dashed. Modifier buttons show the chord layers, a prefix key opens what
-can follow it, and picking a key keeps its bindings in the list, each with the
-TOML that rebinds or removes it. The keyboard can show the hint alphabet, the
-grid keys and the zones instead. This page explains how to write your own.
+Key bindings live in `flash.toml` under `[mode.<mode>.mappings]`, layered over
+Flash's defaults and plugin contributions. This page explains how to add,
+replace or remove bindings, spell keys and chords, scope mappings to specific
+apps, and define sequences.
+
+Once Flash is running, pressing `?` in NORMAL or running `:mappings` opens the
+[key mappings](/mappings) view in [browser help](help.md): an interactive
+keyboard showing what each key does in every mode and layer, with a searchable
+list of effective bindings and copyable TOML snippets to rebind or remove any
+key.
 
 ## Add, replace or remove a binding
 
@@ -25,7 +23,13 @@ grid keys and the zones instead. This page explains how to write your own.
 "t" = false
 "gs" = ["flash", "mouse", "target", "--scope=screen"]
 "[a" = { command = ["flash", "app", "previous"], repeat = true }
+"<leader>z" = { commands = [["flash", "window", "move", "--position=center"], ["flash", "alert", "show", "--message=Centered"]], label = "Center window" }
 ```
+
+Inline mapping tables accept `command = [...]` or `commands = [[...], [...]]`
+(never both) to chain steps sequentially, `repeat = true` to repeat a sequence
+on its final key, and `label = "..."` to show a custom title in the `which-key`
+palette.
 
 `all` applies across modes; `normal`, `insert`, `command`, `terminal`,
 `hyper`, `hold` and `visual` scope bindings to that mode, and `text` to
@@ -52,10 +56,10 @@ A layer is a table of your own, `[mode.layers.<name>.mappings]`, that
 An argv beginning with `flash` dispatches a Flash command, always its topic
 and action (`["flash", "tab", "next"]`). Other argv launch a program. Use an
 explicit shell (`/bin/sh`, `-c`, script) when you need pipes or redirection.
-See the [commands](commands.md) for every command, the live
-[command catalog](/commands) for the installed ones, and
-[configuration](configuration.md#commands-and-mappings) for app-scoped tables
-and layering.
+See [commands](commands.md) for every command (or `:commands` in
+[browser help](help.md) for the [command catalog](/commands) of installed
+commands), and [configuration](configuration.md#commands-and-mappings) for
+app-scoped tables and layering.
 
 ## Writing keys
 
@@ -129,14 +133,15 @@ Written bare, `"f12"` is the three keys f, 1 and 2, so Flash rejects it as a
 likely mistake; spell that sequence `"f 1 2"` if you mean it.
 
 On a Mac keyboard the top row types brightness, volume and media keys and
-sends F1–F12 only while you hold fn, unless "Use F1, F2, etc. keys as
-standard function keys" is on in System Settings › Keyboard (the global
-`com.apple.keyboard.fnState`, which a [startup command](startup.md) can
-set); F13–F20 come from extended and external keyboards. A function key on
-its own acts where Flash holds the keyboard: NORMAL, VISUAL, HYPER, HOLD and
-layers.
-INSERT reads only chords, so bind `cmd+<f5>` or another modifier there.
-`shift+<f1>` is a binding of its own; without one, Shift-F1 is F1.
+sends F1–F12 only while you hold fn, unless "Use F1, F2, etc. keys as standard
+function keys" is on in System Settings › Keyboard (the global
+`com.apple.keyboard.fnState`, which a [startup command](startup.md) can set);
+F13–F20 come from extended and external keyboards.
+
+A function key on its own acts where Flash holds the keyboard: NORMAL, VISUAL,
+HYPER, HOLD and layers. INSERT reads only chords, so bind `cmd+<f5>` or
+another modifier there. `shift+<f1>` is a binding of its own; without one,
+Shift-F1 is F1.
 
 ## Sequences
 

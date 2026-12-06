@@ -2,15 +2,21 @@
   "id": "caffeinate",
   "name": "Caffeinate",
   "version": "0.1.0",
-  "description": "Keep the Mac awake with the power assertions `caffeinate -dimsu` takes: `caffeinate on [--minutes=N]`, `caffeinate off`, `caffeinate toggle [--minutes=N]` and `caffeinate status`, with a `state` status segment that reads `on` while the hold lasts.",
-  "sandbox": {
-    "mach": [
-      "com.apple.PowerManagement.control"
-    ]
-  },
-  "exec": [
-    "./flash-plugin-caffeinate"
+  "description": "Keep the Mac awake with the power assertions `caffeinate -dimsu` takes: `caffeinate on [--minutes=N]`, `caffeinate off`, `caffeinate toggle [--minutes=N]`, `caffeinate extend --minutes=N` and `caffeinate status`, with `state`, `remaining` and `remaining_minutes` status segments.",
+  "detect": "universal",
+  "binary": "flash-plugin-caffeinate",
+  "capabilities": [
+    "power_assertions"
   ],
+  "settings": {
+    "default_minutes": {
+      "type": "integer",
+      "description": "Default hold duration in minutes when `caffeinate on` or `toggle` omits `--minutes` (0 = indefinite).",
+      "default": 0,
+      "min": 0,
+      "max": 1440
+    }
+  },
   "commands": [
     {
       "command": "caffeinate",
@@ -47,11 +53,28 @@
     },
     {
       "command": "caffeinate",
+      "subcommand": "extend",
+      "description": "Add --minutes to an active timed hold, or start a new hold if off",
+      "args": [
+        {
+          "name": "minutes",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 1440,
+          "description": "Minutes to add to the hold (1–1440)"
+        }
+      ]
+    },
+    {
+      "command": "caffeinate",
       "subcommand": "status",
       "description": "Show whether the Mac is kept awake"
     }
   ],
   "status": [
-    "state"
+    "state",
+    "remaining",
+    "remaining_minutes"
   ]
 }

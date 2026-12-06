@@ -1,4 +1,21 @@
 import AppKit
+import os
+
+/// Cooperative cancellation token for background AX walks so a newer activation
+/// or structural mutation aborts a doomed walk within <1 ms.
+public final class WalkCancellationToken: Sendable {
+  private let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+  public init() {}
+
+  public var isCancelled: Bool {
+    cancelled.withLock { $0 }
+  }
+
+  public func cancel() {
+    cancelled.withLock { $0 = true }
+  }
+}
 
 // @unchecked Sendable: `runningApp` is `NSRunningApplication`, which Apple has
 // not annotated `Sendable`. Each `AppContext` is constructed once on the main
@@ -79,9 +96,22 @@ public struct AppContext: @unchecked Sendable {
   /// The `.focusedWindow` element the frame step already resolved, so the
   /// walk starts there without asking the app for its focused window again.
   public let walkedWindow: AXUIElement?
+  /// The WindowServer `CGWindowID` of the active walked window, when known, so
+  /// occlusion matching and activation-only OCR hint discovery target the exact window.
+  public let activeWindowNumber: CGWindowID?
   /// The `.openMenus` walk's roots: the menus the app reported opening, plus
   /// any `AXMenu` child of its application element.
   public let menus: [AXUIElement]
+  /// Unoccluded visible fragments of the walked window computed by
+  /// `WindowSnapshot`, when available, so providers can prune occluded targets
+  /// before fetching expensive Tier-2 accessibility strings.
+  public let visibleRegions: [CGRect]?
+  /// True when an async-tree process (Chromium/Electron/Flutter) has already
+  /// been woken and confirmed healthy, allowing walks to skip redundant wake
+  /// attribute writes.
+  public let accessibilityTreeWoken: Bool
+  /// Cooperative cancellation token checked by background AX walks.
+  public let cancellationToken: WalkCancellationToken?
 
   public init(
     bundleIdentifier: String,
@@ -92,7 +122,11 @@ public struct AppContext: @unchecked Sendable {
     displays: [Display] = [],
     walkRoot: WalkRoot = .focusedWindow,
     walkedWindow: AXUIElement? = nil,
-    menus: [AXUIElement] = []
+    activeWindowNumber: CGWindowID? = nil,
+    menus: [AXUIElement] = [],
+    visibleRegions: [CGRect]? = nil,
+    accessibilityTreeWoken: Bool = false,
+    cancellationToken: WalkCancellationToken? = nil
   ) {
     self.bundleIdentifier = bundleIdentifier
     self.processID = processID
@@ -102,6 +136,10 @@ public struct AppContext: @unchecked Sendable {
     self.displays = displays
     self.walkRoot = walkRoot
     self.walkedWindow = walkedWindow
+    self.activeWindowNumber = activeWindowNumber
     self.menus = menus
+    self.visibleRegions = visibleRegions
+    self.accessibilityTreeWoken = accessibilityTreeWoken
+    self.cancellationToken = cancellationToken
   }
 }

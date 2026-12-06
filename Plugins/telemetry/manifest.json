@@ -1,0 +1,73 @@
+{
+  "id": "telemetry",
+  "name": "Telemetry Receiver",
+  "version": "1.0.0",
+  "description": "Opt-in loopback OTLP/HTTP JSON receiver and in-memory telemetry store for #{flash.otel:...} status formats, monitors, and the inspector.",
+  "detect": "universal",
+  "binary": "flash-plugin-telemetry",
+  "capabilities": [
+    "network_listen"
+  ],
+  "listen": [
+    "core:config.changed"
+  ],
+  "sandbox": {
+    "loopback_listen_port_setting": "port",
+    "loopback_listen_enabled_setting": "enabled"
+  },
+  "settings": {
+    "enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Start the loopback OTLP/HTTP JSON listener on 127.0.0.1."
+    },
+    "port": {
+      "type": "integer",
+      "min": 0,
+      "max": 65535,
+      "default": 4318,
+      "description": "TCP port bound on 127.0.0.1 for OTLP/HTTP JSON ingestion."
+    },
+    "token": {
+      "type": "string",
+      "default": "",
+      "description": "Optional Bearer token required on incoming OTLP/HTTP requests."
+    },
+    "max_series": {
+      "type": "integer",
+      "min": 1,
+      "max": 100000,
+      "default": 1000,
+      "description": "Maximum distinct metric series retained in memory."
+    },
+    "max_points": {
+      "type": "integer",
+      "min": 1,
+      "max": 10000,
+      "default": 60,
+      "description": "History points kept per metric series."
+    },
+    "max_logs": {
+      "type": "integer",
+      "min": 0,
+      "max": 100000,
+      "default": 1000,
+      "description": "Maximum log records retained in memory."
+    },
+    "max_spans": {
+      "type": "integer",
+      "min": 0,
+      "max": 100000,
+      "default": 1000,
+      "description": "Maximum trace spans retained in memory."
+    }
+  },
+  "services": [
+    {
+      "interface": "telemetry.v1",
+      "effect": "local_write",
+      "visibility": "internal",
+      "description": "Query telemetry snapshots, observe #{flash.otel:...} keys, record local metrics, and configure the loopback receiver."
+    }
+  ]
+}

@@ -1,15 +1,16 @@
 # Flash and Qtile
 
-[Qtile](https://qtile.org) is "a full-featured, hackable tiling window
-manager written and configured in Python": `config.py` declares keys with
-`lazy` commands, groups, layouts and a bar of built-in widgets, it "runs as
-an X11 WM or a Wayland compositor", and its command shell and "complete
-remote scriptability" reach every object it manages. It is MIT, about 5,300
-stars, v0.37.1 in September 2026, with a team of maintainers and steady
-releases. It has no macOS build. On a Mac, Flash keeps the parts a Qtile
-config is mostly made of (key chords and modes, groups as workspaces, a
-dropdown terminal, a bar) in a TOML file, and tiles with an opt-in
-[tree](../tiling.md) instead of Qtile's layout classes.
+[Qtile](https://qtile.org) is "a full-featured, hackable tiling window manager
+written and configured in Python": `config.py` declares keys with `lazy`
+commands, groups, layouts and a bar of built-in widgets, it "runs as an X11 WM
+or a Wayland compositor", and its command shell and "complete remote
+scriptability" reach every object it manages.
+
+It is MIT, about 5,300 stars, v0.37.1 in September 2026, with a team of
+maintainers and steady releases. It has no macOS build. On a Mac, Flash keeps
+the parts a Qtile config is mostly made of (key chords and modes, groups as
+workspaces, a dropdown terminal, a bar) in a TOML file, and tiles with an
+opt-in [tree](../tiling.md) instead of Qtile's layout classes.
 
 | | Qtile | Flash |
 | --- | --- | --- |
@@ -17,7 +18,7 @@ dropdown terminal, a bar) in a TOML file, and tiles with an opt-in
 | Platforms | Linux, X11 or Wayland | macOS 13+ |
 | Layouts | Columns, Max, MonadTall, Stack, TreeTab, Bsp and more; your own in Python | One tree: tiles or accordion, horizontal or vertical |
 | Keys | `Key`, `KeyChord`, chord modes with `mode=True`, chains | Chords in every mode, NORMAL keys and sequences, layers |
-| Groups | Groups with `matches`, `ScratchPad` and `DropDown` | Emulated workspaces, `[[tiling.rules]]`, persistent popups |
+| Groups | Groups with `matches`, `ScratchPad` and `DropDown` | Emulated workspaces, `[[window_rules]]`, `scratchpad toggle`, persistent popups |
 | Bar | `bar.Bar` of Python widgets | Built-in bar of tmux formats, plugin values and command sources |
 | Configuration | `config.py`, `lazy.reload_config()`, `qtile cmd-obj`, `qtile shell` | `flash.toml`, applied on save, `flash config check`, `flash <topic> <action>` |
 | Maintenance | v0.37.1, September 2026; active | 2.0.0, November 2026; tiling is new |
@@ -31,10 +32,10 @@ dropdown terminal, a bar) in a TOML file, and tiles with an opt-in
   are laid out.
 - **Many layouts, per group.** Qtile ships a dozen, from MonadTall to
   TreeTab. Flash has tiles and accordion.
-- **Groups the window manager really switches**, with `DropDown`s that hold
-  any program's window. macOS gives no public API to switch Spaces, so
-  Flash parks hidden windows off screen, and its popups run terminal
-  programs only.
+- **Groups the window manager really switches.** macOS gives no public API to
+  switch Spaces, so Flash parks hidden windows off screen. For drop-downs,
+  `scratchpad toggle --app=<app>` toggles any floating app window centred on
+  the active screen, while persistent popups run terminal programs.
 - **The compositor decides where a window appears.** On macOS a tiler moves
   windows after they show up, through Accessibility; an app that insists on
   its size keeps it.
@@ -68,7 +69,7 @@ dropdown terminal, a bar) in a TOML file, and tiles with an opt-in
 
 ## Moving from Qtile
 
-| Qtile | Flash (`[tiling] enabled = true`) |
+| Qtile | Flash (`tiling` plugin enabled) |
 | --- | --- |
 | `Key([mod], "h", lazy.layout.left())` | `"alt+h" = ["flash", "window", "focus", "--direction=left"]` in `[mode.all.mappings]` |
 | `lazy.layout.shuffle_left()` | `tile move --direction=left` |
@@ -78,22 +79,24 @@ dropdown terminal, a bar) in a TOML file, and tiles with an opt-in
 | `lazy.window.toggle_floating()`, `toggle_fullscreen()` | `tile float`, `tile fullscreen` |
 | `lazy.window.kill()` | `window close` |
 | `lazy.group["2"].toscreen()`, `lazy.window.togroup("2")` | `workspace switch --name=2`, `workspace move_window --name=2` |
-| `Group("web", matches=[Match(wm_class="firefox")])` | `[[tiling.rules]]` with `bundle_id = "org.mozilla.firefox"` and `workspace = "web"` |
-| `floating_layout` rules | `[[tiling.rules]]` with `float = true` |
-| `ScratchPad`, `DropDown("term", …)`, `dropdown_toggle("term")` | `[popup.term]` with `persistent = true`, `mode terminal --name=term` |
+| `Group("web", matches=[Match(wm_class="firefox")])` | `[[window_rules]]` with `bundle_id = "org.mozilla.firefox"` and `workspace = "web"` |
+| `floating_layout` rules | `[[window_rules]]` with `float = true` |
+| `ScratchPad`, `DropDown("term", …)`, `dropdown_toggle("term")` | `scratchpad toggle --app=<app>` for any GUI app, or `[popup.term]` with `persistent = true` (`mode terminal --name=term`) for terminals |
 | `KeyChord([mod], "z", […], mode=True, name="Windows")` | `[mode.layers.windows]` with `label = "WINDOWS"` |
 | `lazy.spawncmd()` | `mode command` (`:` in NORMAL) or `mode flashlight` |
-| `widget.GroupBox()`, `widget.Clock(format=…)` | `#{flash.workspaces}`, `%H:%M` in `[statusbar] template` |
-| `@hook.subscribe.setgroup` | A monitor or plugin on `core:workspace.changed` |
+| `widget.GroupBox()`, `widget.Clock(format=…)` | `#{flash.tiling.workspaces}`, `%H:%M` in `[statusbar] template` |
+| `@hook.subscribe.setgroup` | A monitor or plugin on `tiling:workspace.changed` |
 | `lazy.reload_config()` | Saving the file |
 | `qtile cmd-obj …` | `flash <topic> <action>` |
 
 ```toml
-[tiling]
-enabled = true
+[plugins]
+enabled = ["tiling"]
+
+[plugins.tiling]
 workspaces = ["1", "2", "3", "web"]
 
-[[tiling.rules]]
+[[window_rules]]
 bundle_id = "org.mozilla.firefox"
 workspace = "web"
 
@@ -134,7 +137,7 @@ persistent = true
 
 [statusbar]
 enabled = true
-template = "#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.workspaces}#[align=right]%Y-%m-%d %a %H:%M"
+template = "#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.tiling.workspaces}#[align=right]%Y-%m-%d %a %H:%M"
 ```
 
 The first two chords turn on Flash's modes, which layers belong to: Flash

@@ -15,21 +15,25 @@ mise run bench:log-summary -- path/to/flash.log.1 path/to/flash.log
 ```
 
 It prints, with nearest-rank percentiles, every distribution a performance
-audit otherwise computes by hand: the `[latency]` lines by kind; the
-`hints_visible` target activations by app, with the prepared-model hit rate,
-hit and miss latencies and the misses by `miss_reason`; those misses by
-`miss_reason` and `pending`, with what Flash was doing about the model; the
-[other flows](#other-flows) by variant, with each stage's p50; the
-`hints_empty` activations by app and path; `[plugin] slow catalog publish` by plugin;
-`[apple] refresh` by catalog; `[plugin] initialized` startup by plugin; the
-`[mode] active_border_frame` window-list reads on main by reason;
-`[poll] overrun` by registration; `[watchdog] main_busy` stalls and
-`main_hitch` hitches; `[window] placed` move times and writes by app;
-and the
-warnings and errors by kind, per hour. Everything but the `[latency]`,
-startup and warning lines needs `[debug] log_level = "debug"` (the border
-reads and `flashlight_key` need `"trace"`). Attach the before and after reports to the change; the
-tables below are the fixtures' numbers, the report is the user's.
+audit otherwise computes by hand:
+
+- `[latency]` lines by kind, plus the [other flows](#other-flows) by variant
+  with each stage's p50.
+- `hints_visible` target activations by app (prepared-model hit rate, hit and
+  miss latencies, misses by `miss_reason`, and misses by `miss_reason` and
+  `pending` with what Flash was doing about the model) and `hints_empty`
+  activations by app and path.
+- `[plugin] slow catalog publish` and `[plugin] initialized` startup by
+  plugin, and `[apple] refresh` by catalog.
+- `[mode] active_border_frame` window-list reads on main by reason, `[poll]
+  overrun` by registration, `[watchdog] main_busy` stalls and `main_hitch`
+  hitches, `[window] placed` move times and writes by app, and warnings and
+  errors by kind, per hour.
+
+Everything but the `[latency]`, startup and warning lines needs
+`[debug] log_level = "debug"` (the border reads and `flashlight_key` need
+`"trace"`). Attach the before and after reports to the change; the tables
+below are the fixtures' numbers, the report is the user's.
 
 ## What is measured
 
@@ -55,9 +59,7 @@ Every hint activation logs one line when its hints reach the screen:
   (any app that handles http and https), `electron` (other Chromium apps) and
   `other`.
 - `surface` names the activation: `targets` (`mouse target`), `screen`,
-  `scroll`, `grid`, `bigram` (`mouse bigram`), and `mouse_dock`,
-  `mouse_menubar` and `mouse_notifications` for `mouse dock`,
-  `mouse menubar` and `mouse notifications`, and `window_switcher` for
+  `system`, `scroll`, `grid`, `bigram` (`mouse text`), and `window_switcher` for
   `window switch`, whose `targets` is its number of windows.
 - `bundle` is the app the hints are for (`-` when unknown).
 - `outcome` says how the app's own hints were obtained: `hit` (the prepared
@@ -67,17 +69,20 @@ Every hint activation logs one line when its hints reach the screen:
   and only status-bar segments were shown) or `none` (the grid).
   `prepared` is kept beside it for existing parsers.
 - `miss_reason` says why the prepared model could not serve the activation,
-  `-` for a hit and for surfaces that never consult it: `absent` (the app
-  was never walked since its model was dropped), `focus` (a focus change
-  discarded it and the focus walk had not landed), `invalidated` (an AX
-  event or a Flash action moved the dirty token), `config`, `occluded` (the
-  window list no longer matched what the walk saw), `expired` (older than its
-  freshness window and maintenance had not replaced it), `degenerate` (fresh
-  but empty or collapsed), `suppressed` (no model because Flash chose not to
-  warm the app: an AX event storm, the empty-walk gate or an on-demand
-  declaration) or `provider` (a volatile provider such as tmux owned the
-  hints). `mise run bench:hints-summary -- --by-bundle` and
-  `bench:log-summary` break the misses down by it.
+  `-` for a hit and for surfaces that never consult it: `absent` (the app was
+  never walked since its model was dropped), `focus` (a focus change discarded
+  it and the focus walk had not landed), `invalidated` (an AX event or a Flash
+  action moved the dirty token), `config`, and `occluded` (the window list no
+  longer matched what the walk saw).
+
+  Other reasons are `expired` (older than its freshness window and maintenance
+  had not replaced it), `degenerate` (fresh but empty or collapsed),
+  `suppressed` (no model because Flash chose not to warm the app: an AX event
+  storm, the empty-walk gate or an on-demand declaration), or `provider` (a
+  volatile provider such as tmux owned the hints).
+
+  `mise run bench:hints-summary -- --by-bundle` and `bench:log-summary` break
+  the misses down by it.
 - The six fields after it say what Flash was doing about that app's model
   when the activation missed, all `-` on a hit and on a surface that never
   consults the model:
@@ -135,7 +140,7 @@ input's interaction (`origin` names it: `key`, `hotkey`, `pointer`, `cli` or
 [latency] launch_ready ms=412.0 origin=- config_ms=30.5 plugins_ms=8.0 statusbar_ms=40.0 apply_ms=45.0 main_ms=300.0
 [latency] config_reload ms=50.0 origin=- reason=watch parse_ms=32.0 apply_ms=18.0
 [latency] flashlight_open ms=35.0 origin=key reason=all_sources_settled count=900 settled=7/7 prompt_ms=4.0 asked_ms=5.0 settled_ms=12.0 prepared_ms=20.0 published_ms=21.0
-[latency] flashlight_key ms=2.0 origin=key path=ranked pool=900 matches=30 eval_ms=1.5 filter_ms=0.2 scored=900 inc=false score_ms=1.0 sort_ms=0.2 render_ms=0.1
+[latency] flashlight_key ms=2.0 origin=key path=ranked pool=900 matches=30 eval_ms=1.5 filter_ms=0.2 scored=900 inc=false score_ms=1.2 render_ms=0.1
 [latency] popup_show ms=180.0 origin=key state=cold kind=terminal popup_id=4d290749288b71c1
 ```
 
@@ -144,7 +149,7 @@ input's interaction (`origin` names it: `key`, `hotkey`, `pointer`, `cli` or
 | `launch_ready` | The process start, as the kernel recorded it | The end of `applicationDidFinishLaunching` | `main_ms` is that method alone; `config_ms` reads and parses the configuration, once; `plugins_ms` is the plugin manager's start, `statusbar_ms` the status bar's construction, `apply_ms` publishing that configuration and arming the file watcher |
 | `config_reload` | The load starting (after a watched save's 150 ms settle) | Every subsystem has the new configuration | `reason` is `launch`, `watch` or `command`; `parse_ms` validates the file, `apply_ms` publishes it. Both run on the main thread. `launch` has no `parse_ms`: it applies what `launch_ready config_ms` parsed |
 | `flashlight_open` | The input that opened the flashlight | The commit that draws its first candidates | `reason` is why the first snapshot was published, `count` its candidates, `settled` the sources that had answered; the stages are each counted from the start like `ms`: `prompt_ms` is when the empty prompt was laid out, `asked_ms` when the sources were asked (one main-thread turn later), `settled_ms` when the last one answered or the first-paint budget ran out, `prepared_ms` when the candidates were prepared off the main thread, `published_ms` when the main thread took them; the rest of `ms` is the render and its commit |
-| `flashlight_key` | The key, when the list was evaluated in its turn; else the evaluation | The candidate list is applied | `path` is the list built: `ranked`, `completion` (a `@` source or bang completion pool), `bangs`, `empty` (no query yet) or `evaluator` (a leading `=`). `eval_ms` is the evaluation alone, `filter_ms` the pool's construction, then `score_ms`, `sort_ms` and `render_ms` |
+| `flashlight_key` | The key, when the list was evaluated in its turn; else the evaluation | The candidate list is applied | `path` is the list built: `ranked`, `completion` (a `@` source or bang completion pool), `bangs`, `empty` (no query yet) or `evaluator` (an exclusive evaluator prefix such as `=`). `eval_ms` is the evaluation alone, `filter_ms` the O(1) bucketed pool lookup, `score_ms` the fused index-based scoring and streaming Top-K selection, and `render_ms` the per-slot diffed CoreText render |
 | `popup_show` | The input that asked for the popup | `warm`: the showing, with the screen its running process already had. `cold`: the first frame its program draws | `state`, `kind` (`terminal` or `text`) and a `popup_id` that is a hash of the popup's name |
 
 All log at `info` except `flashlight_key`, which runs per key and logs at
@@ -175,18 +180,19 @@ mise run bench:hints -- --class=native --runs=50 --trigger=cli
 ```
 
 For each class the benchmark runs that class's integration fixture
-(`mise run test:integration:<class>`) with `--bench=N`. The oracle launches its fixture, runs two unmeasured warm-up
-activations, then N measured ones: bring the fixture forward, post the
-trigger, wait for `/api/state` to show a finished hint layout (the first poll
-waits 300 ms so polling does not load the main thread mid-activation), and
-dismiss with `flash hints dismiss`. The script then reads the
-`[latency] hints_visible` lines logged inside each class's measurement window
-from `~/Library/Logs/Flash/flash.log*`, counts each trace once, and prints
-p50, p95 (nearest rank) and max milliseconds with the prepared-model hit
-count and the empty activations (`hints_empty`, left out of the
-percentiles). `Scripts/hints-latency-summary.py` does the parsing
-(`mise run test:hints-summary` tests it). Outside the
-benchmark, the same parser summarizes ordinary use per app, busiest first:
+(`mise run test:integration:<class>`) with `--bench=N`. The oracle launches
+its fixture, runs two unmeasured warm-up activations, then N measured ones:
+bring the fixture forward, post the trigger, wait for `/api/state` to show a
+finished hint layout (the first poll waits 300 ms so polling does not load the
+main thread mid-activation), and dismiss with `flash hints dismiss`.
+
+The script then reads the `[latency] hints_visible` lines logged inside each
+class's measurement window from `~/Library/Logs/Flash/flash.log*`, counts each
+trace once, and prints p50, p95 (nearest rank) and max milliseconds with the
+prepared-model hit count and the empty activations (`hints_empty`, left out of
+the percentiles). `Scripts/hints-latency-summary.py` does the parsing
+(`mise run test:hints-summary` tests it). Outside the benchmark, the same
+parser summarizes ordinary use per app, busiest first:
 
 ```sh
 mise run bench:hints-summary -- --by-bundle ~/Library/Logs/Flash/flash.log*
@@ -200,28 +206,38 @@ or the activations table of `bench:log-summary`). A hit costs about 0.15 ms
 of discovery; a miss walks the app on the key path.
 
 Baseline, 2026-10-21, 11 h of ordinary use on an Apple M4 Pro before the
-slow-walk rule changed: 24 of 86 target activations were hits (28%). Slack
-hit p50 18.5 ms against miss p50 70.7 / p95 229 ms; Firefox hit 17.4 ms
+slow-walk rule changed: 24 of 86 target activations were hits (28%).
+
+Slack hit p50 18.5 ms against miss p50 70.7 / p95 229 ms; Firefox hit 17.4 ms
 against miss 90.7 / p95 286 / max 489 ms. The cause was the background-walk
 budget: a flat 50 ms, which 58% of Slack's, 75% of Firefox's and 98% of
 WhatsApp's background walks exceeded, each one cancelling maintenance so the
 model expired 1.5 s later and nothing re-armed it before the next focus
-change. The budget is now a tenth of the app's maintenance interval (150 ms
-at the 1.5 s floor), and a slow walk doubles that interval instead of
-cancelling maintenance (see [prepared models](prepared-model.md)). A
-background-walk cost threshold is a fraction of the model's freshness window,
-never an absolute number of milliseconds: the apps hints matter for
+change.
+
+The budget is now a tenth of the app's maintenance interval (150 ms at the 1.5
+s floor), and a slow walk doubles that interval instead of cancelling
+maintenance (see [prepared models](prepared-model.md)).
+
+A background-walk cost threshold is a fraction of the model's freshness
+window, never an absolute number of milliseconds: the apps hints matter for
 (Electron, Gecko, Catalyst) walk in 50–100 ms. Measure the rule against this
-baseline with the same command after a day of use; `miss_reason` says what
-the remaining misses are, and the misses table of `bench:log-summary` says
-which a scheduling change would remove. Read it by `pending`:
+baseline with the same command after a day of use; `miss_reason` says what the
+remaining misses are, and the misses table of `bench:log-summary` says which a
+scheduling change would remove. Read it by `pending`:
 
 - `throttled` with a `refresh in` in seconds: a refresh was asked for and
-  the app's cost spacing held it back (2.5 s, or ten times its last walk).
+  the app's cost spacing held it back (500 ms minimum
+  `backgroundModelMinIntervalMs`, or ten times its last walk).
   A static app's grown maintenance interval no longer does: until
   2026-11-18 one interval both aged the model and spaced the walk after a
   real change, so a layout change in an app walked every 24 s waited up to
-  24 s for its model.
+  24 s for its model. Structural mutations also cap dirty
+  stale-while-revalidate strictly to 1.5 s (`staleWhileRevalidatingGraceMs`),
+  cancel superseded in-flight background walks cooperatively via
+  `WalkCancellationToken`, lift AX storm suppression after 250 ms of quiet
+  (`axEventStormQuietSettleMs`), and refresh on physical trackpad/wheel
+  scroll-end (`PollDeadline("core:pointer_scroll_settle")`).
 - `none` after `invalidated`, with a long `no model`: something discarded
   the model and nothing was armed to rebuild it. `causes` names what. Value
   and title changes were the known case (`AXValueChanged`, `AXTitleChanged`:
@@ -293,16 +309,58 @@ visibility filtering, deduplication and label assignment add well under a
 millisecond. That is why Flash walks ahead of time: when the prepared model
 is fresh, an activation only draws.
 
+The prepared-hit and commit pipeline itself is compressed to minimize
+trigger-to-photon latency:
+
+- **One zero-bridge window-list read:** each activation reads
+  `WindowSnapshot.readEntries()` once (decoding directly from the `CFArray`
+  without Swift dictionary bridging) and caches covering-owner lookups in
+  `coveringOwnerCache`.
+- **Single-pass prepared hit:** `Activation` checks the synchronous
+  prepared-model hit fast path *before* `applyModeOverlay()`, transitioning
+  straight to visible hints without painting an intermediate empty `.hints`
+  surface; idle `hide()` is a no-op and `StatusBarWindow.orderFrontRegardless()`
+  fires only on real visibility, level, or sublayer changes.
+- **Pre-warmed rendering and tap caching:** `warmPool(128)` allocates pooled
+  chip layers at launch, off-main sprite pre-baking warms Retina chip sprites
+  for the active alphabet/palette, hint commits flush a non-animated
+  `CATransaction`, and synchronous tap transition prediction caches its
+  evaluated NORMAL transition (`PredictedNormalEvaluation`) so deferred
+  dispatch does not re-evaluate the key.
+- **Crisp click synthesis:** unmodified clicks on browsers and native apps
+  use 2 ms hover settle and at most 3 ms mouse-down hold (declared terminals
+  and modified clicks retain 20 ms hover settle and configured `click_hold_ms`).
+
+## Browser search predicate fast path
+
+Rather than pruning offscreen web containers (which drops `position: fixed`
+controls, see below), browser `AXWebArea` walks first issue a single
+in-process `AXUIElementsForSearchPredicate` query (`AXVisibleOnly: true`,
+`AXAnyTypeSearchKey`), then read lightweight geometry/role attributes for the
+returned visible candidates in parallel across 6 workers without fetching
+`AXChildren`. Using `AXAnyTypeSearchKey` instead of narrower role keys keeps
+no-`tabindex` ARIA menu items, plain `contenteditable` editors,
+`AXRow`/`AXOutlineRow` treeitems, ARIA `role="listbox"` options, and clickable
+`onclick` containers in the fast path.
+
+Across Firefox browser fixtures this matches the full walk with 100% strict
+isomorphism; engines or trees that do not support the parameterized attribute
+fall back seamlessly to the depth-8 container-chain parallel `walkRootsFlat`
+walk. In Gecko, `GeckoAccessibility` uses a reentrant `pthread_rwlock_t` so
+concurrent tree reads never serialize behind each other, while
+window-management writes still acquire an exclusive lock.
+
 ## Long native tables
 
-A native table or outline is walked through its visible rows
-(`AXVisibleRows`) instead of every row. A scrolled-off row used to cost one
-batched Accessibility read before the offscreen prune dropped it, so a long
-list paid for all of its rows on every walk; now it costs two list reads
-(`AXRows` and `AXVisibleRows`) however long it is. Web tables keep every
-row. The hints are the same, except that a row the table has scrolled out of
-its clip but which still lies inside the window (under a toolbar, say) no
-longer gets a hint over the control that covers it.
+A native table or outline is walked through its visible rows (`AXVisibleRows`)
+instead of every row. A scrolled-off row used to cost one batched
+Accessibility read before the offscreen prune dropped it, so a long list paid
+for all of its rows on every walk; now it costs two list reads (`AXRows` and
+`AXVisibleRows`) however long it is.
+
+Web tables keep every row. The hints are the same, except that a row the table
+has scrolled out of its clip but which still lies inside the window (under a
+toolbar, say) no longer gets a hint over the control that covers it.
 
 The native fixture has a 5,000-row table for measuring this: with
 `--large-table=ROWS` the benchmark opens it in front of the fixture's control
@@ -323,10 +381,11 @@ The walk skips a native element whose frame lies wholly outside the visible
 clip, with all of its descendants (`skipsOffscreenSubtree`). Inside an
 `AXWebArea` it never does: a web node can render outside the frame it reports
 (fixed positioning, CSS transforms, `overflow: visible`), so a skipped
-container could hide a visible control. The experiment let the prune run
-inside web areas, per engine, for containers more than a whole clip away (one
-clip height above or below, one clip width beside), and was rejected for both
-engines it could be measured on.
+container could hide a visible control.
+
+The experiment let the prune run inside web areas, per engine, for containers
+more than a whole clip away (one clip height above or below, one clip width
+beside), and was rejected for both engines it could be measured on.
 
 The adoption rule: zero new misses — no new `vimiumOnly` divergence on any
 fixture, no new allow-list entry, every expected Electron target still found
@@ -336,13 +395,15 @@ miss rejects it.
 Method. The browser oracle used to walk with an unbounded clip, which no prune
 can meet; it now walks with the clip narrowed to the Firefox window
 (`FirefoxHarness.clippedToWalkedWindow`), as the resident does, and matches
-the unclipped baseline exactly. The repository's fixtures fit within about two
-viewports, where a prune a whole clip away never fires, so each oracle also ran
-a probe page kept outside the repository: a toolbar and links on screen, then
-twelve 820-pt sections of twenty links each, with a `position: fixed` "Chat"
-button declared inside the sixth section and a fixed "Back to top" link inside
-the footer. The Electron probe had the same shape, with the fixture's
-"Electron Primary" button fixed inside its offscreen footer.
+the unclipped baseline exactly.
+
+The repository's fixtures fit within about two viewports, where a prune a
+whole clip away never fires, so each oracle also ran a probe page kept outside
+the repository: a toolbar and links on screen, then twelve 820-pt sections of
+twenty links each, with a `position: fixed` "Chat" button declared inside the
+sixth section and a fixed "Back to top" link inside the footer. The Electron
+probe had the same shape, with the fixture's "Electron Primary" button fixed
+inside its offscreen footer.
 
 Results on an Apple M4 Pro, macOS 26.6.2, Firefox 156.0.1 and the pinned
 Electron 44.4.5. Chromium walk times are the Electron oracle's
@@ -397,47 +458,51 @@ work whose source has no change notification, and all of it rides the one
 | --- | --- | --- | --- |
 | Status time and carousel rotations | A visible surface shows time or a carousel | The next boundary of the finest unit shown: second, minute or day; each rotation | high |
 | Status jobs and named sources | A visible surface reads them | Their configured `interval` | normal (high when a clock tick falls inside its slack) |
-| Plugin cadences and deadlines (`poll`) | A plugin registered one | The plugin's period or deadline | The plugin's: high, normal or low ([table](status-plugins.md#scheduling)) |
+| Plugin cadences and deadlines (`state_set` `timers`) | A plugin registered one | The plugin's period or deadline | The plugin's: high, normal or low ([table](status-plugins.md#scheduling)) |
 | Clipboard watcher | Flash's core history is active | 0.5 s (no pasteboard notification exists) | normal |
 | Secure input | Always: while the flag is on the tap gets no keys, so nothing else can see it | 2 s; an off tick reads the flag alone | low |
 | Menu-bar reveal probe | The pointer is in the top band | 80 ms (no reveal notification exists) | system |
 | Plugin liveness sweep | A plugin runs | 30 s; pings only a plugin silent for 60 s | low |
 | Prepared-model maintenance | The frontmost app has a model | Before its 1.5–30 s freshness ceiling; skipped after 60 s without input | normal |
-| Prepared-model debounce and readiness | AX events or a focus change since the last walk | 80 ms after the last event; 50–750 ms readiness steps | normal |
+| Prepared-model debounce and readiness | AX events, physical scroll-end (`core:pointer_scroll_settle`) or a focus change since the last walk | 80 ms after the last event; 50–750 ms readiness steps | normal |
 | Restart backoffs | A plugin crashed, or a persistent popup's program exited | Plugin 1–30 s; popup 0.1 s, then 1–30 s | low (a popup's first step high) |
 | Event debounces and coalescers | A config, plugin-file, application-directory, network or volume change | 100–500 ms after it | normal |
 
 Bundled plugins register cadences only for values no event reports, and only
-while something can see them: `sysinfo`'s CPU, memory and disk domains
-sample while a status surface shows one of their segments, its network
-traffic while a traffic segment is shown, the remote tmux hosts listed in
-`[plugins.terminals] ssh_hosts`, and the `feed` and `answers` refreshes. Network
-discovery follows `core:network.changed`, the disk mount set
+while something can see them: `sysinfo`'s CPU, memory and disk domains sample
+while a status surface shows one of their segments, its network traffic while
+a traffic segment is shown, the remote tmux hosts listed in
+`[plugins.tmux] ssh_hosts`, and the `feed` and `answers` refreshes.
+
+Network discovery follows `core:network.changed`, the disk mount set
 `core:volumes.changed`, the local tmux inventory the control-mode
 notifications of each server a client is attached to, and the window, tab and
 terminal catalogs the `core:ax.changed` notifications that can change them;
-none of those polls. The [HTTP inspector](observability.md#http-inspector)
-has no cadence either: its state is pushed on the changes it shows.
+none of those polls. The [HTTP inspector](observability.md#http-inspector) has
+no cadence either: its state is pushed on the changes it shows.
 
 Priority is the slack a wake-up tolerates: 5 ms (`system`), 25 ms (`high`),
 100 ms (`normal`) or 1 s (`low`). The looser it is, the more often the kernel
 folds it into an interrupt it was already taking, so idle cost falls with it;
 a wake-up shared by several registrations takes the tightest of their slacks.
+
 Every one of them is held while the displays sleep, the session is locked or
 switched out, or the system sleeps, and resumes with one catch-up tick.
 Waiting for a child process ends on its kernel exit event, never a sleep loop,
 and main-thread stalls are measured by the run loop itself, with no ping.
 
-Slack is not scheduling class. A handler runs on the queue that registered
-it, at that queue's quality of service, and under CPU load the kernel starves
+Slack is not scheduling class. A handler runs on the queue that registered it,
+at that queue's quality of service, and under CPU load the kernel starves
 utility-class threads first: with the clock and the plugin transport on
 `.utility` queues, the 80 ms `system` reveal probe fired at 150–1,821 ms gaps
 (`[poll] overrun skipped=core:menu_bar_reveal`), plugin `ping` replies took
 80 ms against a 3 ms median, and the same catalog decode took 295 ms on a
-utility thread against 32 ms. The clock, the plugin lifecycle, reader,
-writer and deadline queues, the AX broker, the reveal probe and the process
-table now run `.userInitiated`; catalog decode runs on a per-plugin utility
-queue that carries no replies (see [runtime ownership](architecture.md)).
+utility thread against 32 ms.
+
+The clock, the plugin lifecycle, reader, writer and deadline queues, the AX
+broker, the reveal probe and the process table now run `.userInitiated`;
+catalog decode runs on a per-plugin utility queue that carries no replies (see
+[runtime ownership](architecture.md)).
 
 ## Footprint
 
@@ -459,15 +524,16 @@ Where Flash's own time went, from `sample` over 10 seconds:
   of main each time) and read the focused element through Accessibility,
   although an off flag decides nothing. An off tick now reads the flag alone.
 - **The status bar's 1 Hz publish**, about 1%: evaluating the template on the
-  bar's queue, then laying it out and drawing it on main. The dev build ran
-  Flash's own modules unoptimized; `StatusBarCostBenchmarkTests` (opt-in,
-  `FLASH_BENCH=1 swift test --filter StatusBarCostBenchmarkTests`) puts one
-  publish at 0.64 ms of evaluation and 0.84 ms of layout unoptimized, and
-  0.16 ms and 0.27 ms with `-O`. `Package.swift`'s `optimizedInDebug` now
-  builds `flash`, `FlashCore`, `FlashProviders` and `FlashTerminal` with `-O`
-  in the debug configuration too, so the dev resident and `swift test` run
-  optimized code; a release build always did. What remains is Core
-  Animation's text drawing of the runs that changed.
+  bar's queue, then laying it out and drawing it on main. `StatusFormat` now
+  AOT-compiles static `#[...]` styles, regexes and `%` strftime chunks while
+  preserving 100% tmux format compatibility (1,201/1,201 oracle formats),
+  decouples closed popup templates from bar evaluation, and replaces per-run
+  `CATextLayer` pooling and 1 Hz crossfades with a dirty-checked CoreText lane
+  painter (`StatusRunPaintLayer`). Read-only text hover previews render
+  directly via `TerminalPreviewBuffer` (`flash_vt_write`, zero temp file /
+  `forkpty` / `/usr/bin/less`), making hover first frames 19.7× faster.
+  `Package.swift`'s `optimizedInDebug` builds `flash`, `FlashCore`,
+  `FlashProviders` and `FlashTerminal` with `-O` in debug builds too.
 - **The inspector's snapshots**, only while a help page is open: each state
   change rebuilt `/api/state` on main, 18.6 ms at the median in a live log
   (4,018 snapshots, 70 s of main). The configuration's JSON (built as text,
@@ -479,23 +545,56 @@ Where Flash's own time went, from `sample` over 10 seconds:
 
 Memory: Flash's live heap is about 34 MB, of which the plugins' published
 catalogs (about 20,000 rows: the bang lists, browser history and bookmarks,
-emoji) are the largest share, each row a `Candidate` with its own metadata
-dictionary. Plugin AppleScript now uses fixed host-owned templates through
-`host.applescript`: plugin processes no longer map a separate OSA runtime on
-their first script. This removes the previous per-plugin runtime cost (about
-17 MB in each measured browser/shortcuts process); current savings depend on
-which integrations run. A plugin's dirty
-memory beyond its live heap is fragmentation left by its startup work, which
-`malloc_zone_pressure_relief` cannot return while live data shares the pages.
+AOT emoji) are the largest share.
+
+Flashlight scoring packs candidate strings into an AOT `ScoringByteSlab` with
+per-field `UInt64` masks and streaming Top-K min-heap ranking (cutting
+1,896-row emoji scoring 7.5×, from 3.87 ms to 0.51 ms per keystroke). Plugin
+AppleScript runs inside Flash through `host.ae` on one persistent serialized
+OSA worker (`AppleScriptRunner` with bounded LRU script caching): plugin
+processes never map a separate OSA runtime.
+
+Declarative data packs (`defaults`, and `emojis` via `sources[].catalog_file`)
+load with zero child processes, while all twenty-seven executable official
+Rust plugins run on demand as standalone zero-`unsafe` binaries
+(`panic = "abort"`, single-threaded `current_thread` Tokio runtime, embedded
+`FLSHMETA` v1 metadata) in isolated Seatbelt sandboxes (or explicitly
+`"sandbox": false` where CLI helpers require it) over one-shot `AF_UNIX`
+Protocol v1 binary sockets (`FLASH_PLUGIN_SOCK`, with binary PropertyList
+`ManifestIndexCache` eliminating manifest re-parses across launches and
+`modules[].idle_ttl_ms` evicting idle on-demand plugins back to zero RAM).
+
+## Native dictation (`ParakeetUltraSTT` + `SileroVAD`)
+
+Flash's native [dictation](dictation.md) pipeline is engineered for sub-50 ms
+on-device Apple Neural Engine transcription with zero extra resident process:
+
+| Stage | Measurement (Apple Silicon, macOS 14+) | How it achieves it |
+| --- | --- | --- |
+| `ParakeetUltraSTT` (5 s speech) | **~46 ms** (~100× real-time) | `Encoder.mlmodelc` pinned to `.cpuAndNeuralEngine` (low-precision ANE); `Preprocessor`, `Decoder` and `JointDecisionv3` on P-core AMX (`.cpuOnly`) to avoid tiny-tensor ANE IPC overhead; pre-allocated `TensorPool` |
+| `SileroVAD` streaming chunker | `256 ms` frames on P-cores | Seals chunks on pauses (`>= 400 ms` silence after `>= 4 s` speech) and soft-splits at `13.5 s` (`1.0 s` overlap) so completed chunks transcribe in the background while you keep speaking |
+| Optional local Ollama cleanup (`ministral-3:8b`) | Prewarmed on recording start | Speculative GPU warmup (`prewarm = true`, `keep_alive = "30m"`, `num_ctx = 2048`) runs while you speak; raw normalized Parakeet text delivers immediately on any timeout or error |
+| Dictation-only resident overhead | Zero AX hint walks, zero clipboard polling, zero plugins | Lazy `FlashModule` activation (`ModuleDemand`) keeps every other subsystem completely dormant |
+
+## Standalone plugin footprint
+
+Each official out-of-process Rust plugin compiles into a compact standalone
+zero-`unsafe` binary (`opt-level = "z"`, `lto = true`, `strip = true`,
+`panic = "abort"`, single-threaded `current_thread` Tokio runtime) communicating
+over Protocol v1 direct zero-AST binary frames (16-byte fixed header +
+scatter-gather `writev`) on a one-shot `AF_UNIX` socket (`FLASH_PLUGIN_SOCK`),
+keeping idle memory to ~2–4 MiB RSS per active plugin while preserving strict
+per-plugin OS-process isolation and full macOS Hardened Runtime everywhere.
+See [plugin performance](plugin-performance.md) for per-tier budgets and
+benchmark commands.
 
 Persistent popups keep their programs running while hidden, and their CPU
 counts on your Mac even though it is not Flash's: btop redraws on its own
 interval whether or not its popup shows. `[popup.<name>] pause_hidden = true`
 stops such a process while its popup is hidden and continues it when the
 popup shows, at the price of a stale first frame
-([popups](popups.md#lifecycles)). The bundled `emojis` and `snippets`
-plugins no longer hold a child at all: they publish their catalog and exit,
-and the host keeps the rows
+([popups](popups.md#lifecycles)). Standalone third-party static-data plugins
+can still use `publish_then_exit`
 ([plugin performance](plugin-performance.md#publish-then-exit-plugins)).
 
 To measure a change, compare like with like: the same build configuration,
@@ -520,16 +619,15 @@ for child in $(pgrep -P "$pid"); do footprint -p "$child" | head -2 | tail -1; d
 
 ## Plugin publishes
 
-The host decodes every `publish` in full on its catalog queue, so the cost of
-a catalog is paid on every publish of it. `PluginPublishBenchmarkTests`
-times the phases for one synthetic frame the size of the browsers plugin's
-former tab-plus-history catalog (3,187 rows, 1.4 MB): parsing the frame,
-counting the catalog bytes, validating the rows into candidates, and the
-store's comparison against an identical catalog. The byte count used to be a
-second serialization of the rows; it is now read off the frame, and the
-browsers plugin publishes its tab sources apart from its history and bookmark
-sources, so a tab switch publishes tens of rows instead of thousands (see
-[plugin performance](plugin-performance.md#hot-path-rules)).
+Protocol v1 replaces full catalog republishes with incremental `state_patch`
+deltas (`CatalogTable` keeps FNV-1a 64-bit item hashes per source and emits
+`state_set` only on initial publish or diffs over 2,048 ops, using direct
+zero-AST binary encoding with zero intermediate AST allocations and
+scatter-gather `writev`). The host decodes catalog frames on a per-plugin
+`.utility` catalog queue carrying no replies, and volatile sources (such as
+open browser tabs) stay separate from static sources (history, bookmarks) so a
+tab switch transmits only changed rows
+([plugin performance](plugin-performance.md#hot-path-rules)).
 
 ## Widgets budget
 
@@ -616,8 +714,9 @@ the writes each move took. It needs `[debug] log_level = "debug"`.
 
 ## CLI round trip
 
-`flash <words>` is a process start-up, then one round trip to the resident:
-connect to its socket, `hello`, the request, the reply. `mise run bench:cli`
+`flash <words>` connects socket-first to the running resident (skipping plugin
+manifest reads when a resident is already up) and pipelines `hello` +
+`request` in a single round trip. `mise run bench:cli`
 times both halves with the installed CLI against the running resident:
 `flash --help` (start-up alone; it never contacts the resident) and `flash
 resident status` (start-up plus the round trip and the status report). It
@@ -656,29 +755,33 @@ mise run bench:help -- --runs 10 --chrome "/Applications/Chromium.app/Contents/M
 mise run bench:help -- --server-only
 ```
 
-`bench:help` reads the help's token, times 20 sequential requests to the
-page, the bundled manual, `/api/state`, `/api/logs` and `/api/traces` (and a
-revalidation of each validator), then drives headless Chrome over its
-DevTools protocol, never shown: a cold load (fresh browser context) and a
-reload of `/docs/normal-mode`, 10 s of an open tab with the stream pushing
-(main-thread time and bytes received), two passes over eight pages (the
-largest manual pages, mappings, commands, clipboard and logs: the app's
-render plus layout per hop), and typing into the top search and the
-mappings, commands and logs searches (each keystroke's update and layout).
+`bench:help` reads the help's token and times 20 sequential requests to the
+page, the bundled manual, `/api/state`, `/api/logs` and `/api/traces` (plus a
+revalidation of each validator).
+
+It then drives headless Chrome over its DevTools protocol, never shown: a cold
+load (fresh browser context) and a reload of `/docs/normal-mode`, 10 s of an
+open tab with the stream pushing (main-thread time and bytes received), two
+passes over eight pages (the largest manual pages, mappings, commands,
+clipboard and logs: the app's render plus layout per hop), and typing into the
+top search and the mappings, commands and logs searches (each keystroke's
+update and layout).
+
 It only reads. On the resident side, every snapshot's main-thread cost is a
-`[latency] inspector_snapshot ms=… sections=…` line at `trace`, which
-`mise run bench:log-summary` reports by kind.
+`[latency] inspector_snapshot ms=… sections=…` line at `trace`, which `mise
+run bench:log-summary` reports by kind.
 
 ### Results
 
-2026-10-23, Apple M4 Pro, macOS 26.6.2, with other builds running. The
-release page against a stand-in server replaying a recorded live state
-(181 KB: 192 mappings, 12 plugins, 100 clipboard previews), a status bar
-change every 400 ms (plugin samples every fifth), four log lines a second
-and 440 clipboard entries; headless Chromium 156 and Firefox 150 at
-1440×900, before and after interleaved, medians of 6 runs (navigation:
-36 hops per page). Server rows are the real `DebugServer` in a test
-process serving the same state.
+2026-10-23, Apple M4 Pro, macOS 26.6.2, with other builds running. The release
+page against a stand-in server replaying a recorded live state (181 KB: 192
+mappings, 12 plugins, 100 clipboard previews), a status bar change every 400
+ms (plugin samples every fifth), four log lines a second and 440 clipboard
+entries; headless Chromium 156 and Firefox 150 at 1440×900, before and after
+interleaved, medians of 6 runs (navigation: 36 hops per page).
+
+Server rows are the real `DebugServer` in a test process serving the same
+state.
 
 | Measure | Chromium before | Chromium after | Firefox before | Firefox after |
 | --- | ---: | ---: | ---: | ---: |
@@ -705,10 +808,10 @@ popup anchors, a tenth of a whole snapshot in a test resident.
 
 ### What made it slow, and what changed
 
-- **Every push rehashed the manual.** The sidebar's new-and-updated marks
+- **Every push rehashed the manual.** The sidebar's former new-and-updated marks
   hashed each page's Markdown, over 1 MB, twice on every snapshot: 26 ms a
-  second of an idle tab. The build writes each page's hash into `docs.json`;
-  a plugin guide's hash is remembered by its text.
+  second of an idle tab. Those marks have since been removed, so neither the
+  build nor the browser hashes documentation pages.
 - **Every push resent and recomputed everything.** A status bar change sent
   the whole 181 KB state, and the page's deep reactive copy of it invalidated
   every derived value: the search index, the mapping table, the
@@ -731,9 +834,10 @@ popup anchors, a tenth of a whole snapshot in a test resident.
   command per row), `localeCompare` sorts, log and clipboard search text,
   clipboard sizes. They are prepared once per data.
 - **Loads fetched what they did not need.** The page no longer fetches
-  `/api/logs` next to the stream that sends them, loads the manual on a live
-  page only when idle, fetches the search sections as the search field takes
-  focus, and revalidates the page and the manual with their `ETag`s.
+  `/api/logs` next to the stream that sends them, loads the manual only when a
+  documentation page, search or the Docs sidebar asks for it, fetches the search
+  sections as the search field takes focus, and revalidates the page and the
+  manual with their `ETag`s.
 - **Small things**: a forced layout at router start, the clipboard list's
   first 100 rows (50 now fill a tall window), the raw snapshot encoded while
   its section was closed, the help server's queue at utility priority.
@@ -749,9 +853,8 @@ popup anchors, a tenth of a whole snapshot in a test resident.
   to their validators, and runtime data is `no-store`.
 - `InspectorStatePushTests`: a status bar, popup or widget change takes no
   whole snapshot; any other change does.
-- `Inspector/state-patch.test.ts` and `docs.test.ts`: how a page applies,
-  skips or recovers from a patch, and that every bundled page carries its
-  hash.
+- `Inspector/state-patch.test.ts`: how a page applies, skips or recovers from a
+  patch.
 
 ### Considered and not done
 
@@ -783,15 +886,18 @@ mise run bench:help -- --site                  # build/site, 5 runs
 mise run bench:help -- --site build/site --runs 10
 ```
 
-`--site` needs no resident. It weighs the build (raw, and gzipped at level
-9), then serves it from its own process over loopback under the site's
-path, compressed as a static host sends it, and drives headless Chrome: a
-first visit of the home page, `getting-started` and `commands`, each in a
-fresh browser context (bytes transferred, requests, first contentful paint,
-when the page is hydrated, long tasks); a link from the home page followed
-with a bare click, then after the pointer rested on it, with whether Chrome
-had the page ahead; and a search from the search field taking focus, with
-the text held back until the outline's results are read, then released.
+`--site` needs no resident. It weighs the build (raw, and gzipped at level 9),
+then serves it from its own process over loopback under the site's path,
+compressed as a static host sends it, and drives headless Chrome over three
+flows.
+
+It measures a first visit of the home page, `getting-started` and `commands`,
+each in a fresh browser context (bytes transferred, requests, first contentful
+paint, when the page is hydrated, long tasks); a link from the home page
+followed with a bare click, then after the pointer rested on it, with whether
+Chrome had the page ahead; and a search from the search field taking focus,
+with the text held back until the outline's results are read, then released.
+
 Loopback has no latency, so the times are the browser's own work: on a
 network, bytes and requests are what a visit costs.
 
@@ -825,7 +931,10 @@ network, bytes and requests are what a visit costs.
 
 Svelte 5.59 (2026-11-22) added 10.6 KiB to the site's JavaScript, now
 92.0 KiB (33.8 KiB gzipped): a first visit transfers about 4 KiB more than
-the table says.
+the table says. On 2026-12-06 (183 pages), the search outline was re-measured
+at 64.8 KiB (12.9 KiB gzipped), and total HTML (after adding auto-linked config
+and command tokens across code examples and inline code) was re-measured at
+7,279.5 KiB (1,871.3 KiB gzipped; median page 8.4 KiB gzipped).
 
 As one file, the search would cost 1,529 KiB (493 KiB gzipped) before its
 first result. Chrome refuses to render a page ahead while DevTools

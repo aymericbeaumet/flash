@@ -1,5 +1,7 @@
 # Flash and AeroSpace
 
+> **Quick verdict:** Looking for an AeroSpace alternative for macOS? Both are free, MIT-licensed, TOML-configured, and need no SIP changes. Choose **Flash** if you want AeroSpace's tree tiling and emulated workspaces bundled with keyboard hints, Vim modes, a status bar, and a launcher in one app and file. Keep **AeroSpace** if you want a mature, dedicated tiler with deeper dialog heuristics, per-monitor gaps, and richer `on-window-detected` scripting — Flash runs neatly alongside it.
+
 [AeroSpace](https://github.com/nikitabobko/AeroSpace) "is an i3-like tiling
 window manager for macOS": tree-based tiling, its own emulation of virtual
 workspaces, i3-style binding modes, a TOML config and a CLI. It is MIT Swift
@@ -15,11 +17,11 @@ corner, one workspace pool across displays.
 | Platforms | macOS 13+ | macOS 13+ |
 | Permissions | Accessibility; one private API (`_AXUIElementGetWindow`) | Accessibility; three private interfaces looked up at run time (the Dock's `CoreDockSendNotification`, a `CGS` connection property, gesture event fields), none for windows |
 | Windows | Automatic tiling, tiles and accordion layouts, workspaces, multi-monitor pool | Opt-in tiling with tiles and accordion layouts, emulated workspaces and a multi-monitor pool; named positions, proportional frames, placement rules, directional focus when it is off |
-| Rules | `on-window-detected`: any command, conditions on app, title, workspace | `[[tiling.rules]]`: float, or a workspace, by bundle ID and title |
+| Rules | `on-window-detected`: any command, conditions on app, title, workspace | `[[window_rules]]`: float, or a workspace, by bundle ID and title |
 | Modes | i3 binding modes in `aerospace.toml` | NORMAL, INSERT, COMMAND, TERMINAL for all input, with per-app actions; i3-style layers in `flash.toml` |
-| Hints, bar | None; `exec-on-workspace-change` for bars | Hints in every app, status bar with `#{flash.workspace}`, widgets, popups, `core:workspace.changed` |
+| Hints, bar | None; `exec-on-workspace-change` for bars | Hints in every app, status bar with `#{flash.tiling.workspace}`, widgets, popups, `tiling:workspace.changed` |
 | Configuration | TOML, auto-reload option, CLI | TOML, live reload, CLI |
-| Maintenance | Beta, releases every few weeks | 1.0.0, October 2026; tiling new since |
+| Maintenance | Beta, releases every few weeks | 2.0.0, November 2026; tiling is opt-in |
 
 ## Where AeroSpace is stronger
 
@@ -36,11 +38,11 @@ corner, one workspace pool across displays.
 
 - **Everything that is not tiling**: hints, modes, search, bar, widgets,
   popups, plugins, in the same process and file as the tiling.
-- **The workspace in the bar without glue**: `#{flash.workspace}` and
-  `#{flash.workspaces}` need no `exec-on-workspace-change` script.
+- **The workspace in the bar without glue**: `#{flash.tiling.workspace}` and
+  `#{flash.tiling.workspaces}` need no `exec-on-workspace-change` script.
 - **A notarization path.**
 - **Placement rules without a tiling model**, for people who want a few
-  windows pinned and the rest left alone: leave `[tiling]` off.
+  windows pinned and the rest left alone: leave `"tiling"` out of `[plugins] enabled`.
 
 ## Moving from AeroSpace
 
@@ -63,19 +65,42 @@ corner, one workspace pool across displays.
 | `move-node-to-workspace 1` | `workspace move_window --name=1` |
 | `move-workspace-to-monitor next` | `workspace move_to_monitor --direction=next` |
 | `list-workspaces --all` | `workspace list` |
-| `persistent-workspaces` | `[tiling] workspaces` |
-| `workspace-to-monitor-force-assignment` | `[tiling.monitors]` |
-| `gaps.inner.*`, `gaps.outer.*` | `[tiling.gaps]` |
-| `accordion-padding` | `[tiling] accordion_padding` |
-| `on-window-detected` with `layout floating` or `move-node-to-workspace` | `[[tiling.rules]]` with `float` or `workspace` |
+| `persistent-workspaces` | `[plugins.tiling] workspaces` |
+| `workspace-to-monitor-force-assignment` | `[plugins.tiling] monitors` |
+| `gaps.inner.*`, `gaps.outer.*` | `[plugins.tiling] gap_inner*` / `gap_outer*` |
+| `accordion-padding` | `[plugins.tiling] accordion_padding` |
+| `on-window-detected` with `layout floating` or `move-node-to-workspace` | `[[window_rules]]` with `float` or `workspace` |
 | `[mode.main.binding]`, `mode service` | `[mode.all.mappings]`, a [layer](../layers.md) |
 
-Turn AeroSpace off before turning `[tiling]` on: two tilers fight over every
-window. The [tiling guide](../tiling.md) has a layer with these keys.
+Turn AeroSpace off before enabling the `tiling` plugin: two tilers fight over
+every window. Here is a starter `flash.toml` mirroring common AeroSpace
+bindings (see the [tiling guide](../tiling.md) for the full layer):
+
+```toml
+[plugins]
+enabled = ["tiling"]
+
+[plugins.tiling]
+workspaces = ["1", "2", "3", "4"]
+gap_inner = 8
+gap_outer = 8
+
+[mode.all.mappings]
+"alt+h" = ["flash", "window", "focus", "--direction=left"]
+"alt+j" = ["flash", "window", "focus", "--direction=down"]
+"alt+k" = ["flash", "window", "focus", "--direction=up"]
+"alt+l" = ["flash", "window", "focus", "--direction=right"]
+"alt+shift+h" = ["flash", "tile", "move", "--direction=left"]
+"alt+shift+l" = ["flash", "tile", "move", "--direction=right"]
+"alt+1" = ["flash", "workspace", "switch", "--name=1"]
+"alt+2" = ["flash", "workspace", "switch", "--name=2"]
+"alt+shift+1" = ["flash", "workspace", "move_window", "--name=1"]
+"alt+tab" = ["flash", "workspace", "back_and_forth"]
+```
 
 ## Using both
 
-Keep AeroSpace for tiling and workspaces, with Flash's `[tiling]` off. Give
+Keep AeroSpace for tiling and workspaces, with Flash's `tiling` plugin disabled. Give
 Flash the hint, mode and bar keys, and leave AeroSpace's `alt`-based
 bindings alone. AeroSpace pushes the
 focused workspace into Flash's bar the moment it changes, with no polling
@@ -103,3 +128,5 @@ window; use one or the other per app.
 [README](https://github.com/nikitabobko/AeroSpace) and
 [guide](https://nikitabobko.github.io/AeroSpace/guide); the tiling model
 against the guide on 2026-10-23.*
+
+**Related alternatives:** [yabai](yabai.md) · [Rectangle](rectangle.md) · [Amethyst](amethyst.md) · [i3](i3.md) · [SketchyBar](sketchybar.md)

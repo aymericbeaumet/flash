@@ -10,19 +10,45 @@ Until a shortcut in [`[mode.all.mappings]`](config:mode.all.mappings) runs
 commands and every other key types as usual. Binding one turns the modes
 on, which the reference file calls [advanced mode](#advanced-mode).
 
+## Quick start
+
+Add one shortcut to turn modes on in `~/.config/flash/flash.toml` (save to
+reload live):
+
+```toml
+[mode.all.mappings]
+"cmd+ctrl+[" = ["flash", "mode", "normal"] # enables modes and enters NORMAL
+"cmd+ctrl+i" = ["flash", "mode", "insert"] # return directly to typing
+"ctrl+alt+n" = ["flash", "mode", "leave"]  # optional: peel back one surface/mode at a time
+```
+
+Once enabled, switch between the main modes with:
+
+| You want to | Default key |
+| --- | --- |
+| Enter NORMAL from any app | Your `mode normal` / `mode leave` chord above |
+| Type normally (INSERT) | `i` (or `a`, `A`, `I`, `o`, `O` inside an engaged text field; or click an input/terminal) |
+| Select text in a field (VISUAL) | `v` (character) or `V` (line) inside a text field |
+| Drag or select with mouse held (HOLD) | `v` outside text, or `⌘⌃H` |
+| Open the command line (COMMAND) | `:` in NORMAL |
+| Use function row and arrows (HYPER) | Hold your leader key (`\` by default) in NORMAL |
+
+### Every mode at a glance
+
 | Mode | What the keyboard does | Enter | Leave | Its keys |
 | --- | --- | --- | --- | --- |
 | [NORMAL](normal-mode.md) | Keys run commands; keys you have not mapped are swallowed | Your `mode normal` shortcut, or closing a surface opened from NORMAL | `i`; `v` `V` in a field | [`[mode.normal.mappings]`](config:mode.normal.mappings), after [`[mode.text.mappings]`](config:mode.text.mappings) in a field you engaged |
 | [VISUAL](visual-mode.md) | A selection in the focused text: the motions grow it, operators act on it | `v` `V` in a focused field (`mode visual`), which they engage | Escape, `v` / `V` again, an operator | [`[mode.visual.mappings]`](config:mode.visual.mappings), then the motions |
-| [INSERT](insert-mode.md) | Keys go to the app; only your chords act | `i` (`mode insert`), never a click; or closing a surface opened from INSERT | Your `mode normal` or `mode leave` shortcut | [`[mode.insert.mappings]`](config:mode.insert.mappings) |
+| [INSERT](insert-mode.md) | Keys go to the app; only your chords act | `i` (`mode insert`), clicking a text input or terminal (`f`/`F`/`s`/mouse), typing commands (`/`, `t`, `gi`, splits, browser/terminal `window new`); or restoring a surface/hold/layer opened from INSERT | Your `mode normal` or `mode leave` shortcut | [`[mode.insert.mappings]`](config:mode.insert.mappings) |
 | [COMMAND](command-mode.md) | You type a command or a flashlight search | `:` in NORMAL, `mode command`, `mode flashlight` | Return runs it, Escape closes it | [`[mode.command.mappings]`](config:mode.command.mappings) |
 | [TERMINAL](terminal-mode.md) | A popup's terminal has the keyboard | `mode terminal`, a click into a popup | `mode leave`, Command-W in a popup | [`[mode.terminal.mappings]`](config:mode.terminal.mappings) |
 | [HYPER](hyper-mode.md) | Keys pressed while the hyper key is held: the function row and arrows by default | Hold the hyper key, the leader (`\`) by default | Release it | [`[mode.hyper.mappings]`](config:mode.hyper.mappings) |
 | [HOLD](hold-mode.md) | A mouse button is held, so keys drag or select | ⌘⌃H (`mode hold`) | Return drops, Escape puts it back | [`[mode.hold.mappings]`](config:mode.hold.mappings) |
 | [Layers](layers.md) | A key table of your own | `mode layer --name=<name>` | Escape, `mode leave` | [`[mode.layers.<name>.mappings]`](config:mode.layers.resize.mappings) |
 
-The live [key mappings](/mappings) page draws your keyboard for any of
-them, with what each key does in that mode.
+In Flash's [browser help](help.md) (`?` in NORMAL or `:mappings`), the
+[key mappings](/mappings) view draws your keyboard for any mode, showing what
+each key does.
 
 ## Which keys a mode reads
 
@@ -39,16 +65,18 @@ Two tables layer over NORMAL's. HOLD reads
 [`[mode.hold.mappings]`](config:mode.hold.mappings) first, and NORMAL reads
 [`[mode.text.mappings]`](config:mode.text.mappings) first while a field is
 engaged: editable text you acted in, by leaving INSERT there, clicking it,
-`gi` or `v`. Its keys are Vim's motions
-([Vim motions in text](normal-mode.md#vim-motions-in-text)). In both,
-NORMAL's table answers every key the first one leaves unmapped, and
-`false` there removes a NORMAL key. The mode stays NORMAL in a field; only
-its table changes, when the engagement does: Escape, the focus moving on
-and any mode change but INSERT, VISUAL, the command line and a HYPER hold
-end it
-([engage a field](normal-mode.md#engage-a-field)). A field focused on its
-own, a page's search box or the address bar, is not engaged, and NORMAL's
-own keys apply there.
+`gi` or `v`. Its keys cover Vim motions and native-key text editing operators
+([Coming from Vim](vim.md),
+[Vim motions in text](normal-mode.md#vim-motions-in-text)). In both, NORMAL's
+table answers every key the first one leaves unmapped, and `false` there
+removes a NORMAL key.
+
+The mode stays NORMAL in a field; only its table changes, when the engagement
+does: Escape, the focus moving on and any mode change but INSERT, VISUAL, the
+command line and a HYPER hold end it
+([engage a field](normal-mode.md#engage-a-field)). A field focused on its own,
+a page's search box or the address bar, is not engaged, and NORMAL's own keys
+apply there.
 
 VISUAL reads [`[mode.visual.mappings]`](config:mode.visual.mappings) first,
 then only the motions (`move`, `cursor`, `scroll`) of the text table and
@@ -68,27 +96,33 @@ as `mapping_scope`: `text` while a field is engaged in NORMAL, and
 ## Leave a mode
 
 `mode leave` and `mode terminal` ship without default mappings in every scope
-except TERMINAL, whose Command-W is `mode leave`, and VISUAL, whose Escape
-is. NORMAL binds the vim keys:
-`i` is `mode insert`, which takes no argument (Vim's other insert and
-change keys are unbound: [Flash does not edit text](vim.md#what-flash-does-not-do-with-text)),
-`:` is `mode command` and
-`gi` is `input focus`, which focuses an input, engages it and keeps
-NORMAL; `v` and `V` are `mode visual`. In an engaged field the text table's
-Escape is `mode leave`, which hands the keys back to NORMAL's own. Users
-choose the rest of their shortcuts, including bindings that prefill the
-command line with `:flashlight`.
+except TERMINAL, whose Command-W is `mode leave`, and VISUAL, whose Escape is.
 
-`mode leave` provides one configured exit across surfaces. It dismisses a popup,
-text or terminal alike, and restores its prior base mode/app (the default
-[`[mode.terminal.mappings]`](config:mode.terminal.mappings) bind it to Command-W), restores the saved mode from command or
-finder input, leaves a [layer](layers.md) for the mode it was entered from,
-leaves INSERT for NORMAL, and leaves VISUAL for NORMAL, deselecting
-(VISUAL's Escape). In NORMAL it dismisses active hints, or else ends a
-field's engagement; with neither, and in disabled mode, it is a no-op. An
-all-scope binding to either `mode normal` or `mode leave` enables advanced
-mode. For a shifted bracket,
-use `"cmd+shift+[" = ["flash", "mode", "leave"]`; the key matcher handles the `{`
+NORMAL binds the vim keys: `i` is `mode insert`, which takes no argument
+(inside an engaged editable text field, `a`, `A`, `I`, `o`, `O` also enter
+INSERT at Vim's positions, alongside operators `d`, `c`, `y`, `>`, `<`,
+`gu`/`gU`/`g~`, text objects, counts, and registers — while unengaged pages
+keep desktop shortcuts; see [Coming from Vim](vim.md)), `:` is `mode command`
+and `gi` is `input focus`, which focuses a text input and enters INSERT; `v`
+and `V` are `mode visual`.
+
+In an engaged field the text table's Escape is `mode leave`, which hands the
+keys back to NORMAL's own. Users choose the rest of their shortcuts, including
+bindings that prefill the command line with `:flashlight`.
+
+`mode leave` provides one configured exit across surfaces, peeling one layer
+per call in strict precedence: first a focused terminal popup or command line
+(restoring its prior base mode/app; the default
+[`[mode.terminal.mappings]`](config:mode.terminal.mappings) bind it to
+Command-W), then active hints (dismissing them in place without leaving the
+underlying mode), then an ephemeral status-bar preview popup, and finally the
+active mode layer (INSERT, HYPER, HOLD, VISUAL — deselecting — or a
+[layer](layers.md)).
+
+In idle NORMAL it ends a field's engagement; with nothing active, and in
+disabled mode, it is a no-op. An all-scope binding to either `mode normal` or
+`mode leave` enables advanced mode. For a shifted bracket, use
+`"cmd+shift+[" = ["flash", "mode", "leave"]`; the key matcher handles the `{`
 character produced by Shift.
 
 ## Advanced mode

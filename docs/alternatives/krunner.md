@@ -1,17 +1,17 @@
 # Flash and KRunner
 
-[KRunner](https://userbase.kde.org/Plasma/Krunner) is KDE Plasma's search
-and run box, "launched with Alt-F2 or Alt-SPACE": type an application, a
-window's title, a virtual desktop or an activity, `= sqrt(4) + 32` for the
-calculator, `27.8 km` for conversions, `gg:KDE` or `wp:krunner` for your
-web shortcuts, or a shell command to run it. Runners are plugins, and since
-Plasma 5 they can be separate programs in any language speaking D-Bus
-(`org.kde.krunner1`). The KRunner framework is LGPL, v6.31.0 in October
-2026, and the app ships with Plasma 6.8, released on 14 October 2026, the
-first Plasma that runs as a Wayland session only. It exists wherever Plasma
-does and nowhere on macOS. The [flashlight](../flashlight.md) is the
-nearest thing on a Mac, with Spotlight ([launchers](spotlight.md)) as the
-system's own.
+[KRunner](https://userbase.kde.org/Plasma/Krunner) is KDE Plasma's search and
+run box, "launched with Alt-F2 or Alt-SPACE": type an application, a window's
+title, a virtual desktop or an activity, `= sqrt(4) + 32` for the calculator,
+`27.8 km` for conversions, `gg:KDE` or `wp:krunner` for your web shortcuts, or
+a shell command to run it. Runners are plugins, and since Plasma 5 they can be
+separate programs in any language speaking D-Bus (`org.kde.krunner1`).
+
+The KRunner framework is LGPL, v6.31.0 in October 2026, and the app ships with
+Plasma 6.8, released on 14 October 2026, the first Plasma that runs as a
+Wayland session only. It exists wherever Plasma does and nowhere on macOS. The
+[flashlight](../flashlight.md) is the nearest thing on a Mac, with Spotlight
+([launchers](spotlight.md)) as the system's own.
 
 | | KRunner | Flash |
 | --- | --- | --- |
@@ -19,9 +19,9 @@ system's own.
 | Platforms | KDE Plasma (Linux, the BSDs), Wayland | macOS 13+ |
 | Finds | Apps, windows, virtual desktops, activities, sessions, and whatever its runners add | Apps, tabs, windows, tmux windows, files by name, notes, reminders, contacts, menus, processes, system actions, emoji, clipboard |
 | Answers | Calculator (`=`), unit conversion, more as runners | Arithmetic, units, currencies, colours, world clocks |
-| Web | Web shortcuts you define in System Settings (`gg:`, `wp:`) | About 14,500 `!bangs` from DuckDuckGo's and Kagi's lists |
+| Web | Web shortcuts you define in System Settings (`gg:`, `wp:`) | About 14,500 `!bangs` from DuckDuckGo's and Kagi's lists, plus custom `[flashlight.bangs]` with `{query}` |
 | Commands | Any shell command, in a terminal or as another user | `:` for Flash's commands, `:!cmd` for the shell |
-| Extending | C++ runners, D-Bus runners in any language | Plugins in any language over JSON lines |
+| Extending | C++ runners, D-Bus runners in any language | Standalone Rust plugins over Protocol v1 binary |
 | Maintenance | Plasma 6.8, October 2026; active | 2.0.0, November 2026 |
 
 ## Where KRunner is stronger
@@ -30,9 +30,10 @@ system's own.
   apps, so activities, virtual desktops and session switching are results
   like any other. Flash reaches macOS's equivalents only where an API or a
   plugin exposes them.
-- **Your web shortcuts.** Add a keyword and a URL in System Settings and
-  KRunner knows it. Flash's bangs come from DuckDuckGo's and Kagi's lists;
-  `[flashlight.aliases]` can rename one, not add a site.
+- **GUI web shortcut setup.** Add a keyword and a URL in System Settings with
+  a dialog. Flash also supports custom URL bangs with `{query}` placeholders
+  under `[flashlight.bangs]` (and `[flashlight.aliases]` to rename existing
+  bangs), configured in `flash.toml`.
 - **Shell commands where you type.** A command runs straight from the box,
   with options to run it in a terminal or as another user; Flash wants
   `:!` first, and shows the output rather than a terminal.
@@ -69,7 +70,7 @@ system's own.
 | `= 2*(3+4)` | `2*(3+4)`, no `=` needed |
 | `27.8 km` | `27.8 km to mi` |
 | `gg:KDE`, `wp:krunner` | `!g KDE`, `!w krunner` |
-| A web shortcut you defined | Not available; an alias renames an existing bang |
+| A web shortcut you defined | `[flashlight.bangs]` with a `{query}` URL template (`[flashlight.aliases]` renames existing bangs) |
 | A window's title | `@windows <title>`, or `window switch` |
 | A virtual desktop | `workspace switch --name=<name>` with [tiling](../tiling.md) on |
 | An activity | Not available |

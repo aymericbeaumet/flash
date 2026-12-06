@@ -2,16 +2,16 @@
 
 [Swish](https://highlyopinionated.co/swish/) offers "Insanely great window
 management" through gestures: "Supercharge your Mac with magical trackpad
-gestures". About 30 gestures on title bars, the Dock and the menu bar snap
-a window into halves or a 2×2, 3×2 or 3×3 grid, pinch it closed or into full
-screen, swipe it down to minimize or across to the display it points at,
-and act on browser tabs; a divider between snapped windows resizes them
-together. It works with the Magic Trackpad, the Magic Mouse and keyboard
-shortcuts. Swish is closed source, by Christian Renninger, $16 for a
-licence active on two Macs at a time with a 14-day trial, or in Setapp; it
-runs on macOS 12 and later, outside the App Store because it needs
-low-level system access. 1.13.3 in September 2026 added macOS 27
-compatibility.
+gestures". About 30 gestures on title bars, the Dock and the menu bar snap a
+window into halves or a 2×2, 3×2 or 3×3 grid, pinch it closed or into full
+screen, swipe it down to minimize or across to the display it points at, and
+act on browser tabs; a divider between snapped windows resizes them together.
+
+It works with the Magic Trackpad, the Magic Mouse and keyboard shortcuts.
+Swish is closed source, by Christian Renninger, $16 for a licence active on
+two Macs at a time with a 14-day trial, or in Setapp; it runs on macOS 12 and
+later, outside the App Store because it needs low-level system access. 1.13.3
+in September 2026 added macOS 27 compatibility.
 
 | | Swish | Flash |
 | --- | --- | --- |
@@ -58,8 +58,8 @@ compatibility.
 
 - NORMAL's `ctrl+w h` `j` `k` `l` move focus to the window on that side,
   and `ctrl+w q` closes the focused window.
-- `mouse dock` puts a hint label on every Dock item, and `mouse menubar` on
-  the menus and status items, for the gestures you made there.
+- `mouse target --scope=system` puts hint labels on Dock items, menus and
+  status items, for the gestures you made there.
 - `missioncontrol toggle`, `appwindows toggle` and `desktop toggle` on keys
   ([system surfaces](../commands.md#system-surfaces)).
 - Browser tabs in NORMAL: `gt` and `gT` switch, `x` closes, `X` reopens.
@@ -75,10 +75,10 @@ compatibility.
 | Pinch out to full screen | `window fullscreen`, or `--position=maximized` |
 | Swipe down to minimize | `window minimize`; `window restore` brings it back |
 | Swipe to another display | `window move --screen=+1` or `--screen=-1` |
-| Send to another Space | Not available; with `[tiling]` on, `workspace move_window --name=<workspace>` |
-| Divider resizing several windows | `tile resize` with `[tiling]` on; not available otherwise |
-| Dock gestures | `mouse dock`; `appwindows toggle`; `app quit` |
-| Menu bar gestures | `missioncontrol toggle`, `desktop toggle`, `mouse menubar` |
+| Send to another Space | Not available; with the `tiling` plugin enabled, `workspace move_window --name=<workspace>` |
+| Divider resizing several windows | `tile resize` with the `tiling` plugin enabled; not available otherwise |
+| Dock gestures | `mouse target --scope=system`; `appwindows toggle`; `app quit` |
+| Menu bar gestures | `missioncontrol toggle`, `desktop toggle`, `mouse target --scope=system` |
 | Tab gestures | `tab next`, `tab previous`, `tab close` (NORMAL `gt`, `gT`, `x`) |
 | Arrow, WASD or IJKL hotkeys | Chords or `<leader>` sequences of your own |
 
@@ -104,13 +104,14 @@ The gestures you use most, as NORMAL `<leader>` sequences (the leader is
 
 ## Using both
 
-Keep Swish: it answers the trackpad and Flash answers the keyboard, and
-they do not compete for input. Use whichever is nearer your hand at the
-moment; a window Swish snaps and a window Flash moves are the same
-Accessibility frame. If Swish's keyboard hotkeys are on, give them chords
-Flash does not use; `flash resident doctor` lists any Flash hotkey another
-app holds. Leave Flash's `[tiling]` off while Swish arranges windows: a
-tiled window goes back to its tile after any other tool moves it.
+Keep Swish: it answers the trackpad and Flash answers the keyboard, and they
+do not compete for input. Use whichever is nearer your hand at the moment; a
+window Swish snaps and a window Flash moves are the same Accessibility frame.
+
+If Swish's keyboard hotkeys are on, give them chords Flash does not use;
+`flash resident doctor` lists any Flash hotkey another app holds. Leave
+Flash's `tiling` plugin disabled while Swish arranges windows: a tiled window
+goes back to its tile after any other tool moves it.
 
 *Checked 2026-10-23 against [Swish's page](https://highlyopinionated.co/swish/),
 its [release notes](https://github.com/chrenn/swish-dl/releases) and its

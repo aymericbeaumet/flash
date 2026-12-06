@@ -1,0 +1,27 @@
+{
+  "id": "monitors",
+  "name": "Monitors",
+  "version": "1.0.0",
+  "description": "Threshold and host-event monitors with rise-only alerts, notifications, and bounded sequential runs",
+  "detect": "universal",
+  "binary": "flash-plugin-monitors",
+  "sandbox": false,
+  "capabilities": [
+    "notify",
+    "status_alert",
+    "host_command",
+    "status_eval"
+  ],
+  "emits": [
+    "monitors:snapshot",
+    "monitors:triggered"
+  ],
+  "services": [
+    {
+      "interface": "monitors.v1",
+      "effect": "local_write",
+      "visibility": "internal",
+      "description": "Configure, evaluate, trigger, snapshot, and cancel threshold and host-event monitors."
+    }
+  ]
+}

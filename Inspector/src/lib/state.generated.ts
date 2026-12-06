@@ -26,7 +26,7 @@ export interface StateSnapshot {
   focused_app: FocusedApp;
   /** The current mode's label, or a layer's own name. */
   mode: string;
-  hint_session: "idle" | "discovering" | "labels" | "grid" | "search" | "adjusting" | "pointer" | "bigram" | "confirming" | "window_switcher";
+  hint_session: "idle" | "discovering" | "labels" | "grid" | "search" | "pointer" | "bigram" | "confirming" | "window_switcher";
   keyboard: KeyboardState;
   /** The hints of the session on screen. */
   hints: Hint[];
@@ -224,7 +224,6 @@ export interface KeyboardState {
   /** The zone keys of `label_order = "zones"`, one string per keyboard row. */
   zone_rows: string[];
   navigation: KeyboardNavigation;
-  adjust_digits: "width" | "grid";
   /** The mouse button Flash holds down, if any. */
   held_button: "primary" | "secondary" | "middle" | null;
 }

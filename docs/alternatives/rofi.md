@@ -1,41 +1,42 @@
 # Flash and rofi
 
-[rofi](https://github.com/davatorium/rofi) is "A window switcher,
-Application launcher and dmenu replacement": built-in modes (`drun`, `run`,
-`window`, `ssh`, `filebrowser`, `keys`, `combi`), script modes, a
-drop-in `-dmenu`, fuzzy, regex and glob matching, and the rasi theme
-language. It is MIT C, about 16,500 stars, 2.0.0 in September 2025, which merged lbonn's
-Wayland port so both X11 and Wayland are official backends, with commits
-in October 2026. It is "known to work on Linux and BSD". Homebrew builds it
-for macOS against XCB, so there it needs an X server such as XQuartz and
-lists only what runs under X. On a Mac, Flash's [flashlight](../flashlight.md)
-plays rofi's launcher and switcher roles and `menu choose` its dmenu mode;
-[Raycast](raycast.md) and [Alfred](alfred.md) are the dedicated macOS
-launchers.
+[rofi](https://github.com/davatorium/rofi) is "A window switcher, Application
+launcher and dmenu replacement": built-in modes (`drun`, `run`, `window`,
+`ssh`, `filebrowser`, `keys`, `combi`), script modes, a drop-in `-dmenu`,
+fuzzy, regex and glob matching, and the rasi theme language. It is MIT C,
+about 16,500 stars, 2.0.0 in September 2025, which merged lbonn's Wayland port
+so both X11 and Wayland are official backends, with commits in October 2026.
+It is "known to work on Linux and BSD".
+
+Homebrew builds it for macOS against XCB, so there it needs an X server such
+as XQuartz and lists only what runs under X. On a Mac, Flash's
+[flashlight](../flashlight.md) plays rofi's launcher and switcher roles and
+`menu choose` its dmenu mode; [Raycast](raycast.md) and [Alfred](alfred.md)
+are the dedicated macOS launchers.
 
 | | rofi | Flash |
 | --- | --- | --- |
 | License, price | MIT, free | MIT, free |
 | Platforms | Linux and the BSDs, X11 and Wayland | macOS 13+ |
 | Lists | Desktop entries, `$PATH`, EWMH windows, ssh hosts, files, any script | Apps, browser tabs, tmux windows, windows, files by name, processes, menus, emoji, clipboard, plugin data |
-| Picker for scripts | `-dmenu` with prompts, multi-select, `-format`, icons, custom keys | `flash menu choose`: lines in, the picked line out |
+| Picker for scripts | `-dmenu` with prompts, multi-select, `-format`, icons, custom keys | `flash menu choose` (`--prompt=<label>`): lines in, the picked line out |
 | Matching | Fuzzy, regex, glob, prefix; history or fzf-style sorting | Typo-tolerant tiers, frecency |
-| Extending | Script modes, C plugins | Plugins in any language over JSON lines |
+| Extending | Script modes, C plugins | Standalone Rust plugins over Protocol v1 binary |
 | Looks | rasi themes | One look; `suggestion_count` rows |
 | Configuration | `config.rasi`, command-line flags | `flash.toml`, live reload |
 | Maintenance | 2.0.0, September 2025; active | 2.0.0, November 2026 |
 
 ## Where rofi is stronger
 
-- **The picker is a toolkit.** `-dmenu` takes a prompt, a message line,
-  Pango markup, icons per row, `-multi-select`, `-format i` for an index,
-  and `-kb-custom-1` keys that return their own exit codes, so one script
-  can offer several actions on a row. `menu choose` returns one line, or
-  exits 1.
+- **The picker is a toolkit.** `-dmenu` takes a message line, Pango markup,
+  icons per row, `-multi-select`, `-format i` for an index, and `-kb-custom-1`
+  keys that return their own exit codes, so one script can offer several
+  actions on a row. `menu choose` takes `--prompt=<label>` and returns one
+  line, or exits 1.
 - **Script modes keep state.** A script becomes a mode that rofi calls
   again with the selection (`ROFI_RETV`), which is how nested menus and
   rofi-calc-style tools are written in a few lines of shell. A Flash source
-  is a plugin process speaking JSON lines.
+  is a plugin process speaking Protocol v1 binary.
 - **Themes.** The rasi language styles every element; Flash's flashlight
   has one design.
 - **ssh and file browsing** are modes of their own; Flash finds files by
@@ -80,7 +81,7 @@ launchers.
 | `-show combi -combi-modi window,drun` | The default rows: apps, tabs, tmux windows, plugin locations |
 | `rofi -show keys` | `?` in NORMAL, or `flash mappings show` |
 | `-modi "clipboard:greenclip print"` | `!clip` ([clipboard](../clipboard.md#paste-from-the-flashlight)) |
-| `rofi -dmenu -i -p "Branch"` | `flash menu choose`, filtered by the flashlight's typo-tolerant scorer; no prompt text |
+| `rofi -dmenu -i -p "Branch"` | `flash menu choose --prompt="Branch"`, filtered by the flashlight's typo-tolerant scorer |
 | `-multi-select`, `-format i`, `-kb-custom-1` | Not available |
 | A script mode | A plugin that publishes a source ([cookbook](../plugin-cookbook.md)) |
 | `config.rasi`, `@theme` | `[flashlight] suggestion_count`; no themes |

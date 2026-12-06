@@ -1,0 +1,41 @@
+{
+  "id": "marks",
+  "name": "Location Marks",
+  "version": "1.0.0",
+  "description": "Save and jump back to window locations (app, window, tab URL, tmux pane) under Vim mark slots a-z and 0-9.",
+  "detect": "universal",
+  "binary": "flash-plugin-marks",
+  "capabilities": [
+    "windows",
+    "app_control",
+    "open"
+  ],
+  "commands": [
+    {
+      "command": "mark",
+      "subcommand": "set",
+      "description": "Save the focused window location under one letter or digit",
+      "args": [
+        {
+          "name": "letter",
+          "type": "string",
+          "required": true,
+          "description": "Mark slot (a-z or 0-9)"
+        }
+      ]
+    },
+    {
+      "command": "mark",
+      "subcommand": "jump",
+      "description": "Bring back the window location saved under a letter or digit",
+      "args": [
+        {
+          "name": "letter",
+          "type": "string",
+          "required": true,
+          "description": "Mark slot (a-z or 0-9)"
+        }
+      ]
+    }
+  ]
+}

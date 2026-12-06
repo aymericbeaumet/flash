@@ -1,5 +1,7 @@
 # Flash and Vimac
 
+> **Quick verdict:** Looking for a free, open-source Vimac alternative for macOS? Because Vimac has been discontinued since 2021 (and became the paid Homerow), **Flash** is its actively maintained MIT replacement — adding live `/` search inside hints, optional local Apple Vision OCR fallback, `mouse grid`, terminal hints, and persistent Vim modes in one TOML file.
+
 [Vimac](https://github.com/nchudleigh/vimac) was "Productive macOS
 keyboard-driven navigation": hint mode and scroll mode over the
 Accessibility tree, triggered by holding Space, written in Swift under
@@ -12,11 +14,11 @@ project website did not answer when checked. It matters as the open-source ances
 | --- | --- | --- |
 | License, price | GPL-3, free, discontinued | MIT, free |
 | Platforms | macOS 10.14+ | macOS 13+ |
-| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; Screen Recording only for `:screenshot screen` |
-| Hints from | Accessibility tree: frontmost window, menu bar, extras, Notification Center | Accessibility tree; tmux panes |
-| Pointer modes | Hint mode (click, Shift right-click, Cmd double-click, Option move), scroll mode | Hints, search, grid, bisect, pointer mode, drag, select, words, path, sticky |
+| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
+| Hints from | Accessibility tree: frontmost window, menu bar, extras, Notification Center | Accessibility tree; optional local Vision OCR fallback; terminal adapters |
+| Pointer modes | Hint mode (click, Shift right-click, Cmd double-click, Option move), scroll mode | Hints (`f` + live `/` search), text/word jump (`s`), grid or bisect (`F`), hover-then-rehint, pointer mode, drag, select, multi |
 | Configuration | Preferences window | One TOML file, live reload, CLI |
-| Maintenance | None since 2021 | 1.0.0, October 2026 |
+| Maintenance | None since 2021 | 2.0.0, November 2026 |
 
 ## Where Vimac was stronger
 
@@ -38,7 +40,7 @@ project website did not answer when checked. It matters as the open-source ances
   job: `mouse target` shows labels, Escape dismisses.
 - Vimac's modifier clicks map to NORMAL prefixes: `cf` right-click, `df`
   double-click, `mf` move the pointer ([normal mode](../normal-mode.md)).
-- `mouse menubar` and `mouse notifications` cover the menu bar extras and
+- `mouse target --scope=system` covers the menu bar extras, Dock and
   Notification Center surfaces Vimac labelled.
 
 ## Moving from Vimac
@@ -51,5 +53,18 @@ project website did not answer when checked. It matters as the open-source ances
 | Hint characters, text size | `[hints] keys`, hint appearance keys in `config.default.toml` |
 | Forced keyboard layout | `[app] keyboard_layout` |
 
+A minimal `flash.toml` replacing Vimac's hint, system-surface, and scroll
+shortcuts:
+
+```toml
+[mode.all.mappings]
+"cmd+shift+space" = ["flash", "mouse", "target"]
+"cmd+shift+m" = ["flash", "mouse", "target", "--scope=system"]
+"cmd+shift+alt+space" = ["flash", "mouse", "grid"]
+"cmd+ctrl+s" = ["flash", "scroll", "target"]
+```
+
 *Checked 2026-10-14 against the Vimac
 [repository](https://github.com/nchudleigh/vimac).*
+
+**Related alternatives:** [Homerow](homerow.md) · [Shortcat](shortcat.md) · [Scoot](scoot.md) · [Neru](neru.md) · [Superkey](superkey.md)

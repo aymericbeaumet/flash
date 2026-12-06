@@ -1,21 +1,23 @@
 # Flash and hints
 
-[hints](https://github.com/AlfredoSequeida/hints) (Alfredo Sequeida's
-Linux tool, not Flash's own [hints](../hints.md)) "lets you navigate GUI
-applications in Linux without your mouse by displaying 'hints' you can type
-on your keyboard to interact with GUI elements". It finds targets through
-AT-SPI, the Linux accessibility bus, falls back to an OpenCV backend that
-screenshots the window and detects shapes, and reads modifiers on the
-label: Shift right-clicks, Alt drags, Ctrl hovers. It is GPL-3.0 Python,
-about 1,400 stars, 0.1.1 in June 2026, and supports X11, GNOME, KDE
-Plasma, sway, Hyprland, niri and Mango. It is the closest Linux relative of
-Flash's hints, which read the macOS Accessibility tree the same way.
+[hints](https://github.com/AlfredoSequeida/hints) (Alfredo Sequeida's Linux
+tool, not Flash's own [hints](../hints.md)) "lets you navigate GUI
+applications in Linux without your mouse by displaying 'hints' you can type on
+your keyboard to interact with GUI elements". It finds targets through AT-SPI,
+the Linux accessibility bus, falls back to an OpenCV backend that screenshots
+the window and detects shapes, and reads modifiers on the label: Shift
+right-clicks, Alt drags, Ctrl hovers.
+
+It is GPL-3.0 Python, about 1,400 stars, 0.1.1 in June 2026, and supports X11,
+GNOME, KDE Plasma, sway, Hyprland, niri and Mango. It is the closest Linux
+relative of Flash's hints, which read the macOS Accessibility tree the same
+way.
 
 | | hints | Flash |
 | --- | --- | --- |
 | License, price | GPL-3.0, free | MIT, free |
 | Platforms | Linux: X11 (with a compositor) and several Wayland compositors | macOS 13+ |
-| Targets from | AT-SPI, then OpenCV on a screenshot of the window | The Accessibility tree only; the keyboard grid where it is empty |
+| Targets from | AT-SPI, then OpenCV on a screenshot of the window | The Accessibility tree, optional local Apple Vision OCR fallback (`[hints] ocr_fallback`, macOS 14+), and the keyboard grid |
 | Actions | Click, several clicks with a count, Shift right-click, Alt drag, Ctrl hover, `hjkl` move and scroll mode | Click, right, middle, double and triple click, move, drag, select, several clicks, copy a link or text, search, words |
 | Beyond hints | A warm daemon, layered labels for overlapping targets | NORMAL mode, grid, bisect, pointer mode, flashlight, bar, window commands, plugins |
 | Configuration | `~/.config/hints/config.json`, per-application AT-SPI rules | `flash.toml`, `[hints]` and per-app mapping tables |
@@ -25,9 +27,11 @@ Flash's hints, which read the macOS Accessibility tree the same way.
 
 - **It works on Linux**, across X11, GNOME, Plasma and the wlroots-style
   compositors, which Flash never will.
-- **A fallback when accessibility is empty.** The OpenCV backend finds
-  buttons in a screenshot of a window that exposes nothing. Flash reads no
-  pixels by design, so such a window gets the grid, not labels.
+- **Shape detection when accessibility is empty.** The OpenCV backend finds
+  unlabeled icon buttons in a screenshot of a window that exposes nothing.
+  Flash's opt-in local Apple Vision OCR fallback (`[hints] ocr_fallback`,
+  macOS 14+) labels visible text on opaque canvases without leaving the Mac,
+  while unlabeled icons still use the keyboard grid.
 - **Tuning per application.** Its AT-SPI rules choose the roles, states and
   scale factor that count as targets for each app. Flash's walk has no
   per-app role filter.
@@ -41,15 +45,19 @@ Flash's hints, which read the macOS Accessibility tree the same way.
   and Electron's accessibility for you and walks the window in the
   background, so most activations show labels without walking the app at all
   ([performance](../performance.md)).
-- **It never takes a screenshot**, and asks for no Screen Recording grant
-  to hint ([privacy](../privacy.md)).
+- **No Screen Recording required by default.** Accessibility covers day-to-day
+  hints with no screenshot; if you hit an opaque canvas on macOS 14+, you can
+  opt into Flash's activation-only local Apple Vision OCR fallback
+  (`[hints] ocr_fallback`, zero pixels leave your Mac and the buffer is dropped
+  immediately in RAM) or use the keyboard grid ([privacy](../privacy.md)).
 - **A persistent NORMAL mode.** Hints are one key, `f`, among Vim keys that
   scroll, switch tabs and windows in every app; hints is summoned per use.
-- **More ways to pick**: `--search` types visible text, `--words` labels
-  every word, `s` jumps to a letter, `--path` and `--sticky` click several,
-  and tmux panes and terminal links get labels too.
-- **The surfaces outside the window**: `mouse menubar`, `mouse dock` and
-  `mouse notifications`.
+- **More ways to pick**: live `/` search inside `f` (or `--search`), `s`
+  (`mouse text`) for 1–2 char bigrams or (`Space`) word starts, `--multi` click
+  chains, local Apple Vision OCR fallback on opaque canvases, and tmux/WezTerm/
+  Kitty/Terminal/Ghostty/iTerm2 terminal hints.
+- **The surfaces outside the window**: `mouse target --scope=system` (or
+  `Shift-Tab` while `f` is up) labels the menu bar, Dock and Notification Center.
 
 ## Flash features you might like
 

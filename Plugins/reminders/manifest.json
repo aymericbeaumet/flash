@@ -1,10 +1,24 @@
 {
   "id": "reminders",
   "name": "Reminders",
-  "version": "0.1.0",
-  "description": "Your open reminders as `@reminders` rows in the flashlight, listed while Reminders runs: pick one to show it in Reminders. `reminders open` opens Reminders and `reminders refresh` relists them now.",
-  "exec": [
-    "./flash-plugin-reminders"
+  "version": "1.0.0",
+  "description": "Your open Apple Reminders as `@reminders` rows in the flashlight, and `reminders open` / `reminders refresh`.",
+  "detect": {
+    "bundle": "com.apple.reminders"
+  },
+  "binary": "flash-plugin-reminders",
+  "capabilities": [
+    "app_items",
+    "open"
+  ],
+  "app_items_kinds": [
+    "reminders"
+  ],
+  "listen": [
+    "core:apps.launched",
+    "core:apps.terminated",
+    "core:focus.changed",
+    "core:session.opened"
   ],
   "commands": [
     {
@@ -18,12 +32,6 @@
       "description": "Relist your open reminders in @reminders now"
     }
   ],
-  "listen": [
-    "core:apps.launched",
-    "core:apps.terminated",
-    "core:focus.changed",
-    "core:session.opened"
-  ],
   "sources": [
     {
       "name": "reminders.tasks",
@@ -31,8 +39,12 @@
       "live": "per_scope"
     }
   ],
-  "capabilities": [
-    "reminders",
-    "open"
+  "modules": [
+    {
+      "id": "reminders",
+      "on_source": ["reminders.tasks"],
+      "on_command": ["reminders open", "reminders refresh"],
+      "idle_ttl_ms": 60000
+    }
   ]
 }

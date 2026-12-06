@@ -4,13 +4,14 @@
 and app manager scriptable with JavaScript": you write `~/.phoenix.js` (or
 TypeScript compiled to it), bind keys and system events to functions, and
 drive screens, Spaces, the mouse, apps and windows from a small API, with
-modals for text and input, notifications, storage and external tasks. It
-lives in the menu bar or as a background daemon. Phoenix is MIT
-Objective-C and JavaScript by Kasper Hirvikoski, about 4,500 GitHub stars.
-The current release, 4.0.1 from June 2024, needs macOS 10.14 or later; the
-unreleased 5.0.0 on `master` (last commit August 2025) raises that to macOS
-11 and drops moving windows between Spaces on recent macOS, which Apple
-closed to third-party apps.
+modals for text and input, notifications, storage and external tasks. It lives
+in the menu bar or as a background daemon.
+
+Phoenix is MIT Objective-C and JavaScript by Kasper Hirvikoski, about 4,500
+GitHub stars. The current release, 4.0.1 from June 2024, needs macOS 10.14 or
+later; the unreleased 5.0.0 on `master` (last commit August 2025) raises that
+to macOS 11 and drops moving windows between Spaces on recent macOS, which
+Apple closed to third-party apps.
 
 Phoenix users write their window manager; Flash users configure one. The
 two meet where Phoenix runs `flash`.
@@ -52,8 +53,8 @@ two meet where Phoenix runs `flash`.
   Phoenix you handle `screensDidChange` yourself.
 - **Actively maintained**, with hints, NORMAL mode, the flashlight, the bar,
   widgets, popups and plugins in the same process.
-- **Plugins in any language** over JSON lines, sandboxed by default, for
-  what a mapping cannot express.
+- **Standalone Rust plugins** over Protocol v1 binary, sandboxed by default,
+  for what a mapping cannot express.
 
 ## Flash features you might like
 
@@ -84,9 +85,9 @@ two meet where Phoenix runs `flash`.
 | `Event.on('screensDidChange')`, `'spaceDidChange'`, `'appDidLaunch'`, `'deviceDidWake'` | Monitors on `core:displays.changed`, `core:space.changed`, `core:apps.launched`, `core:system.woke` |
 | `Phoenix.notify('…')` | `notify send --title=… --body=…` |
 | `Modal.build({ text: … })` | `alert show --message=…` |
-| `Mouse.move(point)` | `mouse warp --area=window --edge=center` and the other edges |
+| `Mouse.move(point)` | `mouse target --move`, `mouse grid --move`, `mouse screens` |
 | `Task.run(path, args, …)` | A mapping or monitor whose argv is that program |
-| `Space` methods, `space.moveWindows` | Not available; with `[tiling]` on, `workspace move_window` |
+| `Space` methods, `space.moveWindows` | Not available; with the `tiling` plugin enabled, `workspace move_window` |
 | `Timer.every(…)` | Not available as a timer; a monitor on `core:clock.minute` with `at` for times of day |
 | `Storage`, custom logic in a handler | Not available; a plugin or a script |
 
@@ -128,7 +129,7 @@ Event.on('screensDidChange', () => flash('alert', 'show', '--message=Displays ch
 
 Give each chord one owner: a key both Phoenix and Flash bind works for only
 one of them, and `flash resident doctor` lists any Flash hotkey another app
-holds. Leave Flash's `[tiling]` off if Phoenix arranges windows: a tiled
+holds. Leave Flash's `tiling` plugin disabled if Phoenix arranges windows: a tiled
 window goes back to its tile after any other tool moves it.
 
 *Checked 2026-10-23 against the Phoenix

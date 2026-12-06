@@ -2,183 +2,8 @@ import FlashCore
 import Foundation
 import TOMLKit
 
-/// `[tiling]` and `[[window_rules]]`.
+/// `[[window_rules]]`.
 extension ConfigLoader {
-  /// `[tiling]`, `[tiling.gaps]`, `[tiling.monitors]` and `[[tiling.rules]]`.
-  static func applyTiling(
-    _ table: TOMLTable?, locations: ConfigSourceLocationIndex, into config: inout Config
-  ) {
-    guard let table else { return }
-    applyBool(
-      table["enabled"], path: ["tiling", "enabled"],
-      message: "tiling.enabled must be true or false", locations: locations, into: &config
-    ) { value, config in config.tiling.enabled = value }
-    applyBool(
-      table["persist"], path: ["tiling", "persist"],
-      message: "tiling.persist must be true or false", locations: locations, into: &config
-    ) { value, config in config.tiling.persist = value }
-    applyString(
-      table["layout"], path: ["tiling", "layout"],
-      message: "tiling.layout must be \"tiles\" or \"accordion\"", locations: locations,
-      into: &config, validate: { TilingLayoutKind(rawValue: $0) != nil },
-      assign: { value, config in config.tiling.layout = TilingLayoutKind(rawValue: value)! })
-    applyString(
-      table["orientation"], path: ["tiling", "orientation"],
-      message: "tiling.orientation must be \"auto\", \"horizontal\" or \"vertical\"",
-      locations: locations, into: &config,
-      validate: { $0 == "auto" || TilingOrientation(rawValue: $0) != nil },
-      assign: { value, config in config.tiling.orientation = TilingOrientation(rawValue: value) })
-    let padding = TilingSettings.accordionPaddingRange
-    applyInt(
-      table["accordion_padding"], path: ["tiling", "accordion_padding"],
-      message:
-        "tiling.accordion_padding must be an integer between \(padding.lowerBound) and \(padding.upperBound) (points)",
-      locations: locations, into: &config, validate: { padding.contains($0) },
-      assign: { value, config in config.tiling.accordionPadding = CGFloat(value) })
-    applyStringArray(
-      table["workspaces"], path: ["tiling", "workspaces"],
-      message: "tiling.workspaces must be an array of workspace names", locations: locations,
-      into: &config
-    ) { value, config in
-      let invalid = value.filter { !TilingSettings.isValidWorkspaceName($0) }
-      guard invalid.isEmpty, Set(value).count == value.count else {
-        config.addDiagnostic(
-          "tiling.workspaces names must be unique words without spaces, at most 32 characters",
-          location: locations.location(for: ["tiling", "workspaces"]))
-        return
-      }
-      config.tiling.workspaces = value
-    }
-    if let value = table["gaps"] {
-      if let gaps = value.table {
-        let keys = [
-          "inner", "inner_horizontal", "inner_vertical", "outer", "outer_left", "outer_right",
-          "outer_top", "outer_bottom",
-        ]
-        for key in gaps.keys where !keys.contains(key) {
-          config.addDiagnostic(
-            "tiling.gaps: unknown key '\(key)'; known keys: \(keys.joined(separator: ", "))",
-            location: locations.location(for: ["tiling", "gaps", key]))
-        }
-        var values: [String: CGFloat] = [:]
-        let range = TilingSettings.gapRange
-        for key in keys {
-          applyInt(
-            gaps[key], path: ["tiling", "gaps", key],
-            message:
-              "tiling.gaps.\(key) must be an integer between \(range.lowerBound) and \(range.upperBound) (points)",
-            locations: locations, into: &config, validate: { range.contains($0) },
-            assign: { value, _ in values[key] = CGFloat(value) })
-        }
-        // A side's own value wins over its group's.
-        func side(_ key: String, _ group: String) -> CGFloat { values[key] ?? values[group] ?? 0 }
-        config.tiling.gaps = TilingGaps(
-          innerHorizontal: side("inner_horizontal", "inner"),
-          innerVertical: side("inner_vertical", "inner"),
-          outerLeft: side("outer_left", "outer"), outerRight: side("outer_right", "outer"),
-          outerTop: side("outer_top", "outer"), outerBottom: side("outer_bottom", "outer"))
-      } else {
-        config.addDiagnostic(
-          "tiling.gaps must be a table ([tiling.gaps])",
-          location: locations.location(for: ["tiling", "gaps"]))
-      }
-    }
-    if let value = table["monitors"] {
-      if let monitors = value.table {
-        var pinned: [String: TilingMonitorPattern] = [:]
-        for (name, raw) in monitors {
-          guard TilingSettings.isValidWorkspaceName(name),
-            let text = raw.string ?? raw.int.map(String.init),
-            let pattern = TilingMonitorPattern(text)
-          else {
-            config.addDiagnostic(
-              "tiling.monitors.\(name) must be \"main\", \"secondary\" or a display number "
-                + "from 1, counted left to right",
-              location: locations.location(for: ["tiling", "monitors", name]))
-            continue
-          }
-          pinned[name] = pattern
-        }
-        config.tiling.pinned = pinned
-      } else {
-        config.addDiagnostic(
-          "tiling.monitors must be a table of workspace = display ([tiling.monitors])",
-          location: locations.location(for: ["tiling", "monitors"]))
-      }
-    }
-    if let value = table["rules"] {
-      guard let rules = value.array else {
-        config.addDiagnostic(
-          "tiling.rules must be an array of tables ([[tiling.rules]])",
-          location: locations.location(for: ["tiling", "rules"]))
-        return
-      }
-      let known: Set<String> = ["bundle_id", "title_contains", "float", "workspace"]
-      var parsed: [TilingRule] = []
-      for (index, value) in rules.enumerated() {
-        let path = ["tiling", "rules", String(index)]
-        guard let rule = value.table else {
-          config.addDiagnostic(
-            "tiling.rules[\(index)] must be a table", location: locations.location(for: path))
-          continue
-        }
-        for key in rule.keys where !known.contains(key) {
-          config.addDiagnostic(
-            "tiling.rules[\(index)]: unknown key '\(key)'; known keys: bundle_id, "
-              + "title_contains, float, workspace",
-            location: locations.location(for: path + [key]))
-        }
-        guard let bundleID = rule["bundle_id"]?.string, isValidBundleID(bundleID) else {
-          config.addDiagnostic(
-            "tiling.rules[\(index)].bundle_id must be an exact bundle ID",
-            location: locations.location(for: path + ["bundle_id"])
-              ?? locations.location(for: path))
-          continue
-        }
-        var entry = TilingRule(bundleID: bundleID)
-        if let title = rule["title_contains"] {
-          guard let text = title.string, !text.isEmpty else {
-            config.addDiagnostic(
-              "tiling.rules[\(index)].title_contains must be a non-empty string",
-              location: locations.location(for: path + ["title_contains"]))
-            continue
-          }
-          entry.titleContains = text
-        }
-        if let floats = rule["float"] {
-          guard let flag = floats.bool else {
-            config.addDiagnostic(
-              "tiling.rules[\(index)].float must be true or false",
-              location: locations.location(for: path + ["float"]))
-            continue
-          }
-          entry.floats = flag
-        }
-        if let workspace = rule["workspace"] {
-          guard let name = workspace.string ?? workspace.int.map(String.init),
-            TilingSettings.isValidWorkspaceName(name)
-          else {
-            config.addDiagnostic(
-              "tiling.rules[\(index)].workspace must be a workspace name without spaces",
-              location: locations.location(for: path + ["workspace"]))
-            continue
-          }
-          entry.workspace = name
-        }
-        guard entry.floats != nil || entry.workspace != nil else {
-          config.addDiagnostic(
-            "tiling.rules[\(index)] needs float or workspace",
-            location: locations.location(for: path))
-          continue
-        }
-        parsed.append(entry)
-      }
-      config.tiling.rules = parsed
-    }
-  }
-
-  /// A bundle identifier as LaunchServices spells one: at least two
-  /// dot-separated, non-empty runs of ASCII letters, digits and hyphens.
   static func isValidBundleID(_ value: String) -> Bool {
     let parts = value.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty }) else { return false }
@@ -188,8 +13,7 @@ extension ConfigLoader {
   }
 
   static func applyWindowRules(
-    _ value: (any TOMLValueConvertible)?,
-    locations: ConfigSourceLocationIndex,
+    _ value: (any TOMLValueConvertible)?, locations: ConfigSourceLocationIndex,
     into config: inout Config
   ) {
     guard let value else { return }
@@ -204,8 +28,7 @@ extension ConfigLoader {
       let path = ["window_rules", String(index)]
       guard let rule = value.table else {
         config.addDiagnostic(
-          "window_rules[\(index)] must be a table",
-          location: locations.location(for: path))
+          "window_rules[\(index)] must be a table", location: locations.location(for: path))
         continue
       }
       for (key, _) in rule where !known.contains(key) {
@@ -213,28 +36,79 @@ extension ConfigLoader {
           "window_rules[\(index)]: unknown key '\(key)'",
           location: locations.location(for: path + [key]))
       }
-      guard let bundleID = rule["bundle_id"]?.string, isValidBundleID(bundleID) else {
-        config.addDiagnostic(
-          "window_rules[\(index)].bundle_id must be an exact bundle ID",
-          location: locations.location(for: path + ["bundle_id"])
-            ?? locations.location(for: path))
-        continue
+
+      // Match criteria (at least one required).
+      var entry = WindowRule()
+      var valid = true
+
+      if let rawBundle = rule["bundle_id"] {
+        guard let bundleID = rawBundle.string, isValidBundleID(bundleID) else {
+          config.addDiagnostic(
+            "window_rules[\(index)].bundle_id must be an exact bundle ID",
+            location: locations.location(for: path + ["bundle_id"]) ?? locations.location(for: path)
+          )
+          valid = false
+          continue
+        }
+        entry.bundleID = bundleID
       }
-      let titleContains: String?
-      if let value = rule["title_contains"] {
-        guard let title = value.string, !title.isEmpty else {
+
+      if let rawApp = rule["app"] {
+        guard let app = rawApp.string, !app.isEmpty else {
+          config.addDiagnostic(
+            "window_rules[\(index)].app must be a non-empty string",
+            location: locations.location(for: path + ["app"]))
+          valid = false
+          continue
+        }
+        entry.app = app
+      }
+
+      if let rawTitle = rule["title_contains"] {
+        guard let title = rawTitle.string, !title.isEmpty else {
           config.addDiagnostic(
             "window_rules[\(index)].title_contains must be a non-empty string",
             location: locations.location(for: path + ["title_contains"]))
+          valid = false
           continue
         }
-        titleContains = title
-      } else {
-        titleContains = nil
+        entry.titleContains = title
       }
-      let screen: Int
-      if let value = rule["screen"] {
-        guard let parsed = value.int else {
+
+      if let rawRole = rule["role"] {
+        guard let role = rawRole.string, !role.isEmpty else {
+          config.addDiagnostic(
+            "window_rules[\(index)].role must be a non-empty string",
+            location: locations.location(for: path + ["role"]))
+          valid = false
+          continue
+        }
+        entry.role = role
+      }
+
+      if let rawSubrole = rule["subrole"] {
+        guard let subrole = rawSubrole.string, !subrole.isEmpty else {
+          config.addDiagnostic(
+            "window_rules[\(index)].subrole must be a non-empty string",
+            location: locations.location(for: path + ["subrole"]))
+          valid = false
+          continue
+        }
+        entry.subrole = subrole
+      }
+
+      guard entry.hasMatchCriteria else {
+        config.addDiagnostic(
+          "window_rules[\(index)] requires at least one match key "
+            + "(bundle_id, app, title_contains, role, or subrole)",
+          location: locations.location(for: path))
+        continue
+      }
+
+      // Placement actions (optional).
+      let screen: Int?
+      if let rawScreen = rule["screen"] {
+        guard let parsed = rawScreen.int else {
           config.addDiagnostic(
             "window_rules[\(index)].screen must be a relative integer",
             location: locations.location(for: path + ["screen"]))
@@ -242,11 +116,12 @@ extension ConfigLoader {
         }
         screen = parsed
       } else {
-        screen = 0
+        screen = nil
       }
+
       let frameNames = ["x", "y", "width", "height"]
       let hasFrame = frameNames.contains { rule[$0] != nil }
-      let layout: WindowLayout
+      let placementLayout: WindowLayout?
       if let position = rule["position"] {
         guard !hasFrame, let raw = position.string,
           let parsed = WindowPosition(rawValue: raw.lowercased())
@@ -256,14 +131,8 @@ extension ConfigLoader {
             location: locations.location(for: path + ["position"]))
           continue
         }
-        layout = .position(parsed)
-      } else {
-        guard hasFrame else {
-          config.addDiagnostic(
-            "window_rules[\(index)] requires position or x, y, width, and height",
-            location: locations.location(for: path))
-          continue
-        }
+        placementLayout = .position(parsed)
+      } else if hasFrame {
         let percentages = frameNames.map { name -> Double? in
           guard let value = rule[name] else { return nil }
           return value.double ?? value.int.map(Double.init)
@@ -279,14 +148,65 @@ extension ConfigLoader {
             location: locations.location(for: path))
           continue
         }
-        layout = .proportional(
+        placementLayout = .proportional(
           ProportionalWindowFrame(
             xPercent: x, yPercent: y, widthPercent: width, heightPercent: height))
+      } else {
+        placementLayout = nil
       }
-      config.windowRules.append(
-        WindowPlacementRule(
-          bundleID: bundleID, titleContains: titleContains,
-          move: MoveWindowParams(layout: layout, screen: screen)))
+
+      if let placementLayout {
+        entry.move = MoveWindowParams(layout: placementLayout, screen: screen ?? 0)
+      } else if let screen, screen != 0 {
+        entry.move = MoveWindowParams(layout: nil, screen: screen)
+      }
+
+      // Tiling actions (optional).
+      if let rawFloat = rule["float"] {
+        guard let flag = rawFloat.bool else {
+          config.addDiagnostic(
+            "window_rules[\(index)].float must be true or false",
+            location: locations.location(for: path + ["float"]))
+          valid = false
+          continue
+        }
+        entry.floats = flag
+      }
+
+      if let rawWorkspace = rule["workspace"] {
+        guard let name = rawWorkspace.string ?? rawWorkspace.int.map(String.init),
+          WindowRule.isValidWorkspaceName(name)
+        else {
+          config.addDiagnostic(
+            "window_rules[\(index)].workspace must be a workspace name without spaces",
+            location: locations.location(for: path + ["workspace"]))
+          valid = false
+          continue
+        }
+        entry.workspace = name
+      }
+
+      if let rawLayout = rule["layout"] {
+        guard let text = rawLayout.string, let kind = WindowRuleTilingLayout(rawValue: text) else {
+          config.addDiagnostic(
+            "window_rules[\(index)].layout must be \"tiles\" or \"accordion\"",
+            location: locations.location(for: path + ["layout"]))
+          valid = false
+          continue
+        }
+        entry.layout = kind
+      }
+
+      guard valid else { continue }
+      guard entry.hasPlacementAction || entry.hasTilingAction else {
+        config.addDiagnostic(
+          "window_rules[\(index)] requires a placement (position, x/y/width/height, or screen) "
+            + "or tiling action (float, workspace, or layout)",
+          location: locations.location(for: path))
+        continue
+      }
+
+      config.windowRules.append(entry)
     }
   }
 }

@@ -1,5 +1,7 @@
 # Flash and Rectangle
 
+> **Quick verdict:** Looking for a Rectangle alternative for macOS configured in dotfiles? Both are free and MIT-licensed. Choose **Flash** if you want keyboard window snapping (halves, thirds, quarters, maximize, custom percentages, `[[window_rules]]`, scratchpad, directional focus, and optional tiling) combined with hints, Vim modes, and a launcher in one TOML file. Keep **Rectangle** if you want drag-to-edge mouse snap areas, resize cycling, or a visual shortcut UI.
+
 [Rectangle](https://github.com/rxhanson/Rectangle) is "a window management
 app for macOS based on Spectacle": move and resize windows with keyboard
 shortcuts and snap areas, halves, thirds, quarters, maximize, and since 2.0
@@ -17,7 +19,7 @@ are the ones Flash's `window move` also offers.
 | Spaces | None (no public API) | None |
 | Configuration | GUI; JSON import and export; `rectangle://execute-action` URLs | TOML, live reload, `flash window move` CLI |
 | Hints, modes, bar | None | Yes |
-| Maintenance | v2.0.3, October 2026 | 1.0.0, October 2026 |
+| Maintenance | v2.0.3, October 2026 | 2.0.0, November 2026 |
 
 ## Where Rectangle is stronger
 
@@ -52,8 +54,9 @@ are the ones Flash's `window move` also offers.
 | ⌃⌥← left half | `"ctrl+alt+left" = ["flash", "window", "move", "--position=lefthalf"]` |
 | ⌃⌥→ right half | `--position=righthalf` |
 | ⌃⌥↩ maximize | `--position=maximized` |
-| ⌃⌥C center | `--position=centered` |
-| Thirds | `--x=0% --width=33%` and so on |
+| ⌃⌥C center | `--position=center` (keeps size) or `--position=centered` (70% × 80%) |
+| Thirds and two-thirds | `--position=leftthird`, `centerthird`, `rightthird`, `lefttwothirds`, `righttwothirds` (or partial percentages like `--width=33%`) |
+| Restore previous frame | `flash window undo` |
 | Next display | `--screen=+1`, `--screen=-1` for the previous one |
 | Snap areas | Not available |
 | `rectangle://execute-action?name=left-half` | `flash window move --position=lefthalf` |
@@ -70,3 +73,5 @@ for snap areas and let Flash do the rest.
 
 *Checked 2026-10-14 against the Rectangle
 [README](https://github.com/rxhanson/Rectangle).*
+
+**Related alternatives:** [AeroSpace](aerospace.md) · [yabai](yabai.md) · [Magnet](magnet.md) · [Loop](loop.md) · [Moom](moom.md)

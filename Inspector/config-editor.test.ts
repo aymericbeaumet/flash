@@ -325,7 +325,7 @@ const schema: SchemaNode = {
       description: "Hint labels.",
       properties: {
         min_length: { type: "integer", minimum: 1, description: "Shortest label." },
-        adjust_digits: { type: "string", enum: ["width", "grid"] },
+        grid_style: { type: "string", enum: ["grid", "bisect"] },
       },
     },
     mode: {
@@ -363,10 +363,10 @@ test("the key under the caret reads its help from the schema", () => {
     description: "Shortest label.",
   });
   // A key without words of its own shows its table's, and says whose they are.
-  assert.deepEqual(keyHelp(schema, ["hints", "adjust_digits"]), {
-    key: "hints.adjust_digits",
+  assert.deepEqual(keyHelp(schema, ["hints", "grid_style"]), {
+    key: "hints.grid_style",
     type: "string",
-    values: ['"width"', '"grid"'],
+    values: ['"grid"', '"bisect"'],
     description: "Hint labels.",
     from: "hints",
   });

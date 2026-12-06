@@ -1,5 +1,7 @@
 # Flash and Vimium
 
+> **Quick verdict:** Looking for Vimium across all of macOS, not just inside browser tabs? **Flash** brings Vimium-familiar `f` hints, scrolling, tab switching, and persistent NORMAL mode to Safari, Chrome, Firefox, Electron apps, terminals, and browser chrome — with no extension needed. Keep **Vimium** inside your browser if you want DOM-level hints on pages with thin Accessibility trees; unmapping `f` per browser lets both work together seamlessly.
+
 [Vimium](https://github.com/philc/vimium) is "a browser extension that
 provides keyboard-based navigation and control of the web in the spirit of
 the Vim editor", MIT-licensed, for Chrome, Edge and Firefox. Version 2.4.2
@@ -78,3 +80,5 @@ and a `mode normal` chord takes them back.
 *Checked 2026-10-14 against the Vimium
 [README](https://github.com/philc/vimium), changelog and
 [FAQ](https://github.com/philc/vimium/wiki/FAQ).*
+
+**Related alternatives:** [Surfingkeys](surfingkeys.md) · [Tridactyl](tridactyl.md) · [Vimium C](vimium-c.md) · [Vimari](vimari.md) · [Homerow](homerow.md)

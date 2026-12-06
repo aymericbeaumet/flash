@@ -1,5 +1,7 @@
 # Flash and skhd
 
+> **Quick verdict:** Looking for an actively maintained skhd alternative for macOS? Both are free and MIT-licensed. Choose **Flash** if you want hotkeys, modal layers, chord sequences, per-app bindings, counts, and a which-key palette in one TOML file — plus built-in window commands, hints, launcher, and bar so fewer bindings need shell scripts. Keep **skhd.zig** if you want to reuse an existing `skhdrc` file or use its tap-hold driver remapping.
+
 [skhd](https://github.com/asmvik/skhd) is a "simple hotkey daemon for macOS
 that focuses on responsiveness and performance": a text file of
 `modifier - key : command` lines, with modes, per-app bindings, passthrough
@@ -140,3 +142,5 @@ ctrl + alt - f : flash mouse target
 [tags](https://github.com/asmvik/skhd/tags), and the skhd.zig
 [README](https://github.com/jackielii/skhd.zig) and
 [changelog](https://github.com/jackielii/skhd.zig/blob/main/CHANGELOG.md).*
+
+**Related alternatives:** [Karabiner-Elements](karabiner-elements.md) · [kanata](kanata.md) · [yabai](yabai.md) · [Leader Key](leader-key.md) · [Hammerspoon](hammerspoon.md)

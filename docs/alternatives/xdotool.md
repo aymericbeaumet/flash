@@ -1,25 +1,26 @@
 # Flash and xdotool
 
-[xdotool](https://github.com/jordansissel/xdotool) "lets you simulate
-keyboard input and mouse activity, move and resize windows, etc. It does
-this using X11's XTEST extension and other Xlib functions", with `libxdo`
-as a C library beside it. It is BSD-3 C, about 3,900 stars, v4.20260303.1
-in March 2026, and the glue of countless X11 scripts: `search`, then
-`windowactivate`, then `key` or `type`, chained on one line. Its README
-warns that on Wayland it "will not work correctly". Homebrew and MacPorts
-package it for macOS, where it needs an X server such as XQuartz and so
-reaches X11 programs only, not native apps. On a Mac, the jobs an xdotool
+[xdotool](https://github.com/jordansissel/xdotool) "lets you simulate keyboard
+input and mouse activity, move and resize windows, etc. It does this using
+X11's XTEST extension and other Xlib functions", with `libxdo` as a C library
+beside it. It is BSD-3 C, about 3,900 stars, v4.20260303.1 in March 2026, and
+the glue of countless X11 scripts: `search`, then `windowactivate`, then `key`
+or `type`, chained on one line.
+
+Its README warns that on Wayland it "will not work correctly". Homebrew and
+MacPorts package it for macOS, where it needs an X server such as XQuartz and
+so reaches X11 programs only, not native apps. On a Mac, the jobs an xdotool
 line did split between Flash's commands, which act on the focused app by
-meaning, and [cliclick](https://github.com/BlueM/cliclick) for raw
-coordinates and typed text.
+meaning, and [cliclick](https://github.com/BlueM/cliclick) for pointer queries
+and ad hoc typed text.
 
 | | xdotool | Flash |
 | --- | --- | --- |
 | License, price | BSD-3, free | MIT, free |
 | Platforms | X11 (Linux, BSDs; macOS under XQuartz) | macOS 13+ |
 | Keys | `key`, `keydown`, `keyup`, `type` any text, to the focused or a given window | `key send`, `key sequence`, `key arrow`, `key system` to the focused app; commands that resolve per app |
-| Pointer | `mousemove` to coordinates or relative, `click`, `mousedown`, `getmouselocation` | `mouse target`, `grid`, `pointer`, `warp`, `nudge`, `button`, `repeat`; no raw coordinates |
-| Windows | `search` by name, class or pid; activate, move, resize, minimize; desktops; `behave` on events | `window …` on the focused window, `app open`, `window switch`, workspaces with `[tiling]`, event monitors |
+| Pointer | `mousemove` to coordinates or relative, `click`, `mousedown`, `getmouselocation` | `mouse target`, `grid`, `pointer`, `screens`, `step`, `nudge`, `move --x --y`, `button`, `repeat` |
+| Windows | `search` by name, class or pid; activate, move, resize, minimize; desktops; `behave` on events | `window …` on the focused window, `app open`, `window switch`, workspaces with the `tiling` plugin, event monitors |
 | Interface | A CLI and `libxdo` | The `flash` CLI over a versioned Unix socket ([IPC protocol](../ipc-protocol.md)), exit codes 0, 1 and 2 |
 | Maintenance | v4.20260303.1, March 2026; active | 2.0.0, November 2026 |
 
@@ -28,10 +29,11 @@ coordinates and typed text.
 - **It types any text.** `xdotool type "…"` sends a whole Unicode string.
   Flash has no command that types a string given on its command line; it
   types saved text (`@snippets`, a register), nothing ad hoc.
-- **Coordinates and queries.** `mousemove 500 300`, `getmouselocation`,
-  `getactivewindow getwindowname` give scripts numbers and names. Flash
-  moves to targets and edges, and reports the focused app's bundle ID, not
-  window titles or the pointer position.
+- **Pointer and title queries.** `getmouselocation` and
+  `getactivewindow getwindowname` give scripts numbers and names. Flash moves
+  to absolute coordinates (`mouse move --x=<n> --y=<n>`), targets and edges,
+  and reports the focused app's bundle ID, not window titles or the pointer
+  position.
 - **Any window, not just the focused one.** `search --class` with a regex,
   `--window` to send keys to a background window, `behave` to run on focus
   or mouse-enter events, all composed on one line.
@@ -76,14 +78,14 @@ coordinates and typed text.
 | `key ctrl+l` (no command for it) | `flash key send --keys=cmd+l`, the escape hatch |
 | `key --delay 50 a b c` | `flash key sequence --keys=a,b,c`; `[mode] send_key_interval_ms` sets the gap |
 | `type "text"` | `pbcopy` then `flash clipboard paste`; saved text through `@snippets` |
-| `mousemove 500 300 click 1` | `flash mouse target` and a label; `flash mouse warp --area=screen --edge=center` |
+| `mousemove 500 300 click 1` | `flash mouse move --x=500 --y=300` then `flash mouse button`, or `flash mouse target` / `flash mouse grid` |
 | `mousemove_relative 10 0` | `flash mouse nudge --direction=right --distance=10` |
 | `mousedown 1` … `mouseup 1` | `flash mouse button --state=down` … `--state=up` |
 | `click --repeat 2 1` | `flash mouse target --double` |
 | `search --name Firefox windowactivate` | `flash app open --name=Firefox`; by title, `window switch` or `@windows` |
 | `getactivewindow windowmove 0 0 windowsize 50% 100%` | `flash window move --position=lefthalf` |
 | `windowminimize` | `flash window minimize` |
-| `set_desktop 1` | `flash workspace switch --name=2` with `[tiling]` on |
+| `set_desktop 1` | `flash workspace switch --name=2` with the `tiling` plugin enabled |
 | `getactivewindow getwindowname` | `flash resident status --json`: `focused_app` is the bundle ID |
 | `behave … focus exec` | A monitor on `core:focus.changed` |
 

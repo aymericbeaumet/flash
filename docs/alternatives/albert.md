@@ -1,26 +1,29 @@
 # Flash and Albert
 
 [Albert](https://albertlauncher.github.io) "is a plugin-based,
-desktop-agnostic C++/Qt keyboard launcher". A query that starts with a
-trigger goes to that plugin alone; anything else goes to every global
-handler at once, with fallbacks when nothing matches, and every result
-carries a list of actions. Its plugins cover applications, files, a
-Qalculate calculator, clipboard, snippets, web search, ssh, timers, time
-zones, the focused app's menu items and Homebrew, and Python plugins add
-more. It is C++, about 8,000 stars, v35.1.0 in July 2026, under the
-"Albert license v1.1": personal use, modified or not, and redistribution
-without modification; redistributed binaries must not target Microsoft or
-Apple platforms. Unlike most Linux launchers it also runs on macOS, from its own Homebrew tap, as an
-unsigned app the cask signs ad hoc. So a Linux Albert user can keep Albert
-on the Mac; Flash is the alternative when you want the launcher, hints and
-modes in one app.
+desktop-agnostic C++/Qt keyboard launcher". A query that starts with a trigger
+goes to that plugin alone; anything else goes to every global handler at once,
+with fallbacks when nothing matches, and every result carries a list of
+actions.
+
+Its plugins cover applications, files, a Qalculate calculator, clipboard,
+snippets, web search, ssh, timers, time zones, the focused app's menu items
+and Homebrew, and Python plugins add more. It is C++, about 8,000 stars,
+v35.1.0 in July 2026, under the "Albert license v1.1": personal use, modified
+or not, and redistribution without modification; redistributed binaries must
+not target Microsoft or Apple platforms.
+
+Unlike most Linux launchers it also runs on macOS, from its own Homebrew tap,
+as an unsigned app the cask signs ad hoc. So a Linux Albert user can keep
+Albert on the Mac; Flash is the alternative when you want the launcher, hints
+and modes in one app.
 
 | | Albert | Flash |
 | --- | --- | --- |
 | License, price | Albert license v1.1 (source available, personal use), free | MIT, free |
 | Platforms | Linux, macOS (Homebrew tap) | macOS 13+ |
-| Query model | Triggers, global handlers in parallel, fallbacks; actions per item | One ranked pool, `@<type>` scopes, `!bangs`; one action per row |
-| Plugins | Native C++ and Python, enabled in settings | Processes in any language over JSON lines, most sandboxed |
+| Query model | Triggers, global handlers in parallel, fallbacks; actions per item | One ranked pool, `@<type>` scopes, `!bangs`; one default action per row, with `Shift-Return`/`Option-Return` variants on clipboard, `@processes` and AI prompt rows |
+| Plugins | Native C++ and Python, enabled in settings | Standalone Rust plugins (`flash-plugin`) over Protocol v1 binary, most sandboxed |
 | Beyond launching | None | Hints, NORMAL mode, window placement, status bar, popups |
 | Configuration | Settings window, ini file | `flash.toml`, live reload |
 | Maintenance | v35.1.0, July 2026; active | 2.0.0, November 2026 |
@@ -30,8 +33,10 @@ modes in one app.
 - **The same launcher on both machines.** Your triggers, plugins and habits
   work on the Linux desktop and on the Mac; Flash has no Linux build.
 - **Actions on every result.** Hold Option or press Command-Return for an
-  item's other actions. A flashlight row does one thing, with Shift-Return
-  and Option-Return as variants on clipboard rows only.
+  item's other actions. Most flashlight rows do one thing, with `Shift-Return`
+  and `Option-Return` variants on clipboard rows (plain-text paste / copy
+  without pasting), `@processes` rows (`SIGKILL` / tree-kill) and
+  `!claude`/`!chatgpt` prompt rows (draft / web).
 - **Triggers and fallbacks.** A trigger hands the query to one plugin,
   which can order its own results and show an input hint; fallback items
   appear when nothing matches.
@@ -80,7 +85,7 @@ modes in one app.
 | Menu bar plugin | `@menus` |
 | ssh plugin | A `menu choose` script over `~/.ssh/config` |
 | Fallbacks | Type a bang |
-| Item actions (Command-Return) | Not available: one action per row |
+| Item actions (Command-Return) | No general action menu; `Shift-Return`/`Option-Return` variants on clipboard, `@processes` and `!claude`/`!chatgpt` rows |
 | Python plugins | A Flash plugin ([cookbook](../plugin-cookbook.md)) |
 
 ```toml

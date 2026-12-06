@@ -3,7 +3,8 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use flash_plugin::{History, Markup, StatusValue};
+use flash_plugin::status::StatusValue;
+use flash_plugin::{History, Markup};
 
 /// Every domain keeps this many fast samples for its chart and history.
 pub(crate) const HISTORY_SAMPLES: usize = 20;
@@ -99,6 +100,17 @@ pub(crate) fn domain_segments(segments: &[String], prefix: &str) -> Vec<String> 
         .iter()
         .filter_map(|segment| segment.strip_prefix(prefix))
         .map(str::to_string)
+        .collect()
+}
+
+/// Observed segments belonging to a domain's explicit `SEGMENTS` list (keeps
+/// full segment names so companion segments such as `gpu_percent`, `swap_used`
+/// and `swap_total` arm their owner's cadence).
+pub(crate) fn matching_segments(segments: &[String], domain: &[&str]) -> Vec<String> {
+    segments
+        .iter()
+        .filter(|segment| domain.contains(&segment.as_str()))
+        .cloned()
         .collect()
 }
 

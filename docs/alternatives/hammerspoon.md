@@ -1,27 +1,30 @@
 # Flash and Hammerspoon
 
+> **Quick verdict:** Looking for a Hammerspoon alternative for macOS that doesn't require writing Lua? Both are free and MIT-licensed. Choose **Flash** if you want ready-made element hints, Vim modes, app-aware shortcuts, window moves/tiling, a launcher, and a status bar in one validated TOML file. Keep **Hammerspoon** if you want arbitrary Lua scripting over every macOS API — Hammerspoon can also call `flash <topic> <action>` directly.
+
 [Hammerspoon](https://www.hammerspoon.org) is "Staggeringly powerful macOS
-desktop automation with Lua": "a bridge between the operating system and a
-Lua scripting engine". It is MIT, about 16,000 GitHub stars, for macOS 13
-and later. Releases are infrequent: 1.1.1 in February 2026 fixed the
-download archive, and the last commit landed in July 2026. Its author is
-writing Hammerspoon 2, an experimental JavaScript rewrite (0.0.15 in
-October 2026, for the newest macOS only). Hammerspoon is not a hint tool,
-but many people use it for the hotkeys, window moves and launchers that
-Flash also provides, so "why not Hammerspoon" is a fair question, and for
-some setups the answer is to keep it.
+desktop automation with Lua": "a bridge between the operating system and a Lua
+scripting engine". It is MIT, about 16,000 GitHub stars, for macOS 13 and
+later. Releases are infrequent: 1.1.1 in February 2026 fixed the download
+archive, and the last commit landed in July 2026. Its author is writing
+Hammerspoon 2, an experimental JavaScript rewrite (0.0.15 in October 2026, for
+the newest macOS only).
+
+Hammerspoon is not a hint tool, but many people use it for the hotkeys, window
+moves and launchers that Flash also provides, so "why not Hammerspoon" is a
+fair question, and for some setups the answer is to keep it.
 
 | | Hammerspoon | Flash |
 | --- | --- | --- |
 | License, price | MIT, free | MIT, free |
 | Platforms | macOS 13+ | macOS 13+ |
-| Permissions | Accessibility, plus whatever a module needs (Location, Screen Recording, Automation…) | Accessibility; Automation per browser for tab lists; Screen Recording only for `:screenshot screen` |
+| Permissions | Accessibility, plus whatever a module needs (Location, Screen Recording, Automation…) | Accessibility; Automation per browser for tab lists; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
 | Model | You write `init.lua`; 89 Spoons in the official repository, more from the community | A ready-made keyboard layer; TOML, no code |
 | Hints | `hs.hints` labels windows only; element hints need `hs.axuielement` code (Vimnav.spoon did it, now archived) | Element hints in every app, built in |
 | Modes | Modal hotkeys you build with `hs.hotkey.modal` | NORMAL, INSERT, VISUAL, COMMAND, TERMINAL, HYPER and HOLD, with per-app action resolution, and [layers](../layers.md) you declare in TOML |
 | Windows | Full control through `hs.window`, `hs.window.filter`, `hs.layout` and `hs.grid` | Named positions, proportional frames, placement rules, directional focus, full screen, opt-in [tiling](../tiling.md) |
 | Bar and widgets | `hs.menubar` items and `hs.canvas` drawings you write | Status bar and widgets from tmux-style formats and plugin values |
-| Extensibility | Any Lua, any macOS API a module wraps | Plugins over JSON lines, most of them sandboxed; `flash <topic> <action>` and `flash events watch` from any program |
+| Extensibility | Any Lua, any macOS API a module wraps | Standalone Rust plugins over Protocol v1 binary, most of them sandboxed; `flash <topic> <action>` and `flash events watch` from any program |
 | Configuration | `~/.hammerspoon/init.lua`, reloaded by your code or the console | One TOML file, live reload, `flash config check` |
 | Maintenance | 1.1.1, February 2026; slow, with Hammerspoon 2 in development | 2.0.0, November 2026 |
 
@@ -175,17 +178,17 @@ Window keys fit there behind the leader (`\` by default):
 
 ### Move automation in stages
 
-Hammerspoon can call `flash <topic> <action>` while you migrate: the
-command reaches the running Flash and returns, so `hs.execute("flash
-window move --position=lefthalf")` works the day you install Flash. Keep Lua
-where an action depends on Hammerspoon's module library; expose small
-external commands through argv mappings, or write a
-[managed plugin](../plugin-cookbook.md) when it needs a lifecycle, live data
-or a searchable catalog. Flash does not execute Lua or provide a drop-in
-`hs.*` API, and it adds no event taps, URL callbacks, screen capture or
-custom window surfaces to reproduce Hammerspoon modules; its
-[privacy model](../privacy.md) and [commands](../commands.md) describe the
-boundaries.
+Hammerspoon can call `flash <topic> <action>` while you migrate: the command
+reaches the running Flash and returns, so `hs.execute("flash window move
+--position=lefthalf")` works the day you install Flash. Keep Lua where an
+action depends on Hammerspoon's module library; expose small external commands
+through argv mappings, or write a [managed plugin](../plugin-cookbook.md) when
+it needs a lifecycle, live data or a searchable catalog.
+
+Flash does not execute Lua or provide a drop-in `hs.*` API, and it adds no
+event taps, URL callbacks, screen capture or custom window surfaces to
+reproduce Hammerspoon modules; its [privacy model](../privacy.md) and
+[commands](../commands.md) describe the boundaries.
 
 ## Using both
 
@@ -205,3 +208,5 @@ the [hs.hints](https://www.hammerspoon.org/docs/hs.hints.html) and
 docs, the [Spoons repository](https://github.com/Hammerspoon/Spoons),
 [Vimnav.spoon](https://github.com/y3owk1n/Vimnav.spoon) and
 [Hammerspoon 2](https://github.com/cmsj/Hammerspoon2).*
+
+**Related alternatives:** [skhd](skhd.md) · [Karabiner-Elements](karabiner-elements.md) · [BetterTouchTool](bettertouchtool.md) · [Keyboard Maestro](keyboard-maestro.md) · [Phoenix](phoenix.md)

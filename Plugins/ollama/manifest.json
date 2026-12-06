@@ -1,0 +1,79 @@
+{
+  "id": "ollama",
+  "name": "Ollama",
+  "version": "1.0.0",
+  "description": "Local-first Ollama LLM backend exposing the llm.v1 service over host.fetch.",
+  "detect": {
+    "cli": "ollama"
+  },
+  "binary": "flash-plugin-ollama",
+  "capabilities": [
+    "network_fetch",
+    "fetch_loopback"
+  ],
+  "fetch_urls": [
+    "http://127.0.0.1:11434",
+    "http://localhost:11434",
+    "http://[::1]:11434"
+  ],
+  "fetch_settings": [
+    "url"
+  ],
+  "fetch_limits": {
+    "max_bytes": 1048576,
+    "timeout_ms": 30000
+  },
+  "settings": {
+    "url": {
+      "type": "string",
+      "default": "http://127.0.0.1:11434",
+      "description": "Base URL for the Ollama HTTP API (loopback enforced unless allow_remote is true)."
+    },
+    "model": {
+      "type": "string",
+      "default": "ministral-3:8b",
+      "description": "Ollama model name used for llm.v1 completions and prewarm."
+    },
+    "allow_remote": {
+      "type": "boolean",
+      "default": false,
+      "description": "Allow a non-loopback Ollama url (false keeps inference strictly local)."
+    },
+    "keep_alive": {
+      "type": "string",
+      "default": "30m",
+      "description": "Duration Ollama keeps the model warm in memory."
+    },
+    "context_window": {
+      "type": "integer",
+      "min": 256,
+      "max": 131072,
+      "default": 2048,
+      "description": "Default num_ctx token context window passed to Ollama."
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "min": 50,
+      "max": 30000,
+      "default": 5000,
+      "description": "Default HTTP timeout in milliseconds for Ollama completions."
+    }
+  },
+  "services": [
+    {
+      "interface": "llm.v1",
+      "effect": "read_only",
+      "visibility": "public",
+      "description": "Local-first Ollama chat completion, prewarm, and status service."
+    }
+  ],
+  "modules": [
+    {
+      "id": "llm",
+      "on_service": [
+        "llm.v1"
+      ],
+      "idle_ttl_ms": 60000
+    }
+  ]
+}

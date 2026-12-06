@@ -11,8 +11,8 @@ Open your file from the menu-bar bolt's **Open Configuration** entry; it
 reloads when saved. On first launch Flash creates a commented starter if
 needed, then leaves your edits yours. `flash config check` validates
 independently of the resident, and `flash config check --file=/path/to/flash.toml`
-checks another file. The live [runtime](/state) page shows the selected path
-and its diagnostics.
+checks another file. In Flash's [browser help](help.md) (`:help`), the
+[runtime](/state) view shows the selected path and its diagnostics.
 
 ## Find the setting
 
@@ -40,10 +40,9 @@ and its diagnostics.
 | `[widgets.<name>]` | Passive desktop status panels ([widgets](widgets.md)) |
 | [`[monitors.<name>]`](config:monitors) | Values that raise an alert when they cross a threshold ([monitors](monitors.md)) |
 | [`[popup]`](config:popup), [`[popup.<name>]`](config:popup.terminal) | Shared popup style and named terminal/text popups ([popups](popups.md)) |
-| [`[clipboard]`](config:clipboard) | Clipboard history size ([clipboard](clipboard.md)) |
-| [`[tiling]`](config:tiling), `[tiling.gaps]`, `[tiling.monitors]`, `[[tiling.rules]]` | Opt-in tiling and workspaces: layout, gaps, pinned workspaces and floating rules ([tiling](tiling.md)) |
+| `[[window_rules]]` | Window placement and opt-in tiling rules ([windows](windows.md), [tiling](tiling.md)) |
 | [`[startup]`](config:startup) | Commands run once each time Flash starts, such as `defaults write` lines ([startup commands](startup.md)) |
-| [`[plugins]`](config:plugins), `[plugins.<id>]` | Enabled plugins and their settings ([plugins](plugins.md#enable-and-configure)), such as `[plugins.calendar]` for the events the [next meeting](calendar.md#settings) counts |
+| [`[plugins]`](config:plugins), `[plugins.<id>]` | Enabled plugins and their settings ([plugins](plugins.md#enable-and-configure)), such as `[plugins.tiling]`, `[plugins.clipboard]`, or `[plugins.calendar]` |
 | [`[debug]`](config:debug) | Logging and the local inspector |
 
 Each section name links to its place in
@@ -59,33 +58,38 @@ variable; **Overrides only** hides every value that still holds its default.
 The editor is a text editor with line numbers. Flash checks the text as
 `flash config check` does, a moment after typing pauses: each diagnostic is
 listed under the editor with its line, its line is marked in the gutter, and
-selecting one moves the caret there. Under the editor is what the schema
-says about the key the caret is on: its type, its values and its
-description. Save writes the editor after the text parses as TOML. While the
-text has errors Save waits, and Save anyway writes it as it is: Flash loads
-such a file and reports each diagnostic, as the next paragraph describes.
-Purge defaults removes assignments that equal the bundled file and leaves
-the result in the editor; it does not write until Save. The request body is
-limited to 256KB.
+selecting one moves the caret there. Under the editor is what the schema says
+about the key the caret is on: its type, its values and its description.
 
-Every layer uses the same TOML schema, diagnostics and validators. Invalid values
-are reported with their source and preserve the previous valid value according
-to that field's validation contract. Derivation runs after all layers are applied.
-Authored settings remain intact: for example, `hints.magic_modifiers` retains
-Shift while `effectiveMagicModifiers` excludes it for non-letter alphabets.
+Save writes the editor after the text parses as TOML. While the text has errors
+Save waits, and Save anyway writes it as it is: Flash loads such a file and
+reports each diagnostic, as the next paragraph describes. Purge defaults removes
+assignments that equal the bundled file and leaves the result in the editor; it
+does not write until Save. The request body is limited to 256KB.
+
+Every layer uses the same TOML schema, diagnostics and validators. Invalid
+values are reported with their source and preserve the previous valid value
+according to that field's validation contract. Derivation runs after all layers
+are applied. Authored settings remain intact: for example,
+`hints.magic_modifiers` retains Shift while `effectiveMagicModifiers` excludes
+it for non-letter alphabets.
+
 Likewise `hints.mouse_grid_keys` defaults to `[]`, and `resolvedMouseGridKeys`
 derives the grid's matrix after every layer: the left-hand 4×5 block of the
 resolved `hints.keys` layout (QWERTY for a literal alphabet). A written-out
-default would pin QWERTY in the bundled layer over a user's `<colemak>`. An
-explicit matrix needs at least 2×2 keys, rows of equal length, and unique
-characters (compared lowercased) without whitespace or the reserved `` ` ``;
-a malformed one is reported and keeps the previous value.
-Resolving configuration again is idempotent and does not accumulate warnings.
+default would pin QWERTY in the bundled layer over a user's `<colemak>`.
+
+An explicit matrix needs at least 2×2 keys, rows of equal length, and unique
+characters (compared lowercased) without whitespace or the reserved `` ` ``; a
+malformed one is reported and keeps the previous value. Resolving configuration
+again is idempotent and does not accumulate warnings.
+
 A later layer's [`[startup] run`](config:startup.run) replaces the whole list,
 and a list with one malformed command is rejected whole, keeping the earlier
-layer's: a layer never runs part of what it declared. A removed section, such
-as `[macos]`, is reported where it is with what replaced it, and never
-applied ([startup commands](startup.md)).
+layer's: a layer never runs part of what it declared. A removed section, such as
+`[macos]`, is reported where it is with what replaced it, and never applied
+([startup commands](startup.md)).
+
 Tables named by the user — `[plugins.<id>]`, `[popup.<name>]` (see
 [popups](popups.md)), `[statusbar.sources.<name>]`, `[widgets.<name>]` (see
 [desktop widgets](widgets.md)) and `[monitors.<name>]` (see
@@ -101,19 +105,22 @@ threshold. Whether a monitor is complete — a value, at least one threshold,
 thresholds in the order its `direction` needs — is judged once every layer is
 applied; an incomplete enabled monitor is reported and does not run.
 
-[`[telemetry.receiver]`](config:telemetry.receiver) and [`[telemetry.exporter]`](config:telemetry.exporter) ([telemetry](telemetry.md))
+[`[telemetry.receiver]`](config:telemetry.receiver) and
+[`[telemetry.exporter]`](config:telemetry.exporter) ([telemetry](telemetry.md))
 are validated key by key in every layer; checks that span keys run once all
-layers are applied: an exporter `endpoint` that is the receiver's own address
-is reported and the exporter stays off, as is a receiver on the help server's
-port. Exporter `headers` are explicit values only (never read from the
-environment), and the inspector's configuration view lists their names
-without values. A status format reading `#{flash.otel…}` is checked for the
-form and reported while the receiver is off. `[statusbar] link_schemes` is
-an array of exact lowercase scheme names, each once; any other value is
-rejected whole, so a typo never widens what a `#[link]` may open. The
-receiver's `token` is a runtime concern: `flash resident doctor` warns when
-the receiver is on without one while a monitor runs commands from a received
-metric.
+layers are applied: an exporter `endpoint` that is the receiver's own address is
+reported and the exporter stays off, as is a receiver on the help server's port.
+
+Exporter `headers` are explicit values only (never read from the environment),
+and the inspector's configuration view lists their names without values. A
+status format reading `#{flash.otel…}` is checked for the form and reported
+while the receiver is off.
+
+`[statusbar] link_schemes` is an array of exact lowercase scheme names, each
+once; any other value is rejected whole, so a typo never widens what a `#[link]`
+may open. The receiver's `token` is a runtime concern: `flash resident doctor`
+warns when the receiver is on without one while a monitor runs commands from a
+received metric.
 
 `statusbar.template`, text popups, widget templates and monitor values and
 messages share one
@@ -160,44 +167,58 @@ explicit QWERTY token or a narrower selector such as
 `<colemak_homerow+colemak_toprow>`. The mouse grid uses the left-hand block
 of the resolved hint layout.
 
-Two-key labels alternate hands while the alphabet can spell them that way.
-One-key labels stay in front only while the keys held back as prefixes can
-cover the rest with those alternations. Among those labels, a hand change
-ranks first, then less travel between keyboard rows (a same-row pair, then
-a one-row jump, then a two-row jump), then key ease. Key ease is the
-physical row and column, one formula for every layout: home row above
-bottom row above top row, and on a row the index finger, then middle, the
-inward index reach, ring, and pinky. The left key of a mirrored pair ranks
-one point higher.
+Hint labels are built by a depth-capped, cost-weighted prefix-free tree with
+strict `ceil(log_K(N))` width parity (no fallback cliffs at `K²+1`) over two
+physical tables shared across `qwerty`, `colemak`, `dvorak`, and `bepo`:
+
+- `Alphabet.KeyGeometry`: a 4×10 ANSI-staggered physical matrix (`row`,
+  `column`, `hand`, `finger 0..7`, `isInnerColumn`, `effort`) where home-row
+  keys rank first, top index/middle keys beat bottom `z`/`x`/`b`, resting ring
+  beats inward index reach, and mirrored keys have zero left-hand bias.
+- `TransitionTable`: a unified `K×K` transition scorer that rewards hand
+  alternation (with zero cross-hand row penalty) and home inward rolls while
+  penalizing same-finger bigrams (SFB), lateral-stretch bigrams (LSB),
+  scissors, trigram redirects, and skip-SFBs.
+
+After labels are ranked, bounded local-window spatial dispersion prevents
+physically adjacent targets from receiving easily transposed pairs (`tn`/`nt`,
+`fj`/`jf`).
 
 Bisect halves use the home-row columns where QWERTY has `h` `j` `k` `l`
 (left, down, up, right): Colemak `h` `n` `e` `i`, Dvorak `d` `h` `t` `n`,
 Bépo `c` `t` `s` `r`. Quadrants use the keys at QWERTY `y` `u` and `b` `n`.
 Bépo's top-left quadrant is the dead key `^`, so one press may not type it.
 
-HYPER posts arrows from the physical QWERTY ESDF positions (up, left,
-down, right): QWERTY `e` `s` `d` `f`, Colemak `f` `r` `s` `t`, Dvorak
-`.` `o` `e` `u`, Bépo `p` `u` `i` `e`. F is the home-row index-finger
-mark, and it is right. Shift posts a shifted arrow on that same letter:
-Colemak's D position types `s`, and its shifted arrow is `shift+s`. A
-punctuation key uses the character Shift types there, so Dvorak up is
-`>`. A mapping or `false` on one of the keys wins. Pointer movement and bisect stay on
-the hjkl columns. The bindings are derived, so `config.default.toml`
-does not list them.
+HYPER posts arrows from the physical QWERTY ESDF positions (up, left, down,
+right): QWERTY `e` `s` `d` `f`, Colemak `f` `r` `s` `t`, Dvorak `.` `o` `e` `u`,
+Bépo `p` `u` `i` `e`. F is the home-row index-finger mark, and it is right.
+Shift posts a shifted arrow on that same letter: Colemak's D position types `s`,
+and its shifted arrow is `shift+s`.
+
+A punctuation key uses the character Shift types there, so Dvorak up is `>`. A
+mapping or `false` on one of the keys wins. Pointer movement and bisect stay on
+the hjkl columns. The bindings are derived, so `config.default.toml` does not
+list them.
 
 
 ## Hint labels
 
-`[hints] label_order` says which target gets the easiest label. `reading`
-(the default) hands the one-key labels out in reading order, top to bottom
-and left to right. `center` gives them to the targets nearest the centre of
-the window, or of the screen for `--scope=screen`, so the thing you are most
-likely looking at takes one key. `zones` makes the first key of every label
-predictable before the labels show: the window splits into bands and columns
-laid out like the alphabet's keys on the keyboard (two bands of ten columns
-with the default alphabet, `q` top-left, `p` top-right, `a` to `l` below),
-each target's first key is its zone, and the rest of the label is handed out
-inside the zone as usual. Every label is then at least two keys long.
+`[hints] label_order` says which target gets the easiest label. `reading` (the
+default) hands the easiest labels out in reading order, top to bottom and left
+to right. `center` ranks targets by distance from the upper-center visual focus
+point combined with target salience — boosting `.urgent` and `.important`
+targets, text inputs, and primary controls while softly demoting extreme
+top/bottom chrome edges (around 5%) — so the control you are most likely looking
+at takes the easiest label.
+
+`zones` makes the first key of every label predictable before the labels show:
+the window splits into bands and columns laid out like the alphabet's keys on
+the keyboard (two bands of ten columns with the default alphabet, `q` top-left,
+`p` top-right, `a` to `l` below), each target's first key is its zone, and the
+suffix is prefix-conditioned against that zone key so no label repeats it (no
+`ff` or `tt`).
+
+Every label is then at least two keys long.
 
 `[hints] key_priority` is a string of hint keys, best first. The listed keys
 outrank the layout's ease, in the order written, and every other key keeps
@@ -205,12 +226,9 @@ its place behind them, so `"fjdk"` puts the index and middle fingers first
 whatever the layout says. A key that is not in `hints.keys` is reported in
 `flash config check` and ignored.
 
-`[hints] adjust_digits` picks what `1`–`9` do in `mouse target --adjust`:
-tenths of the target's width (`width`, the default), or a numeric keypad over
-the target (`grid`, `7` `8` `9` along the top).
-
-`mouse position` keeps `position_history_size` saved pointer positions, one
-list for every app, or one per app with `position_history_scope = "app"`.
+`[hints] grid_style` picks which grid `mouse grid` opens: `"grid"` (the 4×5
+keyboard-shaped grid, default) or `"bisect"` (recursive halving on the
+layout's `hjkl` and quartering on `y u b n`).
 `pointer_follows_focus = true` centres the pointer on a newly focused app's
 window when it was outside it. `pointer_step`, `pointer_acceleration` and
 `pointer_max_step` set `mouse pointer`'s movement in points.
@@ -297,39 +315,44 @@ Colon-command descriptions live beside their command specifications. When adding
 a command, update its definition, canonical configuration examples and contract
 tests together rather than adding a second parser or help inventory.
 
-INSERT is entered explicitly. NORMAL's `i` is bound to `mode insert`,
-which takes no argument and types at the cursor; Vim's other insert and
-change keys are unbound, since Flash does not edit text
-([where typing starts](insert-mode.md#where-typing-starts)). Bind
-`mode insert` to any other key as well. Nothing else enters INSERT: a click, made
-with the mouse, `f` or `F`, keeps the mode on an input as anywhere else.
-NORMAL persists across every other command and focus
-change, `/` (Find), `n` / `N` (its matches) and `t` (new tab) included; `gi`
-(`input focus`) only focuses an input without changing mode. `:` opens the
-command line (`mode command`); `mode leave` and `mode terminal` have no
-default key but a popup's Command-W and VISUAL's Escape, both `mode leave`.
+INSERT is entered explicitly via `mode insert` (NORMAL's bare `i`, plus
+engaged-text placements `--at=after_cursor|first_nonblank|line_start|line_end`
+and `--open=below|above` for `a`/`A`/`I`/`gI`/`o`/`O`, and change operators
+`c`/`C`/`s`/`S` — [where typing starts](insert-mode.md#where-typing-starts)) or
+automatically on typing-intent actions: unmodified primary clicks (physical
+mouse, `f`, `F`, `s`, `mouse pointer`, `mouse repeat`) on text inputs or
+declared terminals (excluding `FlashTerminalLink`), and successful typing-intent
+commands (`/`, `t`, `gi`, pane splits, and `window new` in browsers/terminals or
+focusing an input) ([enter INSERT](insert-mode.md#enter-insert)).
 
-Vertical NORMAL scrolling sends mouse-wheel events in every app, at the
-pointer while it is inside the focused window and otherwise in that
-window's scroll area
+Non-input clicks, links, modified/secondary/middle clicks, `--multi` chains,
+failed or refused commands, and navigation commands (`n` / `N`, tab switching,
+scrolling, `move`, window focus/move, `app open`) preserve NORMAL. `:` opens the
+command line (`mode command`); `mode leave` and `mode terminal` have no default
+key other than a popup's Command-W and VISUAL's Escape, both `mode leave`.
+
+Vertical NORMAL scrolling sends mouse-wheel events in every app, at the pointer
+while it is inside the focused window and otherwise in that window's scroll area
 ([where a scroll lands](normal-mode.md#where-a-scroll-lands)).
-`[mode] scroll_step_lines = 3` controls `j` / `k` where they scroll, a step
-that reads well in a page; Ctrl-E/Y scroll one line per press, as Vim's
+`[mode] scroll_step_lines = 3` controls `j` / `k` where they scroll, a step that
+reads well in a page; Ctrl-E/Y scroll one line per press, as Vim's
 (`scroll line_down` / `line_up`), a count multiplying it.
-`scroll_page_lines = 20` controls Ctrl-D/U where they scroll,
-with Ctrl-F/B scrolling twice that, a full page; both accept integers from 1
-to 1000. Where those keys move a caret or a list's selection instead
+
+`scroll_page_lines = 20` controls Ctrl-D/U where they scroll, with Ctrl-F/B
+scrolling twice that, a full page; both accept integers from 1 to 1000. Where
+those keys move a caret or a list's selection instead
 ([arrows or scrolling](normal-mode.md#arrows-or-scrolling)),
-`[mode] move_page_lines = 15` (1 to 200) is how many arrows Ctrl-D/U send,
-and Ctrl-F/B send twice as many. `scroll_step = 60` continues to control
-horizontal scroll distance in pixels.
-`[mode] scroll_smooth_ms = 0` (0 to 300) spreads each of those vertical
-scrolls over that many milliseconds as several smaller line events, the
-larger shares first and at least a frame apart, so the content glides instead
-of jumping. They stay line events, so terminals scroll the same distance. The
-steps run on the click queue without blocking it, and any new scroll,
-`gg` / `G` included, drops what the previous one has left; `gg` and `G` stay
-instant.
+`[mode] move_page_lines = 15` (1 to 200) is how many arrows Ctrl-D/U send, and
+Ctrl-F/B send twice as many.
+
+`scroll_step = 60` continues to control horizontal scroll distance in pixels.
+`[mode] scroll_smooth_ms = 0` (0 to 300) spreads each of those vertical scrolls
+over that many milliseconds as several smaller line events, the larger shares
+first and at least a frame apart, so the content glides instead of jumping.
+
+They stay line events, so terminals scroll the same distance. The steps run on
+the click queue without blocking it, and any new scroll, `gg` / `G` included,
+drops what the previous one has left; `gg` and `G` stay instant.
 
 `[hints] restore_pointer = false` leaves the pointer on the target after a
 committed click, as a real click does. `true` puts it back where it was after
@@ -340,12 +363,17 @@ while that is inside the focused window.
 
 ## Overlay appearance
 
-`[overlay] hint_placement = "corner"` places each target's chip on the
-target's top-left corner, centred on a target barely larger than the chip.
-`"center"` centres it, `"above"` puts it on the target's top edge and
-`"below"` under its bottom edge; the last two align with the target's leading
-edge, or centre on a narrow target. Every chip stays on its target's display.
-Only the chip moves: the click aims at the same point whatever the placement.
+`[overlay] hint_placement = "corner"` places each target's chip on a role-aware
+top-left anchor (hugging the top edge of wide text inputs, nudged beside tiny
+controls, and centred on narrow ones). `"center"` centres it, `"above"` puts it
+on the target's top edge and `"below"` under its bottom edge; the last two align
+with the target's leading edge, or centre on a narrow target.
+
+`HintBadgeLayout` keeps regular chips inside status-bar-safe display bounds and
+resolves chip collisions in O(N) using a 64 pt spatial hash and a 10-slot
+non-overlapping ladder (1 pt clearance, urgent/important then smallest-area
+targets first). Committed clicks move to the rendered hint chip's centre,
+clamped inside the target's anchor rect when a chip sits outside it.
 Grid cells and status-bar chips keep their own geometry.
 
 [`[overlay.dark]`](config:overlay.dark) takes the colour keys of [`[overlay]`](config:overlay) (`hint_fg`,
@@ -367,11 +395,13 @@ it never delays the click or the next key. It suits demos and screencasts.
 [`[app] hide_from_capture = true`](config:app.hide_from_capture) asks macOS to
 leave every Flash window out of screenshots, recordings and screen sharing
 (`NSWindow.sharingType = .none`): the overlay (hints, the grid, the command
-line, the flashlight and alerts), the status bar and its click windows,
-popups, widgets and About. One switch rather than a list of surfaces: hints,
-the command line, the flashlight and alerts share one window, so a finer
-choice could not be honoured, and a share is either private or not.
-`[widgets.<name>] hide_from_capture` still hides a single widget.
+line, the flashlight and alerts), the status bar and its click windows, popups,
+widgets and About.
+
+One switch rather than a list of surfaces: hints, the command line, the
+flashlight and alerts share one window, so a finer choice could not be honoured,
+and a share is either private or not. `[widgets.<name>] hide_from_capture` still
+hides a single widget.
 
 It is a request, not a protection. Legacy window-list capture honours it,
 while ScreenCaptureKit recordings and calls (QuickTime, ⇧⌘5, Zoom, Meet,
@@ -390,7 +420,7 @@ keys = "<qwerty_homerow+qwerty_toprow>"
 min_length = 1
 
 [plugins]
-disabled = []
+enabled = ["defaults", "answers", "caffeinate", "sysinfo"]
 third_party = []
 
 [flashlight]
@@ -404,10 +434,10 @@ leader = "\\"
 "[a" = { command = ["flash", "app", "previous"], repeat = true }
 "f" = ["flash", "mouse", "target"]
 "F" = ["flash", "mouse", "grid"]
-"s" = ["flash", "mouse", "bigram"]
+"s" = ["flash", "mouse", "text"]
 "cf" = ["flash", "mouse", "target", "--secondary"]
 "cF" = ["flash", "mouse", "grid", "--secondary"]
-"cs" = ["flash", "mouse", "bigram", "--secondary"]
+"cs" = ["flash", "mouse", "text", "--secondary"]
 "df" = ["flash", "mouse", "target", "--double"]
 "dF" = ["flash", "mouse", "grid", "--double"]
 ```
@@ -415,21 +445,33 @@ leader = "\\"
 Mapping keys are characters, chords (`ctrl+e`, `cmd+shift+<lbracket>`) or
 sequences of them. A key that types nothing is written `<name>`: `<escape>` or
 `<esc>`, `<return>` or `<enter>` (the keypad's Enter too), `<tab>`, `<space>`,
-`<delete>` or `<backspace>`, `<delete_forward>`, `<left>` / `<right>` / `<up>`
-/ `<down>`, `<home>`, `<end>`, `<pageup>`, `<pagedown>`, and the function keys
+`<delete>` or `<backspace>`, `<delete_forward>`, `<left>` / `<right>` / `<up>` /
+`<down>`, `<home>`, `<end>`, `<pageup>`, `<pagedown>`, and the function keys
 `<f1>` to `<f20>` ([mappings](mappings.md#function-keys)); each pair of aliases
 is the same key, so a mapping never misses its key by spelling.
-Mapping values are argv arrays, or inline tables with a `command` argv array and
-optional `repeat` metadata. Resolved configuration JSON reports that same argv,
-in canonical form. `repeat = true` repeats a completed normal-mode
-sequence whenever its final key is pressed again. Arrays beginning with `"flash"`
-dispatch in-process; any other executable launches directly. Arguments receive
-home/environment expansion, with no implicit shell. A Flash command is its
-topic and action (`["flash", "tab", "next"]`), and a plugin command is two
-words too (`["flash", "screenshot", "window"]`); a one-word name is rejected.
-The queries `resident status`, `resident doctor` and `config check` cannot
-be mapped; run them from a terminal or the command line. A Flash command with invalid arguments, or a name no manifest
-declares, is rejected.
+
+Mapping values are argv arrays, or inline tables with either `command` (one argv
+array) or `commands` (a non-empty list of argv arrays run sequentially), plus
+optional `repeat` (`true`/`false`) and `label` (a custom 1–64 character title
+for the `which-key` palette). Setting both `command` and `commands` is rejected.
+
+```toml
+[mode.normal.mappings]
+"<leader>z" = { commands = [["flash", "window", "move", "--position=center"], ["flash", "alert", "show", "--message=Centered"]], label = "Center window" }
+```
+
+Resolved configuration JSON reports canonical argv arrays. `repeat = true`
+repeats a completed normal-mode sequence whenever its final key is pressed
+again. Arrays beginning with `"flash"` dispatch in-process; any other
+executable launches directly without an implicit shell.
+
+Arguments receive home/environment expansion. A Flash command is its topic and
+action (`["flash", "tab", "next"]`), and a plugin command is two words too
+(`["flash", "screenshot", "window"]`); a one-word name is rejected.
+
+The queries `resident status`, `resident doctor` and `config check` cannot be
+mapped; run them from a terminal or the command line. A Flash command with
+invalid arguments, or a name no manifest declares, is rejected.
 
 Entries extend the defaults layer by layer: reusing a key replaces its mapping,
 and `false` removes it.
@@ -448,35 +490,42 @@ It also drops plugin mappings on that key in that table, including a chord
 spelled another way (`cmd+shift+]` and `cmd+shift+}`). `true` and
 `{ command = false }` are rejected.
 
-NORMAL persists across commands and focus changes. Its unmapped keys are swallowed;
-its Escape is mapped, to the app's own cancel (`app cancel`).
-Holding `mode.normal.hyper` enters HYPER until the key is released. It
-defaults to `<leader>`, which follows `mode.normal.leader`. `leader = false`
-clears the leader; HYPER then stays off until `hyper` is a real key. Any other
-single key remaps the hold (`"a"`, `"<space>"`, `"cmd+space"`). The status
-pill turns purple and shows `mode.labels.hyper` (default `HYPER`). Keys
-pressed during the hold come from [`[mode.hyper.mappings]`](config:mode.hyper.mappings). While the hyper
-key is the leader, a key with no hyper mapping can still complete a NORMAL
-`<leader>` sequence, so `<leader>w` typed fast, with `w` down before the
-leader is up, still runs. A tap that presses nothing else arms that prefix on
-release, so `<leader>` sequences keep working. `+` is written `<plus>`.
+NORMAL persists across commands and focus changes. Its unmapped keys are
+swallowed; its Escape is mapped, to the app's own cancel (`app cancel`). Holding
+`mode.normal.hyper` enters HYPER until the key is released. It defaults to
+`<leader>`, which follows `mode.normal.leader`.
+
+`leader = false` clears the leader; HYPER then stays off until `hyper` is a real
+key. Any other single key remaps the hold (`"a"`, `"<space>"`, `"cmd+space"`).
+The status pill turns purple and shows `mode.labels.hyper` (default `HYPER`).
+Keys pressed during the hold come from
+[`[mode.hyper.mappings]`](config:mode.hyper.mappings).
+
+While the hyper key is the leader, a key with no hyper mapping can still
+complete a NORMAL `<leader>` sequence, so `<leader>w` typed fast, with `w` down
+before the leader is up, still runs. A tap that presses nothing else arms that
+prefix on release, so `<leader>` sequences keep working. `+` is written
+`<plus>`.
 
 HOLD (`mode hold`, ⌘⌃H by default) holds a mouse button for dragging
 or text selection. It reads [`[mode.hold.mappings]`](config:mode.hold.mappings) before NORMAL's and shows
 `mode.labels.hold`. The [mode guide](hold-mode.md) describes
 its keys.
 
-While a field is engaged, editable text you acted in (leaving INSERT
-there, a click, `gi`, `v`; never a terminal), NORMAL reads
-[`[mode.text.mappings]`](config:mode.text.mappings) before its own table:
-Vim's motions (`w`, `b`, `e`, `0`, `$`, `%`, `t`, …), and `H`, `L`, `t`,
-`gg`, `G` and `p` with Vim's meanings, with `x`, `r` and `R` removed and
-Escape (`mode leave`) ending the engagement. A field the page focused on
-its own is not engaged. The table layers over NORMAL's as HOLD's does: a
-key mapped there wins in an engaged field, a key there hides the NORMAL
-keys it starts, `false` removes a key there (NORMAL's binding of it
-included), and NORMAL's table answers every key it leaves unmapped. With
-no field engaged it is not read; either way, the mode and its pill stay
+While a field is engaged, editable text you acted in (leaving INSERT there, a
+click, `gi`, `v`; never a terminal), NORMAL reads
+[`[mode.text.mappings]`](config:mode.text.mappings) before its own table: Vim's
+motions (`w`, `b`, `e`, `0`, `$`, `%`, `t`, …), and `H`, `L`, `t`, `gg`, `G` and
+`p` with Vim's meanings, with `x`, `r` and `R` removed and Escape (`mode leave`)
+ending the engagement.
+
+A field the page focused on its own is not engaged. The table layers over
+NORMAL's as HOLD's does: a key mapped there wins in an engaged field, a key
+there hides the NORMAL keys it starts, `false` removes a key there (NORMAL's
+binding of it included), and NORMAL's table answers every key it leaves
+unmapped.
+
+With no field engaged it is not read; either way, the mode and its pill stay
 NORMAL. `<leader>` keys belong to NORMAL's table only. See
 [engage a field](normal-mode.md#engage-a-field).
 
@@ -486,28 +535,30 @@ NORMAL. `<leader>` keys belong to NORMAL's table only. See
 "f" = ["flash", "cursor", "next_char"]   # Vim's f in text
 ```
 
-[`[mode.text] enabled = false`](config:mode.text) never engages a field:
-every key keeps its page meaning, `v` and `V` do nothing, and the text
-table is never read, for a kindaVim or SketchyVim user who keeps Vim inside
-the field. Editors with their own modal editing or partial Accessibility
-text (VS Code and its forks, the JetBrains IDEs, Zed and Sublime Text,
-declared by the `defaults` plugin's manifest `own_text_editing`) are never
-engaged whatever the switch says; with it on, `enabled = true` under
-`[mode.apps."<bundle id>".text]` forces one of them on and `enabled = false` keeps
-another app out ([app-specific mappings](#app-specific-mappings)).
+[`[mode.text] enabled = false`](config:mode.text) never engages a field: every
+key keeps its page meaning, `v` and `V` do nothing, and the text table is never
+read, for a kindaVim or SketchyVim user who keeps Vim inside the field.
 
-`v` and `V` in NORMAL's table start VISUAL (`mode visual`, `mode visual
---line`), a selection in the focused field, which they engage; with
+Editors with their own modal editing or partial Accessibility text (VS Code and
+its forks, the JetBrains IDEs, Zed and Sublime Text, declared by the `defaults`
+plugin's manifest `own_text_editing`) are never engaged whatever the switch
+says; with it on, `enabled = true` under `[mode.apps."<bundle id>".text]` forces
+one of them on and `enabled = false` keeps another app out
+([app-specific mappings](#app-specific-mappings)).
+
+`v` and `V` in NORMAL's table start VISUAL (`mode visual`,
+`mode visual --line`), a selection in the focused field, which they engage; with
 nothing editable focused they do nothing. VISUAL reads
-[`[mode.visual.mappings]`](config:mode.visual.mappings) first, its
-operators (`y`, `p`, `P`, `o`, ⌘C, ⌘V, Escape),
-then the motions (`move`, `cursor`, `scroll`) of the text table and
-NORMAL that it does not shadow, then `[mode.all.mappings]`; every other key
-is swallowed. `false` there removes a key, an inherited motion included,
-and `<leader>` keys belong to NORMAL's table only. The pill shows
-`mode.labels.visual` (default `VISUAL`) for characters and
-`mode.labels.visual_line` (default `V-LINE`) for whole lines, both keys of
-[`[mode] labels`](config:mode.labels). See [VISUAL](visual-mode.md).
+[`[mode.visual.mappings]`](config:mode.visual.mappings) first, its operators
+(`y`, `p`, `P`, `o`, ⌘C, ⌘V, Escape), then the motions (`move`, `cursor`,
+`scroll`) of the text table and NORMAL that it does not shadow, then
+`[mode.all.mappings]`; every other key is swallowed.
+
+`false` there removes a key, an inherited motion included, and `<leader>` keys
+belong to NORMAL's table only. The pill shows `mode.labels.visual` (default
+`VISUAL`) for characters and `mode.labels.visual_line` (default `V-LINE`) for
+whole lines, both keys of [`[mode] labels`](config:mode.labels). See
+[VISUAL](visual-mode.md).
 
 ```toml
 [mode.visual.mappings]
@@ -518,12 +569,13 @@ and `<leader>` keys belong to NORMAL's table only. The pill shows
 A layer is a key table you name, like skhd's modes or Hammerspoon's modal
 hotkeys: `[mode.layers.<name>]` declares it, with an optional `label` for the
 pill (default: the name in capitals), `sticky` (default `true`; `false` leaves
-after one mapping) and its `mappings`. `mode layer --name=<name>` enters it
-from NORMAL, INSERT or HYPER; its keys and `[mode.all]`'s act, every other
-key is swallowed, and Escape returns to the mode it came from. A name is
-1–32 characters of `a-z`, `0-9`, `_` and `-` and cannot be a built-in mode
-or scope (`visual` included); a mapping that enters an undeclared layer is reported. See
-[layers](layers.md).
+after one mapping) and its `mappings`.
+
+`mode layer --name=<name>` enters it from NORMAL, INSERT or HYPER; its keys and
+`[mode.all]`'s act, every other key is swallowed, and Escape returns to the mode
+it came from. A name is 1–32 characters of `a-z`, `0-9`, `_` and `-` and cannot
+be a built-in mode or scope (`visual` included); a mapping that enters an
+undeclared layer is reported. See [layers](layers.md).
 
 ```toml
 [mode.normal.mappings]
@@ -552,27 +604,32 @@ media, mute, and volume on `1`–`9`, `0`, `-`, and `=`. Shift plus the same
 key sends F1–F12. A later mapping replaces one key.
 
 A plugin command is the same words as the command bar, and both are required:
-`flash screenshot window`, `flash tmux session main`.
-Words after the subcommand are the command's arguments, each one element of
-the array (`["flash", "tmux", "session", "Daft Punk"]`), and only the ones
-its plugin declares: `flash config check` reports any other, a value outside
-its type or a missing required one, as it does for Flash's own commands. A one-word plugin name,
-a command with no subcommand, or a word outside `[a-z][a-z0-9_]*` (the `*`
-wildcard subcommand aside) is rejected at plugin load. A command named after
-another plugin's command is an error: every plugin that claims it fails to
-load. A plugin command under one of Flash's topics (`tab`, `window`,
-`resident`, `config`…) is not a plugin command at all but a core command the
-plugin performs, and must be one Flash asks of the focused app.
+`flash screenshot window`, `flash tmux session main`. Words after the subcommand
+are the command's arguments, each one element of the array
+(`["flash", "tmux", "session", "Daft Punk"]`), and only the ones its plugin
+declares: `flash config check` reports any other, a value outside its type or a
+missing required one, as it does for Flash's own commands.
+
+A one-word plugin name, a command with no subcommand, or a word outside
+`[a-z][a-z0-9_]*` (the `*` wildcard subcommand aside) is rejected at plugin
+load. A command named after another plugin's command is an error: every plugin
+that claims it fails to load.
+
+A plugin command under one of Flash's topics (`tab`, `window`, `resident`,
+`config`…) is not a plugin command at all but a core command the plugin
+performs, and must be one Flash asks of the focused app.
+
 Map keys to commands such as `tab new`, `app undo` or `app reload`: each
-resolves in the focused app's context, through a source or the binding a
-plugin declares for that app (`bindings`; the bundled `defaults` plugin
-carries the macOS conventions), and does nothing where the app lacks it (see
-[source commands](normal-mode.md#source-commands)). To change what an app does
-for a command, declare a binding in a plugin rather than a `key send` mapping
-(see the [plugin cookbook](plugin-cookbook.md)). No default maps a key to
-`key send`; it remains an escape hatch for a chord no command covers. INSERT entry
-lives in [INSERT](insert-mode.md#enter-insert), and complete defaults in
-[normal mode](normal-mode.md).
+resolves in the focused app's context, through a source or the binding a plugin
+declares for that app (`bindings`; the bundled `defaults` plugin carries the
+macOS conventions), and does nothing where the app lacks it (see
+[source commands](normal-mode.md#source-commands)).
+
+To change what an app does for a command, declare a binding in a plugin rather
+than a `key send` mapping (see the [plugin cookbook](plugin-cookbook.md)). No
+default maps a key to `key send`; it remains an escape hatch for a chord no
+command covers. INSERT entry lives in [INSERT](insert-mode.md#enter-insert), and
+complete defaults in [normal mode](normal-mode.md).
 
 ### App-specific mappings
 
@@ -588,14 +645,16 @@ while that app is focused:
 "cmd+alt+w" = ["flash", "window", "focus", "--direction=right"]
 ```
 
-App-specific entries take precedence over plugin and global mappings in the
-same scope. `false` suppresses an inherited mapping for that app; other apps
-keep their existing bindings. Bundle IDs match exactly and are case-sensitive.
-The available scopes are `all`, `normal`, `insert`, `command`, `terminal`, `hyper`,
-`hold`, `text` (`[mode.apps."<bundle-id>".text.mappings]`, NORMAL's
-keys in that app's focused text) and `visual`; layers are global and have no per-app table;
-COMMAND mappings still require a single modified key. Flash updates the active
-mapping table when focus changes, so no config reload is needed.
+App-specific entries take precedence over plugin and global mappings in the same
+scope. `false` suppresses an inherited mapping for that app; other apps keep
+their existing bindings. Bundle IDs match exactly and are case-sensitive.
+
+The available scopes are `all`, `normal`, `insert`, `command`, `terminal`,
+`hyper`, `hold`, `text` (`[mode.apps."<bundle-id>".text.mappings]`, NORMAL's
+keys in that app's focused text) and `visual`; layers are global and have no
+per-app table; COMMAND mappings still require a single modified key. Flash
+updates the active mapping table when focus changes, so no config reload is
+needed.
 
 An app's text table takes `enabled` beside `mappings`: `true` engages its
 fields although a plugin declared the app an editor with its own text

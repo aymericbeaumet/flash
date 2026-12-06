@@ -23,17 +23,21 @@ The quota metrics are unpadded and capped at 99 by the plugin that prints
 them, because they change slowly.
 
 Cld/Cdx/Grk, aggr, and CPU/MEM/DSK/NET/BAT use `#[label]`. The grey value
-beside each one is whatever `#{flash.plugin.aiproviders.claude}` or
-`#{flash.plugin.sysinfo.cpu_label}` prints. The bundled `aiproviders` plugin publishes
-the weekly quotas: Claude's from the sample Claude Code's status line saves,
-Codex's from `codex app-server`, Grok's from a read-only billing request (see
+beside each one is whatever `#{flash.claude.quota}` or
+`#{flash.sysinfo.cpu_label}` prints. The bundled granular AI plugins
+(`claude`, `codex`, `antigravity`, `grok`) publish their quotas: Claude's from
+the sample Claude Code's status line saves, Codex's from `codex app-server`,
+Antigravity's from `agy usage --json`, and Grok's from `grok usage --json` or
+a read-only billing request (see
 [AI quotas](../../status-plugins.md#ai-quotas)). A reading stays until a newer
-one replaces it. They share one popup, tokscale's own TUI: tokens and cost
-by day and model, with every subscription's session, weekly and model quotas
-under its Usage tab. The popup is persistent, so hovering shows it at once and
-keeps the tab you left it on; tokscale's `autoRefreshEnabled` setting keeps it
-current. Left-click a label to open that provider’s usage page; right-click
-pins the popup.
+one replaces it.
+
+They share one popup, tokscale's own TUI: tokens and cost by day and model,
+with every subscription's session, weekly and model quotas under its Usage
+tab. The popup is persistent, so hovering shows it at once and keeps the tab
+you left it on; tokscale's `autoRefreshEnabled` setting keeps it current.
+Left-click a label to open that provider’s usage page; right-click pins the
+popup.
 
 CPU/MEM/DSK/NET/BAT hover is the popup wrapped around that name. The example
 points each one at the bundled plugin’s full
@@ -96,7 +100,7 @@ Feed headlines rotate newest first through the last 24 hours, sliding upward
 every 30 seconds. The `#[label]aggr` name stays still because the template
 writes it. Hovering the name runs `[popup.feed]`. Hovering the headline runs
 `[popup.feed-article]`, whose command can read `$FLASH_STATUS_LINK`, the item
-URL. Bind `#{flash.plugin.feed.summary}`
+URL. Bind `#{flash.feed.summary}`
 instead when a headline should carry its own excerpt popup.
 
 See [popups](../../popups.md) for kinds, lifecycles and commands.

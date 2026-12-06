@@ -23,9 +23,12 @@ as JSON, and `flash events watch` prints the event stream. **Your own
 programs** may speak the socket directly, in any language, with the messages
 below; the [JSON Schemas](#schemas) pin each one.
 
-This is not the [plugin protocol](plugin-protocol.md). Plugins are child
-processes the resident starts and talks to over their stdio; this socket is
-for programs the resident did not start. Both carry the same host events,
+This is not the [plugin protocol](plugin-protocol.md). Out-of-process plugins
+are child processes the resident starts and talks to over per-plugin one-shot
+`AF_UNIX` sockets (`FLASH_PLUGIN_SOCK`) using Protocol v1 binary frames; this
+socket is for programs the resident did not start. The `flash` CLI tries this
+socket first and pipelines `hello` with its `request` in one round trip so
+warm commands avoid extra hops. Both protocols carry the same host events,
 from one catalog. The [commands](commands.md) page lists every command a
 request can run.
 
@@ -254,7 +257,7 @@ Each `subscribe` replaces the connection's subscription. A pattern that names
 no streamed event refuses the whole message with `unknown_event`.
 
 ```json
-{"type":"subscribe","id":"s","events":["core:focus.changed","core:workspace.changed"]}
+{"type":"subscribe","id":"s","events":["core:focus.changed","core:mode.changed"]}
 ```
 
 ### `subscribed`
@@ -269,7 +272,7 @@ Every event emitted after `subscribed` is sent, subject to the
 [subscriber's queue](#limits-and-timeouts); none emitted before it is.
 
 ```json
-{"events":["core:focus.changed","core:workspace.changed"],"id":"s","type":"subscribed"}
+{"events":["core:focus.changed","core:mode.changed"],"id":"s","type":"subscribed"}
 ```
 
 ### `event`
@@ -310,15 +313,14 @@ to it, a socket client included; with no subscriber an event costs nothing.
 | Event | When | Payload |
 | --- | --- | --- |
 | `core:mode.changed` | Flash's mode changed | `mode`, `previous`: `normal`, `insert`, `command`, `terminal`, `hyper`, `hold`, `visual` (a [VISUAL](visual-mode.md) selection, of characters or lines), `disabled`, or the active [layer](layers.md)'s name |
-| `core:hints.shown` | A hint session drew its first labels | `surface` (`targets`, `screen`, `words`, `scroll`, `grid`, `bigram`, `positions`, `screens`, `mouse_dock`, `mouse_menubar`, `mouse_notifications`, `window_switcher`), `targets` |
-| `core:hints.committed` | It committed a target (once per target in a `--multi` or `--sticky` session) | `surface` |
+| `core:hints.shown` | A hint session drew its first labels | `surface` (`targets`, `screen`, `system`, `scroll`, `grid`, `bigram`, `screens`, `window_switcher`), `targets` |
+| `core:hints.committed` | It committed a target (once per target in a `--multi` session) | `surface` |
 | `core:hints.cancelled` | It ended without committing | `surface` |
 | `core:focus.changed` | Another app came forward | `bundle_id`, `localized_name`, `pid` |
 | `core:window.focus.changed` | The focused app's focused or main window changed | `bundle_id`, `pid` |
 | `core:apps.launched`, `core:apps.terminated` | An app launched or quit | `bundle_id`, `localized_name`, `pid` |
 | `core:config.changed` | The configuration loaded (at launch, then on every change) | — |
 | `core:monitor.triggered` | A value [monitor](monitors.md) rose into warning or error | `monitor`, `level` (`warning`, `error`) |
-| `core:workspace.changed` | The focused [tiling](tiling.md) workspace changed | `workspace`, `previous` (optional), `workspaces` |
 | `core:space.changed` | The active Space changed | — |
 | `core:displays.changed` | A display was connected or removed | `added`, `removed`, `displays` (names) |
 | `core:power.changed` | The power source or battery changed | — |
@@ -338,7 +340,6 @@ Examples:
 {"name":"core:mode.changed","payload":{"mode":"resize","previous":"normal"},"seq":7,"time_ms":1792759246395,"type":"event"}
 {"name":"core:hints.committed","payload":{"surface":"targets"},"seq":8,"time_ms":1792759247810,"type":"event"}
 {"name":"core:monitor.triggered","payload":{"level":"warning","monitor":"battery"},"seq":9,"time_ms":1792759301000,"type":"event"}
-{"name":"core:workspace.changed","payload":{"previous":"1","workspace":"2","workspaces":["1","2","3"]},"seq":10,"time_ms":1792759302114,"type":"event"}
 {"name":"core:usb.attached","payload":{"name":"Keyboard","product_id":3,"vendor_id":1452},"seq":11,"time_ms":1792759310002,"type":"event"}
 ```
 
@@ -346,8 +347,9 @@ Not streamed, because only a plugin can use them: `core:apps.changed` (the
 running-apps snapshot a plugin's catalog keys on; `core:apps.launched` and
 `core:apps.terminated` report the changes), `core:ax.changed` (an observed
 app's Accessibility notifications: every keystroke posts one, so its timing
-alone would leak typing), `core:calendar.changed` (for plugins holding the
-`calendar_events` capability alone), `core:session.opened` and
+alone would leak typing), `core:calendar.changed` (capability-gated to plugins
+holding `calendar`, never streamed over IPC or to monitors), `core:log_level.changed` (the host's live log
+threshold for plugin pre-gating), `core:session.opened` and
 `core:status.observed`. Subscribing to one is an `unknown_event`.
 
 Status values (`#{…}`) are not events: Flash evaluates a value only while a
@@ -386,26 +388,28 @@ connection closes before it is read.
 | `max_queued_events`, `max_queued_event_bytes` | 256, 4 MiB | Events that may wait unread for one subscriber |
 | `handshake_timeout_ms` | 5000 | The time to say `hello` |
 
-**A slow subscriber.** Events wait in a bounded queue per connection. A
-state signal (`core:mode.changed`, `core:focus.changed`,
+**A slow subscriber.** Events wait in a bounded queue per connection. A state
+signal (`core:mode.changed`, `core:focus.changed`,
 `core:window.focus.changed`, `core:config.changed`, `core:power.changed`,
-`core:network.changed`, `core:volumes.changed`, `core:space.changed`,
-`core:workspace.changed`) that has not been sent yet is replaced by a newer
-one of the same name, which joins the end of the queue: a reader that falls
-behind still sees the latest state, in emission order, and a gap in `seq`.
+`core:network.changed`, `core:volumes.changed`, `core:space.changed`) that has
+not been sent yet is replaced by a newer one of the same name, which joins the
+end of the queue: a reader that falls behind still sees the latest state, in
+emission order, and a gap in `seq`.
+
 When the queue still overflows, every unsent event is dropped for an
 `overflow` error and the resident closes the connection once that error is
-read, or one second later. Results are never dropped for events: they
-leave in order with them.
+read, or one second later. Results are never dropped for events: they leave in
+order with them.
 
 **Timeouts.** The resident sets none on a request: a command runs to its end,
-a confirmation waits for its answer. The `flash` CLI waits 10 s for
-`welcome`, five minutes for a result and indefinitely for events. When Flash
-is not running, the CLI opens the app bundle it lives in through Launch
-Services (in the background, without activating it) and waits up to 15 s for
-the socket, woken by each change to the socket's directory rather than by a
-timer; it never starts a second resident, and it does not start one to run
-`resident quit` or words Flash's own commands reject.
+a confirmation waits for its answer. The `flash` CLI waits 10 s for `welcome`,
+five minutes for a result and indefinitely for events.
+
+When Flash is not running, the CLI opens the app bundle it lives in through
+Launch Services (in the background, without activating it) and waits up to 15
+s for the socket, woken by each change to the socket's directory rather than
+by a timer; it never starts a second resident, and it does not start one to
+run `resident quit` or words Flash's own commands reject.
 
 ## Security
 

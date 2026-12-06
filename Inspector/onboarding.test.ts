@@ -101,24 +101,27 @@ const ready: InspectorState = {
       row("all", "cmd+ctrl+alt+space", "flash mode flashlight", "config"),
       row("all", "cmd+ctrl+[", "flash mode normal", "config"),
       row("all", "cmd+ctrl+i", "flash mode insert", "config"),
-      row("normal", "s", "flash mouse bigram"),
-      row("normal", "ctrl+s", "flash mouse bigram --secondary"),
+      row("normal", "s", "flash mouse text"),
+      row("normal", "ctrl+s", "flash mouse text --secondary"),
     ],
   }),
 };
 
 test("an empty page waits instead of inventing failures", () => {
-  const model = buildOnboarding({}, false, new Set());
+  const model = buildOnboarding({}, false);
   assert.equal(model.title, "Waiting for Flash");
   assert.equal(model.total, 0);
   assert.equal(model.blockers.length, 0);
   assert.equal(model.next, null);
+  assert.deepEqual(
+    model.sections.map((section) => section.id),
+    ["setup", "configure", "further"],
+  );
   assert.equal(find(model.sections[0].steps, "accessibility").status, "waiting");
-  assert.equal(find(model.sections[1].steps, "read-getting-started").status, "todo");
 });
 
-test("a configured Mac is done except for guides it has not opened", () => {
-  const model = buildOnboarding(ready, true, new Set(["hints"]));
+test("a configured Mac is done", () => {
+  const model = buildOnboarding(ready, true);
   const steps = model.sections.flatMap((section) => section.steps);
   assert.equal(model.blockers.length, 0);
   assert.equal(find(steps, "accessibility").status, "done");
@@ -131,18 +134,17 @@ test("a configured Mac is done except for guides it has not opened", () => {
   assert.match(find(steps, "normal").evidence, /enters/);
   assert.equal(find(steps, "statusbar").status, "done");
   assert.match(find(steps, "plugins").evidence, /2 running/);
-  assert.equal(find(steps, "read-hints").status, "done");
-  assert.equal(find(steps, "read-getting-started").status, "todo");
-  assert.equal(model.next?.id, "read-getting-started");
+  assert.equal(model.next, null);
   assert.equal(find(steps, "bigram").status, "done");
   assert.match(find(steps, "bigram").evidence, /normal s/);
   assert.match(find(steps, "widgets").evidence, /Enabled: cpu/);
   assert.match(find(steps, "popups").evidence, /btop/);
   assert.match(find(steps, "apps").evidence, /com\.apple\.finder/);
-  assert.equal(model.title, "Pick up where you left off");
+  assert.equal(model.title, "You're set up");
+  assert.equal(model.lede, "Permissions and the recommended setup are all in place on this Mac.");
   const tracked = steps.filter((step) => step.section !== "further");
   assert.equal(model.total, tracked.length);
-  assert.equal(model.done, tracked.filter((step) => step.status === "done").length);
+  assert.equal(model.done, tracked.length);
 });
 
 test("a starter install still needs the commented shortcuts", () => {
@@ -169,7 +171,6 @@ test("a starter install still needs the commented shortcuts", () => {
       }),
     },
     true,
-    new Set(),
   );
   const steps = model.sections.flatMap((section) => section.steps);
   assert.equal(find(steps, "hints").status, "done");
@@ -179,7 +180,7 @@ test("a starter install still needs the commented shortcuts", () => {
   assert.equal(find(steps, "normal").status, "todo");
   assert.match(find(steps, "normal").evidence, /No key enters NORMAL/);
   assert.equal(find(steps, "statusbar").status, "todo");
-  assert.equal(model.next?.id, "read-getting-started");
+  assert.equal(model.next?.id, "grid");
 });
 
 test("permission, config, and plugin failures are the missing list", () => {
@@ -197,7 +198,6 @@ test("permission, config, and plugin failures are the missing list", () => {
       mappings: mappings({ normal_leader: "", rows: [] }),
     },
     true,
-    new Set(),
   );
   assert.deepEqual(
     model.blockers.map((step) => step.id),
@@ -224,7 +224,6 @@ test("secure input is its own attention item once Accessibility is granted", () 
       mappings: mappings({ normal_leader: "", rows: [] }),
     },
     true,
-    new Set(),
   );
   const keyboard = find(model.sections[0].steps, "keyboard");
   assert.equal(keyboard.status, "attention");
@@ -248,9 +247,8 @@ test("one side of NORMAL is not enough", () => {
       config: { statusbar: { enabled: false } },
     },
     true,
-    new Set(["getting-started", "hints", "normal-mode", "configuration"]),
   );
-  const normal = find(model.sections[2].steps, "normal");
+  const normal = find(model.sections[1].steps, "normal");
   assert.equal(normal.status, "todo");
   assert.match(normal.evidence, /all cmd\+ctrl\+\[ enters NORMAL/);
   assert.match(normal.evidence, /No key returns to INSERT/);

@@ -3,15 +3,16 @@
 [dunst](https://dunst-project.org) is "a highly configurable and lightweight
 notification daemon": it answers the freedesktop notification calls every
 Linux app makes, draws the bubbles, and runs them through rules (match on
-`appname`, `summary`, `body`, `urgency`, `category`, `desktop_entry`;
-change the format, timeout or urgency, hide them, run a script), with
-`dunstctl` for history, pausing and actions. It is BSD-3-Clause C for X11
-and Wayland, about 5,600 stars, v1.13.2 in March 2026, with commits in
-October 2026. It has no macOS build, and it could not have one: on a Mac,
-Notification Center is the only notification server, and no app can
-replace it or restyle another app's notifications. What a dunst user keeps on macOS is
-the habit: posting notifications from scripts, acting on them from the
-keyboard, and silencing them. Flash covers those three.
+`appname`, `summary`, `body`, `urgency`, `category`, `desktop_entry`; change
+the format, timeout or urgency, hide them, run a script), with `dunstctl` for
+history, pausing and actions.
+
+It is BSD-3-Clause C for X11 and Wayland, about 5,600 stars, v1.13.2 in March
+2026, with commits in October 2026. It has no macOS build, and it could not
+have one: on a Mac, Notification Center is the only notification server, and
+no app can replace it or restyle another app's notifications. What a dunst
+user keeps on macOS is the habit: posting notifications from scripts, acting
+on them from the keyboard, and silencing them. Flash covers those three.
 
 | | dunst | Flash |
 | --- | --- | --- |
@@ -20,7 +21,7 @@ keyboard, and silencing them. Flash covers those three.
 | Role | The notification server: every app's notification passes through it | A client of Notification Center: it posts its own and puts labels on everyone's |
 | Rules | Sections that match and rewrite any notification, with `script` hooks | None over other apps' notifications; System Settings › Notifications sets each app's style |
 | Posting from scripts | `notify-send`, `dunstify` with actions and stack tags | `flash notify send` with a click URL or command and a replacing `--id` |
-| From the keyboard | `dunstctl close`, `history-pop`, `context` through dmenu | `mouse notifications` labels banners and their buttons; `notificationcenter toggle` |
+| From the keyboard | `dunstctl close`, `history-pop`, `context` through dmenu | `mouse target --scope=system` labels banners and their buttons; `notificationcenter toggle` |
 | Pausing | `dunstctl set-paused`, pause levels per rule | macOS Focus; `key system --key=focus` presses the Focus key |
 | Configuration | `dunstrc`, `dunstctl reload` | `flash.toml` for Flash's own; System Settings for the rest |
 | Maintenance | v1.13.2, March 2026; active | 2.0.0, November 2026 |
@@ -47,7 +48,7 @@ keyboard, and silencing them. Flash covers those three.
 
 ## Where Flash is stronger
 
-- **The banners get labels.** `mouse notifications` puts a hint on every
+- **The banners get labels.** `mouse target --scope=system` puts a hint on every
   banner, alert and button Notification Center shows, so Reply, Clear and
   the actions are a keystroke away, without the dmenu step of
   `dunstctl context`. With the panel open, `f` labels it too.
@@ -79,7 +80,7 @@ keyboard, and silencing them. Flash covers those three.
 | `notify-send -h string:x-dunst-stack-tag:build …` | `--id=build` on `notify send` |
 | `dunstify -A open,Open …` and waiting for the action | `--url=https://…` or `--command="app open --name=Zoom"` on `notify send` |
 | `dunstctl close`, `close-all` | `flash notify clear --id=…`, or `flash notify clear` for all of Flash's |
-| `dunstctl context`, `dunstctl action` | `mouse notifications`, then the label of a button |
+| `dunstctl context`, `dunstctl action` | `mouse target --scope=system`, then the label of a button |
 | `dunstctl history-pop` | `notificationcenter show` |
 | `dunstctl set-paused toggle` | `key system --key=focus`, or a Focus schedule in System Settings |
 | A rule with `skip_display = true` for one app | System Settings › Notifications › the app: off |
@@ -90,7 +91,7 @@ keyboard, and silencing them. Flash covers those three.
 ```toml
 [mode.all.mappings]
 "cmd+ctrl+n" = ["flash", "notificationcenter", "toggle"]
-"cmd+ctrl+shift+n" = ["flash", "mouse", "notifications"]
+"cmd+ctrl+shift+n" = ["flash", "mouse", "target", "--scope=system"]
 "cmd+ctrl+6" = ["flash", "key", "system", "--key=focus"]
 
 # Back after ten minutes away: show what came in.

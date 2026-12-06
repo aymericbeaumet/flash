@@ -32,18 +32,20 @@
     files: "M6 3h8l4 4v14H6z M14 3v4h4",
     html: "m8 7-5 5 5 5 M16 7l5 5-5 5",
     pin: "M9 3h6 M10 3v6l-3 4h10l-3-4V3 M12 13v8",
-    sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16v4 M17 18h4",
+    github:
+      "M8 0C3.6 0 0 3.6 0 8c0 3.5 2.3 6.5 5.5 7.6.4.1.5-.2.5-.4 0-.2 0-.8 0-1.5-2 .4-2.5-.5-2.7-.9-.1-.3-.5-1-.8-1.2-.3-.1-.7-.5 0-.5.6 0 1.1.6 1.2.8.7 1.2 1.9.9 2.4.7 0-.5.2-.9.5-1.1-1.8-.2-3.7-.9-3.7-3.9 0-.9.3-1.6.8-2.2 0-.2-.3-1 .1-2.1 0 0 .7-.2 2.2.8.7-.2 1.3-.2 2-.2s1.4 0 2 .2c1.5-1 2.2-.8 2.2-.8.5 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.2 0 3.1-1.9 3.7-3.6 3.9.3.3.5.8.5 1.5 0 1.1 0 1.9 0 2.2 0 .2.1.5.5.4A8 8 0 0 0 16 8c0-4.4-3.6-8-8-8",
   };
+  const filled = $derived(name === "github");
 </script>
 
 <svg
   width={size}
   height={size}
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="1.6"
-  stroke-linecap="round"
-  stroke-linejoin="round"
+  viewBox={filled ? "0 0 16 16" : "0 0 24 24"}
+  fill={filled ? "currentColor" : "none"}
+  stroke={filled ? "none" : "currentColor"}
+  stroke-width={filled ? undefined : "1.6"}
+  stroke-linecap={filled ? undefined : "round"}
+  stroke-linejoin={filled ? undefined : "round"}
   aria-hidden="true"><path d={paths[name] ?? paths.docs} /></svg
 >

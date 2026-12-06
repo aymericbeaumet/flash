@@ -1,22 +1,46 @@
 # VISUAL
 
-VISUAL selects text with Vim's motions, as Vim's visual mode does. In a
-focused text field, `v` starts a selection at the cursor and engages the
-field, every motion grows or shrinks the selection, and an operator acts on
-it: `y` copies it and `p` pastes over it. VISUAL selects what you copy; it
-never cuts, deletes or changes text
-([what Flash does not do with text](vim.md#what-flash-does-not-do-with-text)).
-It needs editable text; to select in a page, a PDF or a terminal, [HOLD](hold-mode.md) holds
-the mouse button instead.
+VISUAL selects and edits text with Vim's motions and text objects in any macOS
+text field.
 
-- `v` selects characters, `V` whole lines. The other key switches between
-  them; the same key again deselects.
+In an engaged field, `v` starts a charwise selection (`V` starts linewise VISUAL
+in any focused field and engages it), every motion or text object (`iw`, `a"`,
+`i(`, `is`, `ip`) shapes the selection, and an operator acts on it through the
+app's own undo-safe keys: `y` copies, `d`/`x` delete, `c`/`s` change into
+INSERT, `p`/`P` paste over, `r` replaces characters, `~`/`u`/`U` transform case,
+`>`/`<` indent/outdent, and `J` joins lines
+([editing text in Vim mode](vim.md#editing-text-in-vim-mode)).
+
+It needs editable text; to select in a page, a PDF or a terminal,
+[HOLD](hold-mode.md) holds the mouse button instead.
+
+## Quick start
+
+Enable Flash's modes in `~/.config/flash/flash.toml` once; VISUAL and all its
+text objects and operators work immediately in any engaged text field:
+
+```toml
+[mode.all.mappings]
+"cmd+ctrl+[" = ["flash", "mode", "normal"]
+"cmd+ctrl+i" = ["flash", "mode", "insert"]
+```
+
+- `v` selects characters (inside an engaged field; outside engaged text `v`
+  starts [HOLD](hold-mode.md)), `V` selects whole lines and engages a focused
+  field. Inside VISUAL, the other key switches kind and the same key again
+  deselects.
 - `h` `j` `k` `l`, `w` `b` `e`, `0` `^` `$`, `gg` / `G`, `ctrl+d` /
   `ctrl+u` and every other motion of NORMAL and the text table move one end
-  of the selection, with counts (`3j`, `2w`). `o` moves the other end.
-- `y` copies, `p` and `P` paste over the selection; ⌘C and ⌘V copy and
-  paste it too. `d`, `x`, `c`, `s` and ⌘X are swallowed, as every key
-  VISUAL does not map.
+  of the selection, with counts (`3j`, `2w`). `o` and `O` move the other end.
+- Text objects select words (`iw` / `aw`, `iW` / `aW`), quotes (`i"` / `a"`,
+  `i'` / `a'`, `` i` `` / `` a` ``), paired delimiters (`i(` / `i)` / `ib`,
+  `i[` / `i]`, `i{` / `i}` / `iB`, `i<` / `i>` and `a*` forms), sentences
+  (`is` / `as`) and paragraphs (`ip` / `ap`), with counts (`2i(`, `2aw`).
+- `y` copies, `d` / `x` delete into a register, `c` / `s` delete and enter
+  INSERT, `p` / `P` paste over the selection (counts repeat paste: `3p`),
+  `r{char}` replaces characters, `~` / `u` / `U` change case, `>` / `<`
+  indent/outdent lines, and `J` joins lines. ⌘C, ⌘X and ⌘V belong to INSERT and
+  are swallowed in VISUAL.
 - Escape, `ctrl+[` or your `mode normal` shortcut (⌘⌃[) deselects and
   returns to NORMAL, the field still engaged; `gv` there selects the same
   range again.
@@ -28,14 +52,18 @@ motions.
 
 ## Enter and leave
 
-`v` (`mode visual`) and `V` (`mode visual --line`) are NORMAL's keys, in
-[`[mode.normal.mappings]`](config:mode.normal.mappings). They start VISUAL
-in the focused field, a text field, a text area, a search field, a combo
-box, a password field, a web input or an editable region with the app's
-keyboard focus, whether or not you engaged it yet, and engage it
+`v` is polymorphic: in [`[mode.text.mappings]`](config:mode.text.mappings) (when
+a field is engaged) it runs `mode visual` to start charwise VISUAL, while in
+[`[mode.normal.mappings]`](config:mode.normal.mappings) (outside engaged text)
+it starts [HOLD](hold-mode.md).
+
+`V` (`mode visual --line`) lives in `[mode.normal.mappings]` and starts linewise
+VISUAL in any focused field — a text field, text area, search field, combo box,
+password field, web input, or `contenteditable` region (walking up to four
+ancestors when focus sits on an inline child) — engaging it automatically
 ([engage a field](normal-mode.md#engage-a-field)). With nothing editable
-focused, in a page, a list, a Finder view or a terminal, they do nothing,
-silently, and VISUAL never starts.
+focused, in a page, a list, a Finder view or a terminal, `mode visual` does
+nothing silently.
 
 The selection starts at the cursor, the character just after the caret
 ([counts and the caret](normal-mode.md#counts-and-the-caret)), so `v`
@@ -46,19 +74,20 @@ first end, the anchor, stays where it is; the motions move the other one.
 | What happens | Then | The selection |
 | --- | --- | --- |
 | Escape (`mode leave`), `ctrl+[`, `mode normal`, `v` in a charwise selection, `V` in a linewise one | NORMAL, the field engaged | Deselected: the caret sits at the moving end |
-| `y`, `p`, `P`, ⌘C, ⌘V | NORMAL, the field engaged | What the [operator](#operators) leaves |
+| `y`, `p`, `P` | NORMAL, the field engaged | What the [operator](#operators) leaves |
 | A click | NORMAL | As the click made it |
 | Another app comes forward, or the focus moves to another element | NORMAL, no field engaged | Untouched |
 
-Leaving VISUAL for NORMAL keeps the field engaged, so NORMAL goes on
-reading its [text table](normal-mode.md#vim-motions-in-text) there and the
-motions move the caret; Escape again gives NORMAL's own keys back. A
-selection changed by other means, by the app or a click, ends VISUAL in
-NORMAL at the next motion, which does nothing: Flash no longer knows its
-ends. An operator acts on the selection the app shows, except where it
-needs Flash's ends (a named register): that one ends VISUAL instead. VISUAL
-never ends in INSERT: only `mode insert`, NORMAL's `i`, goes
-[into INSERT](insert-mode.md#enter-insert).
+Leaving VISUAL for NORMAL keeps the field engaged, so NORMAL goes on reading its
+[text table](normal-mode.md#vim-motions-in-text) there and the motions move the
+caret; Escape again gives NORMAL's own keys back. A selection changed by other
+means, by the app or a click, ends VISUAL in NORMAL at the next motion, which
+does nothing: Flash no longer knows its ends.
+
+An operator acts on the selection the app shows, except where it needs Flash's
+ends (a named register): that one ends VISUAL instead. VISUAL never ends in
+INSERT: its operators and exits always return to NORMAL (see
+[entering INSERT](insert-mode.md#enter-insert)).
 
 `gv` (`mode visual --reselect`), in the text table, selects the range
 VISUAL last ended with again, of the same kind, as Vim's does: in the
@@ -69,14 +98,15 @@ it does nothing.
 
 ## Motions
 
-VISUAL reads its own keys first, then every motion the text table and
-NORMAL map: the `move`, `cursor` and `scroll` commands, `scroll cursor_top`
-and its siblings included. A motion takes the moving end where it would
-take NORMAL's cursor, so `w` grows the selection by a word, `b` shrinks it
-back, `$` reaches the line's end and `G` the last line. A count measures
-the motion as in NORMAL: `3j`, `2w`, `10G`. `ctrl+e` / `ctrl+y` and `zt`
-`zz` `zb` scroll the text and leave the selection as it is. Every other key
-is swallowed: tabs, hints, history and app commands are not VISUAL's, so
+VISUAL reads its own keys first, then every motion the text table and NORMAL
+map: the `move`, `cursor` and `scroll` commands, `scroll cursor_top` and its
+siblings included. A motion takes the moving end where it would take NORMAL's
+cursor, so `w` grows the selection by a word, `b` shrinks it back, `$` reaches
+the line's end and `G` the last line.
+
+A count measures the motion as in NORMAL: `3j`, `2w`, `10G`. `ctrl+e` / `ctrl+y`
+and `zt` `zz` `zb` scroll the text and leave the selection as it is. Every other
+key is swallowed: tabs, hints, history and app commands are not VISUAL's, so
 `f`, `gt`, `u` and `/` do nothing there. `q` still stops a macro recording
 ([repeat and macros](normal-mode.md#repeat-and-macros)).
 
@@ -92,26 +122,57 @@ A few keys follow Vim's visual mode rather than NORMAL's arrows:
   default), and `ctrl+f` / `ctrl+b` twice that.
 - `gg` / `G` go to the first / last line.
 
-A charwise selection (`v`) covers every character from the anchor through
-the character at the moving end, both included, as in Vim: with the anchor
-on the `a` of `abc`, `l` selects `ab`. With the moving end before the
-anchor, the selection runs from the moving end through the anchor's
-character. A linewise selection (`V`) covers whole lines, from the first
-line either end is on through the last, with the last one's line break; on
-a last line with no break it ends at the text's end. `v` in a linewise
-selection, and `V` in a charwise one, switch kind and keep both ends.
+A charwise selection (`v`) covers every character from the anchor through the
+character at the moving end, both included, as in Vim: with the anchor on the
+`a` of `abc`, `l` selects `ab`. With the moving end before the anchor, the
+selection runs from the moving end through the anchor's character.
 
-`o` (`selection swap_ends`) swaps the ends: the anchor becomes the moving
-end, so the motions grow the selection from its other side, and `o` again
-swaps back.
+A linewise selection (`V`) covers whole lines, from the first line either end is
+on through the last, with the last one's line break; on a last line with no
+break it ends at the text's end. `v` in a linewise selection, and `V` in a
+charwise one, switch kind and keep both ends.
+
+`o` and `O` (`selection swap_ends`) swap the ends: the anchor becomes the
+moving end, so the motions grow the selection from its other side, and `o` or
+`O` again swaps back.
+
+## Text objects
+
+Inside measured text, `i` (inner) and `a` (around) select a syntactic unit
+around the moving end via `selection object --kind=<kind> [--around]`:
+
+| Keys | `--kind` | Selects |
+| --- | --- | --- |
+| `iw` / `aw` | `word` | Word (or whitespace run); `aw` adds trailing (else leading) spaces |
+| `iW` / `aW` | `big_word` | Whitespace-separated WORD |
+| `i"` / `a"` | `double_quote` | Double-quoted string on the current line (`\`-escapes handled; scans forward if outside) |
+| `i'` / `a'` | `single_quote` | Single-quoted string on the current line |
+| `` i` `` / `` a` `` | `backtick` | Backtick-quoted string on the current line |
+| `i(` `i)` `ib` / `a(` `a)` `ab` | `paren` | Nested `( ... )` block (multi-line; `2i(` expands outward) |
+| `i[` `i]` / `a[` `a]` | `bracket` | Nested `[ ... ]` block |
+| `i{` `i}` `iB` / `a{` `a}` `aB` | `brace` | Nested `{ ... }` block |
+| `i<` `i>` / `a<` `a>` | `angle` | Nested `< ... >` block (written `i<less>` / `i<greater>` in TOML) |
+| `it` / `at` | `tag` | HTML/XML `<tag>...</tag>` block (supports nesting, attributes with `>`, void tags, and comments) |
+| `is` / `as` | `sentence` | Sentence delimited by `.`, `!`, `?` within the paragraph |
+| `ip` / `ap` | `paragraph` | Contiguous non-blank (or blank) line block |
+
+Quote objects (`a"`, `a'`, `` a` ``) include the quote characters themselves
+without extra surrounding spaces so `va"y` copies just the quoted string. Empty
+inner quotes (`""`) and empty inner pairs (`()`) leave the selection unchanged.
 
 ## Operators
 
 | Key | Command | Does | Then |
 | --- | --- | --- | --- |
-| `y`, ⌘C | `selection copy` | The app's Copy, the text also into `"0`, then the app's Left, which collapses the selection to its start, where Vim leaves the cursor | NORMAL |
-| `p`, `P`, ⌘V | `selection paste` | VISUAL ends, then the register's paste replaces the selection (`register paste`) | NORMAL |
-| `o` | `selection swap_ends` | The other end moves from now on | VISUAL |
+| `y` | `selection copy` | Copies selection (and into `"0` for bare `y` / `""y`), then collapses to start | NORMAL |
+| `d`, `x` | `selection delete` | Records selection (`writeDelete` — rotates `"1`–`"9` for linewise, leaves `"0` alone; `"_d` discards) and deletes via Backspace (or `clipboard cut` when unmeasured / `"+d`) | NORMAL |
+| `c`, `s` | `selection change` | Same as `d`, then enters INSERT at the caret | INSERT |
+| `p`, `P` | `selection paste` | VISUAL ends, then the register's paste replaces the selection (`register paste`), honoring counts (`3p`) | NORMAL |
+| `r{char}` | `selection replace` | Replaces every non-newline character with `char` via transient pasteboard loan | NORMAL |
+| `~`, `u`, `U` | `selection toggle_case`, `lowercase`, `uppercase` | Transforms case via transient pasteboard loan | NORMAL |
+| `>`, `<` | `selection indent`, `outdent` | Indents / outdents selected lines by two spaces (honors counts) | NORMAL |
+| `J` | `selection join` | Joins selected lines, trimming joined indentation | NORMAL |
+| `o`, `O` | `selection swap_ends` | The other end moves from now on | VISUAL |
 | `v`, `V` | `mode visual`, `mode visual --line` | The other kind, both ends kept; the same kind again deselects | VISUAL, or NORMAL |
 | Escape | `mode leave` | Deselects: the caret sits at the moving end | NORMAL |
 
@@ -133,7 +194,8 @@ operator ([registers](clipboard.md)).
   clipboard and `"0` stay as they were.
 - `"ap` pastes register `a` over the selection, borrowing the clipboard for
   that one paste, as `register paste` does.
-- `"+` and `"*` are the system clipboard, so `"+y` is `y`.
+- `"+` and `"*` are the system clipboard; `"+y` and `"*y` copy to the clipboard
+  without overwriting `"0` (while bare `y` and `""y` update both).
 
 Where the app gives no text ([without the text](#without-the-text)), Flash
 has nothing to write a register from, and a named register falls back to
@@ -143,15 +205,16 @@ the app's own Copy, onto the clipboard.
 
 Flash reads the focused field's text through Accessibility, off the keyboard
 path, and computes each motion with the engine of NORMAL's
-[motions in text](normal-mode.md#how-a-motion-lands), checked against Vim
-9.1. It sets the range as the app's selection with `AXSelectedTextRange` on
-the same focused element and reads it back. It never writes text through
-Accessibility, neither `AXSelectedText` nor `AXValue`: a copy is the app's
-own Copy, and a paste over the selection the app's own Paste. Steps run one after another, so a
-held `j` never reads a stale end. Where the app does not take the first
-selection Flash sets, VISUAL goes on with the app's own selection keys
-([without the text](#without-the-text)). Nothing read is kept but the text
-a named register is given ([privacy](privacy.md)).
+[motions in text](normal-mode.md#how-a-motion-lands), checked against Vim 9.1.
+It sets the range as the app's selection with `AXSelectedTextRange` on the same
+focused element and reads it back. It never writes text through Accessibility,
+neither `AXSelectedText` nor `AXValue`: a copy is the app's own Copy, and a
+paste over the selection the app's own Paste.
+
+Steps run one after another, so a held `j` never reads a stale end. Where the
+app does not take the first selection Flash sets, VISUAL goes on with the app's
+own selection keys ([without the text](#without-the-text)). Nothing read is kept
+but the text a named register is given ([privacy](privacy.md)).
 
 ## Without the text
 
@@ -182,8 +245,8 @@ decides which end its keys extend.
 
 A plugin overrides these keys for an app with `input select_*` bindings of
 its own, as for the other `input` moves
-([plugin protocol](plugin-protocol.md)); the `terminals` plugin binds every
-one to `false`.
+([plugin protocol](plugin-protocol.md)); the `defaults` plugin binds every
+one to `false` under `@terminals`.
 
 ## Terminals and pages
 
@@ -197,17 +260,18 @@ another.
 
 ## Change the keys
 
-[`[mode.visual.mappings]`](config:mode.visual.mappings) is VISUAL's own
-table, where `v` and `V` switch the kind or deselect. The `v` and `V` that
-start VISUAL are NORMAL's, in
-[`[mode.normal.mappings]`](config:mode.normal.mappings): `"v" = false` there
-frees the key in NORMAL, in a field and out. VISUAL reads its table
-first, then the motions (`move`, `cursor`, `scroll`) of the text table and
-NORMAL that it does not shadow, then
-[`[mode.all.mappings]`](config:mode.all.mappings); any other key is
-swallowed. A key mapped there wins in VISUAL, and `"<key>" = false`
-removes it, an inherited motion included. To make `Y` copy too and keep
-`P` from pasting:
+[`[mode.visual.mappings]`](config:mode.visual.mappings) is VISUAL's own table,
+where `v` and `V` switch the kind or deselect. Entering charwise VISUAL (`v`)
+lives in [`[mode.text.mappings]`](config:mode.text.mappings) (while NORMAL's `v`
+starts [HOLD](hold-mode.md)); `V` lives in
+[`[mode.normal.mappings]`](config:mode.normal.mappings). Setting `"v" = false`
+in the matching table frees that key there.
+
+VISUAL reads its table first, then the motions (`move`, `cursor`, `scroll`) of
+the text table and NORMAL that it does not shadow, then
+[`[mode.all.mappings]`](config:mode.all.mappings); any other key is swallowed. A
+key mapped there wins in VISUAL, and `"<key>" = false` removes it, an inherited
+motion included. To make `Y` copy too and keep `P` from pasting:
 
 ```toml
 [mode.all.mappings]
@@ -244,24 +308,17 @@ labels = { visual = "V", visual_line = "VL" }
 
 `flash resident status` reports the mode `visual` for both kinds, with the
 mapping scope `visual`, and the `core:mode.changed` event that plugins and
-[IPC](ipc-protocol.md) clients hear names it the same. The live
-[key mappings](/mappings) page draws VISUAL's keys as its Visual mode, and
-the which-key palette lists them.
+[IPC](ipc-protocol.md) clients hear names it the same. In
+[browser help](help.md) (`?`), [key mappings](/mappings) draws VISUAL's keys
+under Visual mode, and the which-key palette lists them.
 
 ## What VISUAL leaves out
 
-VISUAL swallows every key it does not map. Vim's visual keys that edit the
-selection are not Flash's, by design, since Flash never edits text
-([what Flash does not do with text](vim.md#what-flash-does-not-do-with-text)):
+VISUAL swallows every key it does not map. ⌘C, ⌘X and ⌘V stay in INSERT.
+Transforms (`r`, `~`, `u`, `U`, `>`, `<`, `J`) and text objects require
+Accessibility to read the field's text (password fields and apps without
+`AXValue` fall back to Shift-selection keys plus `y` / `d` / `c` / `p`).
 
-- `d`, `x`, ⌘X: cut or delete.
-- `c`, `s`: change.
-- `~`, `u`, `U`: change the case.
-- `>`, `<`: indent.
-- `J`: join the lines.
-- `r`: replace every selected character.
+This selection shape is not there yet:
 
-These, which only select, are not there yet:
-
-- Text objects: `iw`, `ap` and the rest.
 - Blockwise selection, `ctrl+v`.

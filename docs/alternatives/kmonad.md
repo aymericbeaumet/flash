@@ -2,14 +2,15 @@
 
 [KMonad](https://github.com/kmonad/kmonad) is "The Onion of Keyboard
 Management Tools, available on GNU/Linux, Windows, and MacOS!": QMK-style
-features on any keyboard, from `defsrc`, `deflayer` and `defalias` blocks
-in a Lisp-like `.kbd` file. Layers, `tap-hold` and its `tap-next` and
+features on any keyboard, from `defsrc`, `deflayer` and `defalias` blocks in a
+Lisp-like `.kbd` file. Layers, `tap-hold` and its `tap-next` and
 `tap-hold-next-release` cousins, `multi-tap`, `sticky-key`, `tap-macro`,
-compose sequences and `cmd-button`s are its vocabulary. It is MIT Haskell,
-about 5,100 stars, 0.4.5 in May 2026, with a contributed library of
-keyboard configurations. It runs on a Mac, with effort; kanata, which it
-inspired, is the smoother path there ([kanata](kanata.md)). Either way,
-Flash sits above it: KMonad decides what a key sends, Flash what it does.
+compose sequences and `cmd-button`s are its vocabulary.
+
+It is MIT Haskell, about 5,100 stars, 0.4.5 in May 2026, with a contributed
+library of keyboard configurations. It runs on a Mac, with effort; kanata,
+which it inspired, is the smoother path there ([kanata](kanata.md)). Either
+way, Flash sits above it: KMonad decides what a key sends, Flash what it does.
 
 | | KMonad | Flash |
 | --- | --- | --- |

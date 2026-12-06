@@ -99,9 +99,6 @@
       0 14px 36px rgba(0, 0, 0, 0.5);
     pointer-events: auto;
   }
-  .tone-fresh {
-    --tone: var(--amber);
-  }
   .tone-success {
     --tone: var(--verdigris);
   }

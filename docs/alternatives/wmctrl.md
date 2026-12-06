@@ -2,15 +2,16 @@
 
 [wmctrl](https://github.com/Conservatory/wmctrl), by Tomas Styblo, is "a
 command that can be used to interact with an X Window manager that is
-compatible with the EWMH/NetWM specification": `-l` lists windows with
-their desktop, PID and geometry, `-a` activates one by title, `-r … -e`
-moves and resizes it, `-b` toggles states such as fullscreen, sticky or
-above, `-s` switches desktops. It is GPL-2.0-or-later C. The last release,
-1.07, dates from January 2005 and its original homepages are gone; the
-Conservatory fork gathered the patches people had carried (iconify,
-stacking order, the current desktop) with a last commit in 2018, and
-Debian ships a 2024 git snapshot. Homebrew builds it for macOS against
-libX11, where it reaches only X11 windows. Flash's `window` and
+compatible with the EWMH/NetWM specification": `-l` lists windows with their
+desktop, PID and geometry, `-a` activates one by title, `-r … -e` moves and
+resizes it, `-b` toggles states such as fullscreen, sticky or above, `-s`
+switches desktops.
+
+It is GPL-2.0-or-later C. The last release, 1.07, dates from January 2005 and
+its original homepages are gone; the Conservatory fork gathered the patches
+people had carried (iconify, stacking order, the current desktop) with a last
+commit in 2018, and Debian ships a 2024 git snapshot. Homebrew builds it for
+macOS against libX11, where it reaches only X11 windows. Flash's `window` and
 `workspace` commands are the Mac equivalents for the focused window.
 
 | | wmctrl | Flash |
@@ -18,7 +19,7 @@ libX11, where it reaches only X11 windows. Flash's `window` and
 | License, price | GPL-2.0-or-later, free | MIT, free |
 | Platforms | Any EWMH window manager on X11 | macOS 13+ |
 | Which window | Any: by title substring, class (`-x`), id (`-i`), `:ACTIVE:` or `:SELECT:` | The focused window; others through the switcher, `@windows` or `app open` |
-| Queries | `-l` windows, `-d` desktops, `-m` window manager | `workspace list` with `[tiling]`, `resident status --json`; no window list for scripts |
+| Queries | `-l` windows, `-d` desktops, `-m` window manager | `workspace list` with the `tiling` plugin, `resident status --json`; no window list for scripts |
 | Placement | `-e gravity,x,y,w,h` in pixels; `-b` states (maximized, fullscreen, sticky, above, shaded) | Named positions, percentages of the usable frame, `--screen=+1`, full screen; rules when windows appear |
 | Maintenance | 1.07, 2005; patches in forks and distributions | 2.0.0, November 2026 |
 
@@ -50,7 +51,7 @@ libX11, where it reaches only X11 windows. Flash's `window` and
 - **Finding a window by eye.** `window switch` (`:ls`) lists every window,
   minimized and on other Spaces included, with one label per row.
 - **Directional focus** (`window focus --direction=left`), `window last`
-  and, with `[tiling]` on, workspaces.
+  and, with the `tiling` plugin enabled, workspaces.
 
 ## Flash features you might like
 
@@ -59,8 +60,8 @@ libX11, where it reaches only X11 windows. Flash's `window` and
   window is on.
 - `desktop toggle` is `wmctrl -k toggle`; `appwindows show` is App Exposé
   for the focused app.
-- `#{flash.workspace}` in the [bar](../statusbar.md), with
-  [tiling](../tiling.md) on, replaces a script that reads `wmctrl -d`.
+- `#{flash.tiling.workspace}` in the [bar](../statusbar.md), with the
+  [tiling](../tiling.md) plugin enabled, replaces a script that reads `wmctrl -d`.
 
 ## Moving from wmctrl
 
@@ -73,7 +74,7 @@ libX11, where it reaches only X11 windows. Flash's `window` and
 | `-b toggle,maximized_vert,maximized_horz` | `flash window move --position=maximized` |
 | `-b toggle,fullscreen` | `flash window fullscreen` |
 | `-b add,above`, `-b add,sticky` | Not available on macOS without SIP changes |
-| `wmctrl -d`, `wmctrl -s 1` | `flash workspace list`, `flash workspace switch --name=2` with `[tiling]` on |
+| `wmctrl -d`, `wmctrl -s 1` | `flash workspace list`, `flash workspace switch --name=2` with the `tiling` plugin enabled |
 | `wmctrl -r :ACTIVE: -t 2` | `flash workspace move_window --name=3` |
 | `wmctrl -k toggle` | `flash desktop toggle` |
 | `wmctrl -m` | `flash resident status` |

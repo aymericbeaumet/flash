@@ -5,13 +5,14 @@ standalone widget system made in Rust that allows you to implement your own,
 custom widgets in any window manager": windows declared in yuck, a Lisp-like
 language, built from GTK widgets (boxes, labels, buttons, sliders, graphs,
 images, revealers), styled with SCSS and fed by `defpoll`, `deflisten` and
-`defvar` variables that `eww update` can set from outside. Bars, dashboards
-and power menus are all eww windows. It is MIT Rust for X11 and Wayland,
-about 12,700 stars, v0.6.0 in April 2024, with commits in July 2026. It has
-no macOS build. On a Mac, Flash's [bar](../statusbar.md) and
+`defvar` variables that `eww update` can set from outside.
+
+Bars, dashboards and power menus are all eww windows. It is MIT Rust for X11
+and Wayland, about 12,700 stars, v0.6.0 in April 2024, with commits in July 2026.
+It has no macOS build. On a Mac, Flash's [bar](../statusbar.md) and
 [desktop widgets](../widgets.md) share one template language and one set of
-sources, which covers the dashboards made of figures; [Übersicht](uebersicht.md)
-is the macOS widget engine for anything drawn.
+sources, which covers the dashboards made of figures;
+[Übersicht](uebersicht.md) is the macOS widget engine for anything drawn.
 
 | | eww | Flash |
 | --- | --- | --- |
@@ -74,7 +75,7 @@ is the macOS widget engine for anything drawn.
 | `(defvar volume "0")`, `eww update volume=40` | A source without a command, `flash status set --name=volume --value=40` |
 | `eww poll updates` | `flash status refresh --name=updates` |
 | `:run-while` | Built in: only what a visible surface shows runs |
-| `EWW_CPU`, `EWW_RAM`, `EWW_DISK`, `EWW_BATTERY`, `EWW_NET` | `#{flash.plugin.sysinfo.cpu_percent}`, `memory_percent`, `disks_percent`, `power_percent`, `network_down_bps` |
+| `EWW_CPU`, `EWW_RAM`, `EWW_DISK`, `EWW_BATTERY`, `EWW_NET` | `#{flash.sysinfo.cpu_percent}`, `memory_percent`, `disks_percent`, `power_percent`, `network_down_bps` |
 | `(defwindow bar :stacking "fg" :exclusive true …)` | `[statusbar]` |
 | `(defwindow panel :stacking "bg" :geometry (geometry :anchor "top right" …))` | `[widgets.panel]` with `anchor = "top_right"`, `gap_x`, `gap_y` |
 | `:monitor 0`, `"<primary>"` | `screen = 1`, `"primary"` or `"all"` |
@@ -88,9 +89,9 @@ is the macOS widget engine for anything drawn.
 [widgets.panel]
 template = """
 #[fg=#EBCB8B,bold]%A %d %B#[default]#[align=right]%H:%M
-CPU #[meter=16]#{flash.plugin.sysinfo.cpu_percent}#[nometer] #{p-3:flash.plugin.sysinfo.cpu_percent}%%
-MEM #[meter=16]#{flash.plugin.sysinfo.memory_percent}#[nometer] #{p-3:flash.plugin.sysinfo.memory_percent}%%
-NET #[spark]#{flash.plugin.sysinfo.network_down_history}#[nospark]
+CPU #[meter=16]#{flash.sysinfo.cpu_percent}#[nometer] #{p-3:flash.sysinfo.cpu_percent}%%
+MEM #[meter=16]#{flash.sysinfo.memory_percent}#[nometer] #{p-3:flash.sysinfo.memory_percent}%%
+NET #[spark]#{flash.sysinfo.network_down_history}#[nospark]
 #{flash.source.now_playing}
 """
 anchor = "top_right"

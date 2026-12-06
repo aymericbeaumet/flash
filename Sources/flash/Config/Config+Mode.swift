@@ -19,18 +19,22 @@ extension Config {
       /// leaves it to them (`TextScope.Policy`).
       var engagesText: Bool?
 
-      func mappings(for scope: ModeScope) -> [ModeMapping] {
+      static func keyPath(for scope: ModeScope) -> WritableKeyPath<Self, [ModeMapping]> {
         switch scope {
-        case .all: return all
-        case .normal: return normal
-        case .insert: return insert
-        case .terminal: return terminal
-        case .command: return command
-        case .hyper: return hyper
-        case .hold: return hold
-        case .text: return text
-        case .visual: return visual
+        case .all: return \.all
+        case .normal: return \.normal
+        case .insert: return \.insert
+        case .terminal: return \.terminal
+        case .command: return \.command
+        case .hyper: return \.hyper
+        case .hold: return \.hold
+        case .text: return \.text
+        case .visual: return \.visual
         }
+      }
+
+      func mappings(for scope: ModeScope) -> [ModeMapping] {
+        self[keyPath: Self.keyPath(for: scope)]
       }
 
       mutating func set(_ mapping: ModeMapping, in scope: ModeScope) {
@@ -46,54 +50,31 @@ extension Config {
           }
           unmapped[scope] = remaining.isEmpty ? nil : remaining
         }
-        switch scope {
-        case .all:
-          all.removeAll(where: sameKey)
-          all.insert(mapping, at: 0)
-        case .normal:
-          normal.removeAll(where: sameKey)
-          normal.insert(mapping, at: 0)
-        case .insert:
-          insert.removeAll(where: sameKey)
-          insert.insert(mapping, at: 0)
-        case .terminal:
-          terminal.removeAll(where: sameKey)
-          terminal.insert(mapping, at: 0)
-        case .command:
-          command.removeAll(where: sameKey)
-          command.insert(mapping, at: 0)
-        case .hyper:
-          hyper.removeAll(where: sameKey)
-          hyper.insert(mapping, at: 0)
-        case .hold:
-          hold.removeAll(where: sameKey)
-          hold.insert(mapping, at: 0)
-        case .text:
-          text.removeAll(where: sameKey)
-          text.insert(mapping, at: 0)
-        case .visual:
-          visual.removeAll(where: sameKey)
-          visual.insert(mapping, at: 0)
-        }
+        let kp = Self.keyPath(for: scope)
+        self[keyPath: kp].removeAll(where: sameKey)
+        self[keyPath: kp].insert(mapping, at: 0)
       }
 
       mutating func remove(_ key: String, in scope: ModeScope) {
         let chord = ModeMapping.parseNativeHotkey(key)
-        let matches: (ModeMapping) -> Bool = {
+        unmapped[scope, default: []].insert(key)
+        self[keyPath: Self.keyPath(for: scope)].removeAll {
           $0.key == key || (chord != nil && $0.nativeHotkey == chord)
         }
-        unmapped[scope, default: []].insert(key)
-        switch scope {
-        case .all: all.removeAll(where: matches)
-        case .normal: normal.removeAll(where: matches)
-        case .insert: insert.removeAll(where: matches)
-        case .terminal: terminal.removeAll(where: matches)
-        case .command: command.removeAll(where: matches)
-        case .hyper: hyper.removeAll(where: matches)
-        case .hold: hold.removeAll(where: matches)
-        case .text: text.removeAll(where: matches)
-        case .visual: visual.removeAll(where: matches)
-        }
+      }
+    }
+
+    static func keyPath(for scope: ModeScope) -> WritableKeyPath<Self, [ModeMapping]> {
+      switch scope {
+      case .all: return \.all
+      case .normal: return \.normal
+      case .insert: return \.insert
+      case .terminal: return \.terminal
+      case .command: return \.command
+      case .hyper: return \.hyper
+      case .hold: return \.hold
+      case .text: return \.text
+      case .visual: return \.visual
       }
     }
 
@@ -114,9 +95,7 @@ extension Config {
       }
     }
 
-    var all: [ModeMapping] = [
-      ModeMapping(key: "cmd+ctrl+h", action: .flashCommand(.holdMode(.primary)))
-    ]
+    var all: [ModeMapping] = []
     var normal: [ModeMapping] = Self.defaultNormalMappings
     var insert: [ModeMapping] = []
     var terminal: [ModeMapping] = Self.defaultTerminalMappings
@@ -226,11 +205,10 @@ extension Config {
       .text: Mode.defaultTextUnmapped, .hold: Mode.defaultHoldUnmapped,
     ]
 
-    /// NORMAL keys that do nothing in text: `r` / `R` reload the page, which
-    /// loses what was typed in the field. `x` is not among them: the tab
-    /// closes in a field too, as asked.
+    /// NORMAL keys that do nothing in text: `R` hard-reloads the page, which
+    /// loses what was typed in the field (`r` is `input replace_char` in text).
     static let defaultTextUnmapped: Set<String> = Set(
-      ["r", "R"].compactMap(NormalModeInterpreter.canonicalizeMappingKey))
+      ["R"].compactMap(NormalModeInterpreter.canonicalizeMappingKey))
 
     /// NORMAL keys that do nothing while a button is held: `x` would close
     /// the tab under the drag.
@@ -364,14 +342,9 @@ extension Config {
       compiledLayers[name] ?? CompiledMappings(layerMappings(name), readsVimKeys: false)
     }
 
-    /// What a held-button mode reads: its own entries, then the NORMAL and
-    /// all-mode ones it leaves alone. An own key hides every NORMAL key it
-    /// starts, so it never waits on a longer NORMAL sequence, and `false` in
-    /// its table removes a NORMAL key there.
-    func heldMappings(_ purpose: ButtonHold) -> [ModeMapping] {
-      assert(purpose == .hold)
-      let scope: ModeScope = .hold
-      let own = hold
+    /// Overlay `own` entries in `scope` ahead of NORMAL + all-mode entries not
+    /// hidden by `own` (exact or prefix) or removed via `false`.
+    private func overlaidNormalMappings(scope: ModeScope, own: [ModeMapping]) -> [ModeMapping] {
       let separator = String(NormalModeInterpreter.keyAtomSeparator)
       let inherited = mappings(for: .normal).filter { base in
         !removes(base, in: scope)
@@ -380,19 +353,13 @@ extension Config {
       return Self.resolveMappings(own + inherited)
     }
 
-    /// What NORMAL reads while a field is engaged: the text table's
-    /// own entries, then the NORMAL and all-mode ones it leaves alone. An own
-    /// key hides every NORMAL key it starts, and `false` in its table removes
-    /// a NORMAL key there.
+    func heldMappings(_ purpose: ButtonHold) -> [ModeMapping] {
+      assert(purpose == .hold)
+      return overlaidNormalMappings(scope: .hold, own: hold)
+    }
+
     func textMappings() -> [ModeMapping] {
-      let scope: ModeScope = .text
-      let own = text
-      let separator = String(NormalModeInterpreter.keyAtomSeparator)
-      let inherited = mappings(for: .normal).filter { base in
-        !removes(base, in: scope)
-          && !own.contains { base.key == $0.key || base.key.hasPrefix($0.key + separator) }
-      }
-      return Self.resolveMappings(own + inherited)
+      overlaidNormalMappings(scope: .text, own: text)
     }
 
     /// What VISUAL reads: its own keys (the operators, `v`, `V`, `o`,
@@ -471,7 +438,11 @@ extension Config {
       resolvedLeaderAtom = normalLeader.flatMap(NormalModeInterpreter.translateLeader)
       guard let leaderRaw = normalLeader,
         let leaderInternal = NormalModeInterpreter.translateLeader(leaderRaw)
-      else { return }
+      else {
+        normal.removeAll { $0.key.contains("<leader>") }
+        hold.removeAll { $0.key.contains("<leader>") }
+        return
+      }
       func resolvingLeader(_ mapping: ModeMapping) -> ModeMapping {
         guard mapping.key.contains("<leader>") else { return mapping }
         return ModeMapping(

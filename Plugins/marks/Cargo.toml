@@ -1,0 +1,21 @@
+[package]
+name = "flash-plugin-marks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "flash_plugin_marks"
+
+[[bin]]
+name = "flash-plugin-marks"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+flash_plugin = { path = "../sdk/flash-plugin" }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }

@@ -1,0 +1,24 @@
+[package]
+name = "flash-plugin-safari"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "flash_plugin_safari"
+
+[[bin]]
+name = "flash-plugin-safari"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+flash-browser-common = { path = "../crates/flash-browser-common" }
+flash_plugin = { path = "../sdk/flash-plugin" }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

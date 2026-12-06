@@ -46,7 +46,6 @@
           "core:usb.attached",
           "core:usb.detached",
           "core:clock.minute",
-          "core:workspace.changed",
           "core:mode.changed",
           "core:hints.shown",
           "core:hints.committed",

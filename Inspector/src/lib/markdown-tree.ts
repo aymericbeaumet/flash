@@ -98,7 +98,8 @@ export function textOf(nodes: MdNode[]): string {
           ? ""
           : textOf(node.children ?? []),
     )
-    .join("");
+    .join("")
+    .replaceAll("\u00a0", " ");
 }
 
 /** The route path of a page file: a `README.md` is its directory's index. */

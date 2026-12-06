@@ -1,10 +1,24 @@
 {
   "id": "notes",
   "name": "Notes",
-  "version": "0.1.0",
-  "description": "Your notes as `@notes` rows in the flashlight, listed while Notes runs: pick one to show it in Notes. `notes open` opens Notes and `notes refresh` relists them now.",
-  "exec": [
-    "./flash-plugin-notes"
+  "version": "1.0.0",
+  "description": "Your Apple Notes titles as `@notes` rows in the flashlight, and `notes open` / `notes refresh`.",
+  "detect": {
+    "bundle": "com.apple.Notes"
+  },
+  "binary": "flash-plugin-notes",
+  "capabilities": [
+    "app_items",
+    "open"
+  ],
+  "app_items_kinds": [
+    "notes"
+  ],
+  "listen": [
+    "core:apps.launched",
+    "core:apps.terminated",
+    "core:focus.changed",
+    "core:session.opened"
   ],
   "commands": [
     {
@@ -18,12 +32,6 @@
       "description": "Relist your notes in @notes now"
     }
   ],
-  "listen": [
-    "core:apps.launched",
-    "core:apps.terminated",
-    "core:focus.changed",
-    "core:session.opened"
-  ],
   "sources": [
     {
       "name": "notes.notes",
@@ -31,8 +39,12 @@
       "live": "per_scope"
     }
   ],
-  "capabilities": [
-    "notes",
-    "open"
+  "modules": [
+    {
+      "id": "notes",
+      "on_source": ["notes.notes"],
+      "on_command": ["notes open", "notes refresh"],
+      "idle_ttl_ms": 60000
+    }
   ]
 }

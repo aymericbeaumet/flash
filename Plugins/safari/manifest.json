@@ -1,0 +1,160 @@
+{
+  "id": "safari",
+  "name": "Safari",
+  "version": "1.0.0",
+  "description": "Safari and Safari Technology Preview tab catalogs, AppleScript tab selection and tab moves, and Safari command bindings.",
+  "detect": {
+    "any": [
+      {
+        "bundle": "com.apple.Safari"
+      },
+      {
+        "bundle": "com.apple.SafariTechnologyPreview"
+      }
+    ]
+  },
+  "binary": "flash-plugin-safari",
+  "capabilities": [
+    "app_control",
+    "apple_events"
+  ],
+  "apple_events_targets": [
+    "com.apple.Safari",
+    "com.apple.SafariTechnologyPreview"
+  ],
+  "navigation": [
+    "flash-safari"
+  ],
+  "priority": 30,
+  "only_bundle_ids": [
+    "com.apple.Safari",
+    "com.apple.SafariTechnologyPreview"
+  ],
+  "listen": [
+    "core:apps.changed",
+    "core:apps.launched",
+    "core:apps.terminated",
+    "core:focus.changed",
+    "core:window.focus.changed",
+    "core:ax.changed",
+    "core:session.opened"
+  ],
+  "sources": [
+    {
+      "name": "safari.tabs",
+      "type": "tabs",
+      "kind": "locations",
+      "priority": "high"
+    }
+  ],
+  "commands": [
+    {
+      "command": "tab",
+      "subcommand": "select"
+    },
+    {
+      "command": "tab",
+      "subcommand": "move_previous"
+    },
+    {
+      "command": "tab",
+      "subcommand": "move_next"
+    }
+  ],
+  "bindings": {
+    "tab next": {
+      "": "cmd+shift+]"
+    },
+    "tab previous": {
+      "": "cmd+shift+["
+    },
+    "tab last": {
+      "": "cmd+9"
+    },
+    "tab new": {
+      "": "cmd+t"
+    },
+    "tab reopen": {
+      "": "cmd+shift+t"
+    },
+    "app reload": {
+      "": "cmd+r"
+    },
+    "app reload --force": {
+      "": "cmd+option+r"
+    },
+    "app view_source": {
+      "": "cmd+option+u"
+    },
+    "scroll top": {
+      "": "cmd+up"
+    },
+    "scroll bottom": {
+      "": "cmd+down"
+    },
+    "tab move_previous": {
+      "": "ctrl+shift+pageup"
+    },
+    "tab move_next": {
+      "": "ctrl+shift+pagedown"
+    },
+    "url bookmark": {
+      "": "cmd+d"
+    },
+    "url edit": {
+      "": "cmd+l"
+    },
+    "history show": {
+      "": "cmd+y"
+    },
+    "window new --private": {
+      "": "cmd+shift+n"
+    },
+    "app stop": {
+      "": "cmd+."
+    },
+    "app downloads": {
+      "": "cmd+alt+l"
+    },
+    "app developer_tools": {
+      "": "cmd+alt+i"
+    },
+    "window close_all": {
+      "": false
+    },
+    "tab duplicate": {
+      "": {
+        "menu": [
+          "Window",
+          "Duplicate Tab"
+        ]
+      }
+    },
+    "tab pin": {
+      "": {
+        "menu": [
+          "Window",
+          "Pin Tab"
+        ]
+      }
+    },
+    "tab detach": {
+      "": {
+        "menu": [
+          "Window",
+          "Move Tab to New Window"
+        ]
+      }
+    }
+  },
+  "help": {
+    "topics": [
+      {
+        "name": "safari",
+        "title": "Safari",
+        "summary": "Tab catalogs, AppleScript tab selection and tab moves, and browser bindings for Safari and Safari Technology Preview.",
+        "body": "# Safari\n\nPublishes open tab catalogs for Safari and Safari Technology Preview (`@safari.tabs`) via Apple Events, performs numbered `tab select` jumps and `tab move_previous` / `tab move_next` reorders, and binds Safari commands.\n"
+      }
+    ]
+  }
+}

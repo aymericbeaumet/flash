@@ -1,5 +1,7 @@
 # Flash and Surfingkeys
 
+> **Quick verdict:** Looking for a system-wide Surfingkeys alternative for macOS? Choose **Flash** if you want the same `f` hints, tab keys, launcher, and Vim modes across every browser (including Safari and browser chrome) and every native app, configured in plain TOML with no JavaScript to maintain. Keep **Surfingkeys** if you want custom in-page JavaScript actions, DOM-level hints, or its built-in PDF viewer and markdown preview.
+
 [Surfingkeys](https://github.com/brookhong/Surfingkeys) lets you "Map your
 keys for web surfing, expand your browser with javascript and keyboard".
 It is an MIT extension for Chrome, Firefox, Edge and Safari 15+, configured
@@ -50,8 +52,25 @@ programming environment.
 | `api.mapkey` in JS | `[mode.normal.mappings]` in TOML |
 | Custom JS actions | A plugin, or a mapping that runs any executable |
 
+A starter `flash.toml` that enables NORMAL mode with Surfingkeys-familiar tab
+keys (`E` / `R`) and launcher access across every app:
+
+```toml
+[mode.all.mappings]
+"cmd+ctrl+[" = ["flash", "mode", "normal"]
+"cmd+ctrl+i" = ["flash", "mode", "insert"]
+"cmd+shift+space" = ["flash", "mouse", "target"]
+
+[mode.normal.mappings]
+"shift+e" = ["flash", "tab", "previous"]
+"shift+r" = ["flash", "tab", "next"]
+"t" = ["flash", "mode", "flashlight", "--query=@tabs"]
+```
+
 Unmap `f` for the browser in whichever tool you keep for in-page hints, as
 in the [Vimium page](vimium.md).
 
 *Checked 2026-10-14 against the Surfingkeys
 [README](https://github.com/brookhong/Surfingkeys).*
+
+**Related alternatives:** [Vimium](vimium.md) · [Tridactyl](tridactyl.md) · [Vimium C](vimium-c.md) · [Vimari](vimari.md) · [Homerow](homerow.md)

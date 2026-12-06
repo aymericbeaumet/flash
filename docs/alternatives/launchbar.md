@@ -1,13 +1,14 @@
 # Flash and LaunchBar
 
 [LaunchBar](https://www.obdev.at/products/launchbar/) is Objective
-Development's launcher, "Unleashed productivity." in its own words: type a
-few letters of anything it has indexed (apps, documents, bookmarks,
-contacts, music, Shortcuts) and it learns which item you meant. It is one of
-the oldest tools of its kind, begun on NeXTSTEP and on the Mac since 2001,
-and it is still maintained: version 6.24 shipped on 27 April 2026, after
-6.22 and 6.23 brought macOS 26 Tahoe support. It is closed source, with a
-30-day trial after which it stays usable for free but "occasionally invites
+Development's launcher, "Unleashed productivity." in its own words: type a few
+letters of anything it has indexed (apps, documents, bookmarks, contacts,
+music, Shortcuts) and it learns which item you meant.
+
+It is one of the oldest tools of its kind, begun on NeXTSTEP and on the Mac
+since 2001, and it is still maintained: version 6.24 shipped on 27 April 2026,
+after 6.22 and 6.23 brought macOS 26 Tahoe support. It is closed source, with
+a 30-day trial after which it stays usable for free but "occasionally invites
 you to take a short break"; a Single or Family licence removes the breaks.
 
 Flash's flashlight covers part of the same ground (apps, files by name,

@@ -8,7 +8,7 @@ use url::Url;
 /// accept.
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ITEMS: usize = 2000;
-pub(crate) const WINDOW_SECONDS: i64 = 24 * 60 * 60;
+pub(crate) const MAX_PUBLISHED_ITEMS: usize = 200;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Article {
@@ -19,10 +19,18 @@ pub(crate) struct Article {
     pub source: String,
     // Rich status text with external content already escaped by preview::render.
     pub preview: String,
-    pub published_at: i64,
 }
 
-pub(crate) fn parse(xml: &str, now: i64) -> Result<Vec<Article>, &'static str> {
+struct ParsedItem<'a> {
+    node: Node<'a, 'a>,
+    title: String,
+    url: String,
+    original_url: String,
+    source: String,
+    published_at: i64,
+}
+
+pub(crate) fn parse(xml: &str, now: i64, max_items: usize) -> Result<Vec<Article>, &'static str> {
     if xml.len() > MAX_BYTES {
         return Err("feed exceeds byte limit");
     }
@@ -49,18 +57,44 @@ pub(crate) fn parse(xml: &str, now: i64) -> Result<Vec<Article>, &'static str> {
     if items.len() > MAX_ITEMS {
         return Err("feed exceeds item limit");
     }
-    let mut articles: Vec<_> = items
+    let mut parsed: Vec<_> = items
         .into_iter()
         .filter_map(|node| parse_item(node, now))
         .collect();
-    articles.sort_by(|a, b| {
+    parsed.sort_by(|a, b| {
         b.published_at
             .cmp(&a.published_at)
             .then_with(|| a.url.cmp(&b.url))
             .then_with(|| a.title.cmp(&b.title))
     });
     let mut seen = HashSet::new();
-    articles.retain(|article| seen.insert(article.url.clone()));
+    parsed.retain(|item| seen.insert(item.url.clone()));
+    parsed.truncate(max_items);
+    let articles = parsed
+        .into_iter()
+        .map(|item| {
+            let content = item
+                .node
+                .children()
+                .find(|child| {
+                    child.has_tag_name(("http://purl.org/rss/1.0/modules/content/", "encoded"))
+                })
+                .and_then(|child| child.text());
+            let mut preview = crate::preview::render(content.unwrap_or_default());
+            if preview.is_empty() {
+                preview = crate::preview::render(
+                    child_text(item.node, "description").unwrap_or_default(),
+                );
+            }
+            Article {
+                title: item.title,
+                url: item.url,
+                original_url: item.original_url,
+                source: item.source,
+                preview,
+            }
+        })
+        .collect();
     Ok(articles)
 }
 
@@ -70,11 +104,11 @@ fn child_text<'a>(node: Node<'a, '_>, tag: &str) -> Option<&'a str> {
         .text()
 }
 
-fn parse_item(node: Node<'_, '_>, now: i64) -> Option<Article> {
+fn parse_item<'a>(node: Node<'a, 'a>, now: i64) -> Option<ParsedItem<'a>> {
     let published_at = DateTime::parse_from_rfc2822(child_text(node, "pubDate")?.trim())
         .ok()?
         .timestamp();
-    if !is_recent(published_at, now) {
+    if published_at > now {
         return None;
     }
     let title = truncate(
@@ -110,26 +144,14 @@ fn parse_item(node: Node<'_, '_>, now: i64) -> Option<Article> {
     } else {
         source
     };
-    let content = node
-        .children()
-        .find(|child| child.has_tag_name(("http://purl.org/rss/1.0/modules/content/", "encoded")))
-        .and_then(|child| child.text());
-    let mut preview = crate::preview::render(content.unwrap_or_default());
-    if preview.is_empty() {
-        preview = crate::preview::render(child_text(node, "description").unwrap_or_default());
-    }
-    Some(Article {
+    Some(ParsedItem {
+        node,
         title,
         url,
         original_url,
         source,
-        preview,
         published_at,
     })
-}
-
-pub(crate) fn is_recent(published_at: i64, now: i64) -> bool {
-    published_at <= now && published_at > now.saturating_sub(WINDOW_SECONDS)
 }
 
 pub(crate) fn web_url(value: &str) -> Option<Url> {
@@ -180,7 +202,7 @@ mod tests {
             NOW - 1,
             r#"<description>Fallback</description><content:encoded><![CDATA[<style>hide me</style><p>Read <b>this</b> &amp; that.</p><script>bad()</script>]]></content:encoded><atom:link rel="via" href="https://www.example.com/article"/>"#,
         ));
-        let articles = parse(&xml, NOW).unwrap();
+        let articles = parse(&xml, NOW, 20).unwrap();
         assert_eq!(
             articles,
             vec![Article {
@@ -189,31 +211,50 @@ mod tests {
                 original_url: "https://www.example.com/article".into(),
                 source: "example.com".into(),
                 preview: crate::preview::render("<p>Read <b>this</b> &amp; that.</p>"),
-                published_at: NOW - 1,
             }]
         );
     }
 
     #[test]
-    fn last_day_window_excludes_expired_and_future_items_and_sorts_ties() {
+    fn keeps_most_recent_items_beyond_24h_excludes_future_dedupes_and_respects_max_items() {
         let xml = document(
             &[
-                item("Old", "https://example.com/old", NOW - 86400, ""),
+                item("WeekOld", "https://example.com/week", NOW - 7 * 86_400, ""),
+                item(
+                    "TwoDaysOld",
+                    "https://example.com/two-days",
+                    NOW - 48 * 3_600,
+                    "",
+                ),
                 item("Future", "https://example.com/future", NOW + 1, ""),
                 item("B", "https://example.com/b", NOW, ""),
-                item("Edge", "https://example.com/edge", NOW - 86399, ""),
+                item(
+                    "OlderThanDay",
+                    "https://example.com/31h",
+                    NOW - 31 * 3_600,
+                    "",
+                ),
                 item("A", "https://example.com/a", NOW, ""),
                 item("A", "https://example.com/a", NOW, ""),
             ]
             .concat(),
         );
         assert_eq!(
-            parse(&xml, NOW)
+            parse(&xml, NOW, 20)
                 .unwrap()
                 .iter()
                 .map(|a| a.title.as_str())
                 .collect::<Vec<_>>(),
-            ["A", "B", "Edge"]
+            ["A", "B", "OlderThanDay", "TwoDaysOld", "WeekOld"]
+        );
+        // Capping to max_items keeps only the newest N unique items.
+        assert_eq!(
+            parse(&xml, NOW, 3)
+                .unwrap()
+                .iter()
+                .map(|a| a.title.as_str())
+                .collect::<Vec<_>>(),
+            ["A", "B", "OlderThanDay"]
         );
     }
 
@@ -232,7 +273,7 @@ mod tests {
             ]
             .concat(),
         );
-        let articles = parse(&xml, NOW).unwrap();
+        let articles = parse(&xml, NOW, 20).unwrap();
         assert_eq!(articles.len(), 1);
         assert_eq!(articles[0].preview, "Hello world");
         assert_eq!(articles[0].original_url, articles[0].url);
@@ -259,7 +300,7 @@ mod tests {
             ]
             .concat(),
         );
-        let sources: Vec<_> = parse(&xml, NOW)
+        let sources: Vec<_> = parse(&xml, NOW, 20)
             .unwrap()
             .into_iter()
             .map(|article| article.source)
@@ -272,9 +313,9 @@ mod tests {
 
     #[test]
     fn malformed_xml_and_html_are_failures_valid_empty_rss_is_authoritative() {
-        assert!(parse("<rss><channel>", NOW).is_err());
-        assert!(parse("<html><body>Not a feed</body></html>", NOW).is_err());
-        assert!(parse(&document(""), NOW).unwrap().is_empty());
+        assert!(parse("<rss><channel>", NOW, 20).is_err());
+        assert!(parse("<html><body>Not a feed</body></html>", NOW, 20).is_err());
+        assert!(parse(&document(""), NOW, 20).unwrap().is_empty());
     }
 
     #[test]
@@ -288,7 +329,7 @@ mod tests {
                 "é".repeat(4000)
             ),
         ));
-        let articles = parse(&xml, NOW).unwrap();
+        let articles = parse(&xml, NOW, 20).unwrap();
         assert_eq!(articles[0].title, "Rust Vec<T> & C#");
         assert!(articles[0].preview.contains('é'));
         assert!(articles[0].preview.contains('…'));
@@ -297,7 +338,7 @@ mod tests {
 
     #[test]
     fn parser_rejects_oversized_input_and_excess_items() {
-        assert!(parse(&" ".repeat(MAX_BYTES + 1), NOW).is_err());
-        assert!(parse(&document(&"<item/>".repeat(MAX_ITEMS + 1)), NOW).is_err());
+        assert!(parse(&" ".repeat(MAX_BYTES + 1), NOW, 20).is_err());
+        assert!(parse(&document(&"<item/>".repeat(MAX_ITEMS + 1)), NOW, 20).is_err());
     }
 }

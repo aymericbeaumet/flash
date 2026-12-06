@@ -1,335 +1,467 @@
 # Plugin host RPCs
 
-The requests a plugin makes of the host: what each method takes, what it
-answers and what bounds it. The [plugin protocol](plugin-protocol.md#host-rpcs)
-has the envelope, the capability gate and the rule for malformed params;
-`protocol.json` and the [schemas](plugin-protocol.md#schemas-and-constants)
-pin every name and number here.
+The requests an out-of-process plugin makes of the host over Protocol v1
+(`MethodTag` `64..=88`): what each method takes, what it answers and what bounds
+it. The [plugin protocol](plugin-protocol.md#host-rpcs) covers the
+`call`/`cancel`/`reply_ok`/`reply_unhandled`/`reply_error` binary envelope,
+capability gate, and typed binary payloads; `protocol/v1.json` and the
+[specification](plugin-protocol.md#schemas-and-constants) pin every tag, type,
+and bound here.
 
-## AppleScript
+Protocol v1 exposes **twenty-five host RPCs**, gated strictly per plugin by
+its declared manifest capabilities so out-of-process Rust plugins hold zero
+`unsafe` Mach, IOKit, CoreAudio, EventKit, `libproc`, or CoreGraphics FFI.
 
-`host.applescript` accepts a named `operation`, data fields and optional
-`timeout_ms`; it returns `{ok: true, result}` or `{ok: false, error, status?}`.
-It accepts no `script` field or executable source. The fixed operations are
-`browser_tabs` (`bundle_id`), `browser_select` (`bundle_id`, optional `url`,
-`title`, paired positive `window`/`tab`), `browser_tab_index` (`bundle_id`,
-positive `index`), `browser_tab_move` (Safari `bundle_id`, boolean `forward`),
-`shortcuts_list`, `shortcut_run` (`name`), `chat_submit` (`bundle_id` of the
-browser that must still be frontmost, Firefox included), and `now_playing`
-(`bundle_id` of a media player, boolean `artist`). `now_playing` answers the
-player state, a line feed and the current track's name, followed by its
-artist after an em dash when `artist` is true (`playing\nOne More Time —
-Daft Punk`); a stopped player answers its state alone, and an app that is
-not running answers an empty result and is never launched. A browser is an app
-some manifest declares in [`browser_engines`](plugin-protocol.md#manifest): the tab operations
-serve `chromium` and `webkit` browsers, each in its engine's dialect
-(`browser_tab_move` is `webkit` alone), and `chat_submit` serves any engine.
-Unknown fields, non-browser chat destinations and undeclared browsers are
-rejected.
-Each operation selects a host-owned template; every supplied string becomes
-an escaped literal. Declare `apple_events` with nonempty
-`apple_events_targets`: declared browser IDs, `com.apple.shortcuts.events`
-for shortcut operations, `com.apple.systemevents` for chat submit, or the
-players `now_playing` asks.
-Templates run in the resident off its main thread, so plugin senders retain
-their sandbox and Automation belongs to Flash. `protocol.json` bounds source
-to 64 KiB, result to 1 MiB and concurrency to four per plugin. Timeout defaults
-to 10 seconds and must be an integer from 1 to 30000 ms. Operation data and
-result contents never enter plugin diagnostics.
+Twenty-two are capability-gated host surfaces (`host.open` `64`, `host.fetch`
+`65`, `host.app` `66`, `host.ax` `67`, `host.ae` `68`, `host.wifi` `69`,
+`host.power` `70`, `host.process_table` `71`, `host.hardware` `72`,
+`host.input` `76`, `host.system` `77`, `host.audio` `78`, `host.app_items`
+`79`, `host.calendar` `80`, `host.process_signal` `81`, `host.clipboard` `82`,
+`host.windows` `83`, `host.navigate` `84`, `host.notify` `85`, `host.alert`
+`86`, `host.command` `87`, and `host.status_eval` `88`), alongside three
+built-in inter-plugin and status RPCs (`host.service_call` `73`, `host.emit`
+`74`, and `host.status_read` `75`).
 
-## Wi-Fi
-
-`host.wifi_info` requires `{"request_authorization": false}` for passive reads
-or `true` only for an explicit user action allowed to show the host-owned
-Location prompt. An undetermined request replies absent immediately after
-starting the prompt; callers retry after authorization instead of holding an
-RPC open. The method returns
-`{"ok": true, "present": true, "ssid": "…"}` for an associated network or
-`{"ok": true, "present": false}` when Wi-Fi information is unavailable.
-
-## Audio devices
-
-`host.audio_devices` is CoreAudio, which stays in the resident. It takes an
-`operation` and exactly the fields that operation names:
-`{"operation": "list", "direction": "input" | "output"}` answers `{"ok":
-true, "devices": [{"uid", "name", "default"}]}`, sorted by name, `default`
-marking the direction's default device; `{"operation": "select",
-"direction", "uid"}` makes the device with that UID the default;
-`{"operation": "step_volume", "ticks": N}` moves the default output `N`
-macOS volume-key ticks (a sixteenth each, up when positive, down when
-negative, never zero, at most 16 either way), clears its mute and answers
-`{"ok": true, "percent"}`, the percent the bezel would show;
-`{"operation": "toggle_mute"}` answers `{"ok": true, "muted"}`; and
-`{"operation": "volume"}` reads `{"ok": true, "percent", "muted"}`. A
-CoreAudio failure, an unknown UID or a device without the control answers
-`{"ok": false, "error"}`. The calls of every plugin run one at a time, off
-the main thread.
-
-## System actions
-
-`host.system_action` takes exactly `{"action"}` and asks macOS for one
-machine or session action, which stays in the resident: `lock_screen` posts
-macOS's Lock Screen shortcut to the session, `sleep` and `display_sleep` ask
-IOKit power management, `screensaver` opens ScreenSaverEngine and
-`toggle_appearance` switches dark mode through System Events. `restart`,
-`shutdown` and `logout` go through System Events and `empty_trash` through
-Finder, and nothing undoes them: the host honours one of these four only
-inside a `perform` the user [confirmed](plugin-protocol.md#confirmation), one action per
-confirmed perform. Outside one — from an event, a poll tick, a search, a
-perform the user was not asked about, or after that perform's one action —
-it asks macOS for nothing and answers `{"ok": false, "error": "requires a
-perform the user confirmed"}`. A plugin cannot grant itself that consent: the
-request has no key for it, and only the user's `y` marks a perform. The
-reply is `{"ok": true}` once macOS took the request, or `{"ok": false,
-"error"}` with why it did not. The Apple Events are the host's own fixed
-scripts, so the plugin needs neither `apple_events` nor a target list and
-its sandbox gains nothing; macOS attributes the Automation request to
-Flash. The actions run one at a time, off the main thread except the lock
-chord. `protocol.json` `system_actions` lists them.
-
-## Process signals
-
-`host.process_signal` takes exactly `{"pid", "signal"}` and sends one signal
-to one process: `kill(2)` stays in the resident. `signal` is `"term"`
-(SIGTERM), the only one. `pid` is an integer above 1: `0` (the caller's
-process group), a negative pid (a group, or every process) and `1`
-(launchd) refuse the request as malformed, and the host refuses its own pid
-(`refusing to signal Flash itself`). The host honours every signal only
-inside a `perform` the user [confirmed](plugin-protocol.md#confirmation), one signal per
-confirmed perform; outside one it asks the kernel nothing and answers
-`{"ok": false, "error": "requires a perform the user confirmed"}`. A refused
-pid spends no consent. The reply is `{"ok": true}` once the kernel took the
-signal, or `{"ok": false, "error"}` with the kernel's reason (`No such
-process`, `Operation not permitted` for another user's process). The
-plugin's sandbox gains nothing. `protocol.json` `process_signals` lists the
-signals.
-
-## Process table
-
-`host.process_table` reads the process table: libproc stays in the
-resident, on its own queue, and no sandbox profile lets a plugin read
-another process. A request carries `operation` and exactly the fields it
-takes. Every success carries `at`, the host's monotonic clock in nanoseconds
-when it read: the CPU share between two reads is the CPU time gained over
-the difference of their `at`.
-
-`{"operation": "list"}` reads every process the user may measure, in the
-kernel's order, as its figures:
-
-```json
-{"pid": 4242, "start": 77000, "cpu_ns": 1500000000,
- "resident_bytes": 268435456}
-```
-
-`start` is when the process started, in Mach absolute time: with the pid,
-the identity of one process, which a reused pid does not share. `cpu_ns` is
-its cumulative user and system CPU time and `resident_bytes` its resident
-memory. `{"operation": "list", "pids": [4300, 4301]}`, at most 4,096
-distinct pids above 0, reads only those, in the order asked, and adds each
-one's `name`, the last component of its executable's path. A name costs the
-kernel a path lookup per process, which a sweep of the whole table does not
-pay: a reader names a process once, by pid. A pid that is gone, or not the
-user's to measure, is left out.
-
-`{"operation": "tree", "pid"}` reads that process and every descendant
-reachable from it now, breadth first, the process itself first. Each carries
-its `name` and four more keys: `threads`, `sockets` (its open socket
-descriptors, unix-domain ones included, counted from the descriptor list
-alone), `disk_read_bytes` and `disk_write_bytes`, both cumulative. The reply
-also carries the root's `path`, its executable, and `started_at`, its start
-in Unix seconds, each when the kernel answers. `processes` is empty when the
-process is gone or not the user's to measure.
-
-Nothing else of a process crosses the wire. The host never reads a process's
-arguments or its environment, so no reply can carry them. A reply holds at
-most 4,096 processes and 1 MiB of them; later ones are left out and
-`truncated` is `true`. `protocol.json` `process_table` and `process` pin the
-operations, the bounds and the shape. The bundled `processes` plugin is its
-reader: one list every two seconds while a table is shown, a second one by
-pid, 150 ms later, for the processes it has not met, and one tree every ten
-seconds for the focused app.
-
-## Calendar events
-
-`host.calendar_events` reads the user's calendar: EventKit and the Calendars
-grant stay in the resident, and macOS names Flash in its prompt. A request
-carries `operation` and exactly the fields it takes. Every success carries
-`access`, what macOS answers without asking: `"granted"`, `"denied"`
-(refused, restricted or write-only) or `"undetermined"` (Flash never asked).
-`{"operation": "access"}` reads it. `{"operation": "request_access"}` reads
-it too and, when it is undetermined, asks macOS first and answers once the
-user did. The host shows that prompt only while the user is using the
-plugin: one of its performs or searches is in flight, or a status surface
-shows one of its segments now ([observed](plugin-protocol.md#status-observation)). Anywhere else an undetermined access answers `{"ok": false,
-"error": "requires the user to be using the plugin"}` and nothing is shown,
-so a plugin never raises a prompt from a background refresh. Requests made
-while the prompt is open share its answer, and the host sends
-`core:calendar.changed` once the user answered, so a caller that stopped
-waiting still hears of it.
-`{"operation": "list", "start", "end", "calendars"?}` reads the occurrences
-overlapping `start..<end`, both whole Unix seconds, `start` before `end` and
-at most 1,209,600 seconds (14 days) apart. `calendars` is at most 64
-calendar titles as Calendar shows them; absent or empty, every event
-calendar is read. A list never asks: without the grant its reply is the
-`access` alone. With it, `events` holds the occurrences in start order:
-
-```json
-{"id": "8C1F…@1800000720", "title": "Standup", "start": 1800000720,
- "end": 1800002520, "all_day": false, "calendar": "Work", "declined": false,
- "canceled": false, "url": "https://example.com/standup",
- "location": "Room 4", "links": ["https://zoom.us/j/123?pwd=abc"]}
-```
-
-`id` is the event's identifier and the occurrence's start, `declined` says
-the user is an attendee who declined it, and `url` and `location` are present
-only when the event has them. The event's notes never cross the wire:
-`links` holds the link-shaped runs found in them, in order (a URL scheme,
-`:/` and the characters up to the next whitespace, quote or bracket), at
-most 32, and is absent when there is none. Which of them is a meeting link
-is the plugin's to decide. A title is cut at a character boundary to 4 KiB;
-a URL, a location or a link over 16 KiB is left out whole, never cut. A
-reply holds at most 1,000 events and 1 MiB of them; later ones are left out
-and `truncated` is `true`. An EventKit failure answers `{"ok": false,
-"error"}`. `protocol.json` `calendar_events` and `calendar_event` pin the
-operations, the bounds and the shape. The bundled `calendar` plugin is its
-reader: it lists from now to twice its look-ahead while one of its segments
-is observed, again on `core:calendar.changed`, and for each of its commands.
-
-## Notes, Reminders and Contacts
-
-`host.notes`, `host.reminders` and `host.contacts` read the items of an
-Apple app whose grant Flash holds (Automation of Notes, Reminders,
-Contacts), each behind the capability of its name. The three take the same
-requests and answer `access` as `host.calendar_events` does:
-`{"operation": "access"}` reads it, and `{"operation": "request_access"}`
-asks macOS first when it is undetermined, under the same rule (only while
-the user is using the plugin, one shared answer per prompt). Notes answers
-an Automation request only while it runs, so its access reads
-`"undetermined"` while it does not, and nothing is asked then.
-`{"operation": "list"}` reads every item in the app's own order: every note
-of every account, every open reminder, every contact card. It never asks
-and never launches Notes; without the grant its reply is the `access`
-alone. With it, `items` holds one object per item:
-
-```json
-{"id": "5F8A…", "title": "Buy milk", "list": "Inbox", "list_index": 0,
- "created": 1800000000}
-```
-
-`id` selects the item again and `title` is a note's name, a reminder's
-title or the name Contacts shows a card by, cut at a character boundary to
-4 KiB. A reminder adds its list's title, that list's position among
-Reminders' lists (absent once Reminders no longer names it) and its
-creation time in Unix seconds; a note and a contact carry `id` and `title`
-alone. Nothing else of an item crosses the wire: no note text, no due date,
-no phone number or address. Which rows these make, and in what order, is
-the plugin's to decide. A reply holds at most 10,000 items and 2 MiB of
-them; later ones are left out and `truncated` is `true`.
-`{"operation": "show", "id"}` brings the app forward on an item a list
-returned (`id` is 1 to 1,024 bytes without control characters); without the
-grant it answers `{"ok": false, "error"}` and asks nothing. Notes is read
-and shown by the host's own fixed AppleScript, the `id` an escaped literal.
-`protocol.json` `app_items` and `app_item` pin the operations, the bounds
-and the shape. The bundled `notes`, `reminders` and `contacts` plugins are
-their readers, one each.
+All Apple-TCC and privileged macOS operations (`HostAppItems`,
+`HostCalendarEvents`, `HostProcessTable`, `HostProcessSignals`,
+`HostSystemActions`, `CoreAudioDevices`, `AXBroker`, `AppleScriptRunner`,
+`HostPowerAssertions`, `HostHardwareMetrics`, `HostPromptInput`,
+`HostWindows`) remain in Flash's queue-confined host providers behind these
+RPCs.
 
 ## Opening URLs and apps
 
-`host.open` takes `{"url"}` or `{"bundle_id"}`, never both; a URL's reply also
-names the app LaunchServices handed it to (`bundle_id`, when resolvable), so a
-plugin can confirm that app still has focus before acting on it. A `file:` URL
-is refused (`host.open does not open local files`): a sandboxed plugin could
-otherwise write a `.command`, a script or an app into its data directory and
-have LaunchServices run it outside the sandbox. `{"url", "if_handled": true}`
-opens the URL only when an application is registered for it, and otherwise
-hands LaunchServices nothing and answers `{"ok": false, "error": "no
-application opens the URL"}`: a plugin tries an app's own link (`zoommtg:`)
-before the web one.
+`host.open` (`open` capability) takes `{"url"}` or `{"bundle_id"}`, never both:
+
+- `{"url": "https://…", "if_handled"?: true}` opens a non-`file:` URL through
+  LaunchServices and returns `{"opened": true, "bundle_id"?: "…"}` naming the
+  resolved handler bundle ID when known. Setting `"if_handled": true` checks
+  whether an application is registered for the URL first and returns an error
+  (`no application opens the URL`) without invoking LaunchServices if none is
+  (useful for trying an app-specific scheme such as `zoommtg:` before a web
+  fallback).
+- `{"bundle_id": "com.example.app"}` activates or launches that application
+  and returns `{"opened": true, "bundle_id": "com.example.app"}`.
+
+A `file:` URL is always refused (`host.open does not open local files`), and
+only allowlisted schemes (`https:`, `http:`, `mailto:`, plus safe meeting deep
+links `zoommtg:`, `msteams:`, `webex:`, `facetime:`, `facetime-audio:` when
+`"if_handled": true`) are permitted so a sandboxed plugin cannot write a script
+into its data directory or launch arbitrary local protocol handlers
+(`shortcuts:`, `ssh:`, `smb:`, `javascript:`).
+
+## Fetching HTTP(S) URLs
+
+`host.fetch` (`network_fetch` capability) performs an allowlisted HTTP `GET` or
+`POST` inside the host on behalf of a network-denied plugin. Params: `{"url",
+"method"?, "body"?, "content_type"?, "timeout_ms"?, "max_bytes"?}`.
+
+- Every URL and every HTTP redirect target must match either a prefix in the
+  manifest's `fetch_urls` or a configured URL setting in `fetch_settings`.
+  By default only `https://` URLs on public hosts are accepted; loopback,
+  RFC1918 private, link-local, and cloud-metadata hosts/IPs are blocked.
+- Adding the `fetch_loopback` capability (which requires `network_fetch`) also
+  permits loopback `http://` and `https://` (`127.0.0.1`, `localhost`, `[::1]`)
+  for local daemons such as Ollama (`127.0.0.1:11434`), while keeping RFC1918 /
+  link-local / cloud-metadata hosts, non-loopback `http://`, and Flash's own
+  internal loopback ports (`debug.http_inspector_port`,
+  `telemetry.receiver.port`) strictly blocked on both initial requests and
+  redirects.
+- `method` defaults to `"GET"` and accepts `"GET"` or `"POST"`. `body` (at most
+  256 KiB) and `content_type` (single-line header value) are allowed on `"POST"`
+  only. Cancelling the calling RPC aborts the in-flight `URLSessionDataTask`.
+- Bounds default to 1 MiB (`quotas.fetch_response_bytes`) and 8 s
+  (`quotas.fetch_timeout_ms`), raiseable via manifest `fetch_limits` up to
+  4 MiB and 30 s, with at most 4 concurrent fetches per plugin. Bytes are
+  bounded while streaming, not after buffering.
+- Each plugin gets a pooled ephemeral `URLSession` (no cookies or ambient
+  credentials) torn down when the plugin stops.
+- Reply (`HostFetchReply`): `{status: u16, body: bytes, content_type?: string}`.
+  `body` travels directly as a length-prefixed raw binary byte slice
+  (`[u32 LE len][bytes]`) with zero base64 encoding overhead. `host.fetch`
+  succeeds for any HTTP status; the Rust SDK's `ctx.host().fetch_text(url)`
+  convenience checks for HTTP 2xx and UTF-8, and `ctx.host().fetch_post(...)`
+  sends typed POST requests.
+
+## App control
+
+`host.app` (`app_control` capability) carries a required discriminator `op`:
+
+- `{"op": "activate", "pid": <i32>}` — raises the application with positive
+  `pid`. Reply: `{"ok": true}`.
+- `{"op": "focused"}` — returns the focused non-Flash target application:
+  `{"pid"?: <i32>, "bundle_id"?: "<id>", "window_id"?: <u32>, "front_window_frame"?: {x, y, width, height}}`,
+  where `window_id` is the WindowServer window ID (`CGWindowID`, used by
+  `screenshot` without CoreGraphics FFI) and `front_window_frame` is in global
+  NSScreen coordinates.
+- `{"op": "post_keys", "pid": <i32>, "keys": [{"key_code": <u16>, "modifiers": [...]}], "interval_ms"?: <u32>}`
+  — synthesizes 1 to 32 modified key chords (`key_code < 128`, at least one of
+  `"command"`, `"control"`, or `"option"` alongside optional `"shift"`).
+  Refuses Shift-only typing, refuses Flash's own PID and protected credential /
+  auth apps, and aborts pending delayed chords if the plugin stops or reloads.
+  Reply: `{"ok": true}`.
+- `{"op": "running", "bundle_id": "<id>"}` — reports whether a macOS
+  application with `bundle_id` is currently running (`{"running": <bool>, "pid"?: <i32>}`).
+- `{"op": "installed", "bundle_id": "<id>"}` — reports whether LaunchServices
+  resolves an installed application bundle for `bundle_id` (`{"installed": <bool>}`).
+- `{"op": "launch", "bundle_id": "<id>"}` — launches or activates `bundle_id`
+  via `NSWorkspace` (requires an active user action `servesUser` and refuses
+  Flash's own bundle ID). Reply: `{"ok": true}`.
+
+## Composer paste and submit
+
+`host.input` (`input_paste` capability, tag `76`) delivers a user-authored
+prompt into a target desktop application's composer without exposing clipboard
+reads to the plugin:
+
+- `{"op": "borrow_paste_and_submit", "bundle_id": "<id>", "text": "<prompt>", "new_chat_keys"?: [...], "submit"?: <bool>}`
+  — requires an active user action (`servesUser`), refuses Flash's own bundle
+  ID and protected credential/auth apps (`PluginSensitiveTarget`), rejects empty
+  text or payloads above `64 KiB`, activates or waits for `bundle_id`, saves
+  the host's `NSPasteboard` items, optionally sends up to 4 modified
+  `new_chat_keys` chords, writes `text` transiently, pastes with Cmd+V,
+  optionally presses Return when `submit` is `true`, and restores the previous
+  pasteboard contents once the target settles (driven by `PollScheduler`, never
+  blocking the main thread). Reply: `{"ok": true}`.
 
 ## Accessibility
 
-The AX broker exists because `AXUIElement` cannot
-cross a process boundary: `host.ax_snapshot` BFS-walks one tree (default cap
-3000 nodes) and returns flat nodes with opaque handles. `root` names the
-tree. `"windows"`, the default, is the windows of the app `pid` names.
-`"menu_bar"` is the menu bar of the app that owns it: the host names that
-app, the one whose menus are installed, so the request takes no `pid` (one
-beside it is refused) and the reply carries the app's `pid` beside `nodes`.
-Its one root is the app's `AXMenuBar`: the first node is the bar, its
-children the bar items in bar order, the Apple menu first, and a boolean
-attribute such as `AXEnabled` arrives as `"1"` or `"0"`. The host never walks
-its own menus: when no app but Flash owns the bar the reply is `{"ok": true,
-"nodes": []}`, without a `pid`. Each element costs one Accessibility round
-trip, which reads `collect` and `follow` together, so name only what you
-read: a menu bar of 2,500 elements, read for its roles, titles, enabled
-flags and children, is a reply of about 310 KB.
-A snapshot supersedes the handles the plugin held for that app, and a
-menu-bar snapshot its menu-bar handles for every app, since one app owns the
-bar at a time; a quit app's handles go with it. A call on a handle that is
-gone answers `stale ax handle` and touches nothing.
-The two trees have separate host queues, and a call on a handle runs on the
-queue of the snapshot that returned it: a menu bar never waits on a
-browser's window walk, nor a hint provider's window snapshot on a menu bar.
-The menu bar is AppKit's own in a Gecko app too, so reading or pressing it
-takes no part in Gecko's process lock.
-`protocol.json` `ax_snapshot` pins the roots, the default cap and the budget.
-The bundled `menus` plugin is the menu bar's reader: one snapshot per
-`@menus` scope, and a row's handle pressed when the row is picked.
-Snapshots have a host-side five-second budget including queue admission.
-Expiry, a revoked child, or an unresponsive AX batch fails the whole snapshot;
-it never returns partial nodes or leaves their handles actionable. The budget
-is checked between AX reads and after acquiring Gecko's process lock; it cannot
-preempt synchronous AX calls or an operation already holding that lock.
-An AX timeout is not retried once per requested attribute: the broker shares Gecko's process
-lock with hint discovery, and abandoned snapshots must release it promptly.
-`host.ax_set` takes `{handle, attribute, value}` and sets a boolean
-attribute such as `AXFocused`; a non-boolean value is rejected.
-`host.post_keys` takes `{pid, keys, interval_ms?}`: 1 to 32 chords of
-`{key_code, modifiers}`, each under at least one of `command`, `control`,
-`option` and `shift`, spelled exactly so. It cannot type text.
+`host.ax` (`accessibility` capability) brokers `AXUIElement` trees across the
+process boundary via a discriminator `op`:
+
+- `{"op": "snapshot", "root": "windows" | "menu_bar", "pid"?: <i32>, "follow"?: [...], "collect"?: [...], "prune_roles"?: [...], "max_nodes"?: <u32>}`
+  — BFS-walks the target tree (default `max_nodes = 3000`, hard cap `4096`, 5 s
+  host budget including queue admission), refusing Flash's own PID, protected
+  credential/auth apps, and sensitive text-content attributes (`AXValue`,
+  `AXSelectedText`, `AXSelectedTextRange`, `AXNumberOfCharacters`,
+  `AXSharedCharacterRange`, `AXDocument`, `AXPlaceholderValue`), and returns an
+  **`AxColumnarSnapshot`** of equal-length parallel arrays instead of nested
+  objects:
+
+  ```json
+  {
+    "pid": 512,
+    "handles": [1, 2, 3],
+    "roles": ["AXWindow", "AXTabGroup", "AXRadioButton"],
+    "titles": ["Inbox", null, "Tab 1"],
+    "frames": [{"x": 0, "y": 0, "width": 1200, "height": 800}, null, {"x": 12, "y": 760, "width": 120, "height": 28}],
+    "parents": [-1, 0, 1],
+    "enabled": [true, true, true],
+    "extra": {"AXURL": [null, null, "https://example.com"]}
+  }
+  ```
+
+  `parents[i]` is `-1` for roots or a parent index in `0..<N`. `"windows"`
+  requires a positive `pid`. `"menu_bar"` walks the menu bar of the app that
+  owns it (returning that app's `pid`, never Flash's own menus). Snapshots
+  supersede previous handles for that app/root and fail atomically on expiry
+  or AX timeout (never returning partial handles). `windows` and `menu_bar`
+  walks use separate host queues, and menu-bar reads never contend on Gecko's
+  process lock.
+- `{"op": "perform", "handle": <u64>, "action"?: "<AXAction>"}` — invokes an
+  AX action on a live handle (default `AXPress`). Stale or retired handles
+  return an error (`stale ax handle`). Reply: `{"ok": true}`.
+- `{"op": "set", "handle": <u64>, "attribute": "<AXAttr>", "value": <bool>}`
+  — sets a boolean AX attribute (such as `AXFocused`); non-boolean values are
+  rejected. Reply: `{"ok": true}`.
+- `{"op": "select_child", "parent": <u64>, "child": <u64>}` — selects `child`
+  inside `parent`. Reply: `{"ok": true}`.
+
+## Apple Events
+
+`host.ae` (`apple_events` capability) runs fixed host-owned AppleScript
+templates off the main thread on Flash's persistent serialized OSA worker
+(`AppleScriptRunner`, with bounded LRU script caching). It never accepts
+plugin-supplied script source; every supplied string becomes an escaped
+literal. Params carry a required `op` and optional `timeout_ms` (1–30,000 ms,
+default 10,000 ms):
+
+| `op` | Fields | Purpose |
+| --- | --- | --- |
+| `browser_tabs` | `bundle_id` | List open tabs of a declared Chromium or WebKit browser |
+| `browser_select` | `bundle_id`, `url?`, `title?`, `window?`, `tab?` | Select a tab in a declared Chromium or WebKit browser |
+| `browser_tab_index` | `bundle_id`, `index` | Select the 1-based tab `index` |
+| `browser_tab_move` | `bundle_id`, `forward` | Reorder the active tab in a WebKit browser |
+| `shortcuts_list` | — | List shortcuts via Shortcuts Events (`com.apple.shortcuts.events`) |
+| `shortcut_run` | `name` | Run a shortcut by exact name via Shortcuts Events |
+| `chat_submit` | `bundle_id` | Send Return via System Events while the declared browser stays frontmost |
+| `media_now_playing` | `bundle_id`, `artist` | Read `player state` and current track (plus artist when `artist` is `true`) of a running media player in `apple_events_targets` |
+
+Every target app must appear in the manifest's `apple_events_targets` (and, for
+browser ops, in an official manifest's [`browser_engines`](plugin-protocol.md#manifest)).
+`shortcut_run` additionally requires an active user action (`servesUser`), so a
+background plugin cannot run macOS Shortcuts silently.
+`protocol/v1.json` bounds generated source to 64 KiB, result to 1 MiB, and
+in-flight concurrency to 4 per plugin (enforced asynchronously without blocking
+GCD threads). Reply: `{"result": "<string>"}` (with a single trailing newline
+stripped). Operation inputs and results never enter logs.
+
+## Wi-Fi
+
+`host.wifi` (`wifi_info` capability) reads active CoreWLAN interface metadata
+inside the host. Params: `{"request_authorization"?: <bool>}` (defaults to
+`false`).
+
+- Pass `false` for passive reads; pass `true` only from an explicit user
+  action (such as `:sysinfo refresh`) permitted to show macOS's Location
+  prompt (the host suppresses `request_authorization: true` whenever the call
+  is not serving an active user action). An undetermined authorization request
+  returns immediately after starting the prompt without holding the RPC open.
+- Reply: `{"authorized": <bool>, "ssid"?: "<name>", "bssid"?: "<mac>", "rssi"?: <i32>, "noise"?: <i32>, "channel"?: <i32>, "transmit_rate"?: <f64>}`.
+
+## Power assertions
+
+`host.power` (`power_assertions` capability) acquires and releases host-owned
+IOKit keep-awake assertions (equivalent to `caffeinate -dimsu`: display sleep,
+user idle system sleep, disk idle, system sleep, plus a user-activity wake) so
+plugins such as `caffeinate` need zero `unsafe` IOKit FFI and no `sandbox.mach`
+entry. Params carry a required discriminator `op`:
+
+- `{"op": "acquire", "seconds"?: <u64>}` — acquires a set of keep-awake
+  assertions (omit `seconds` or pass `0` for indefinite duration). Reply:
+  `{"ids": [<u32>, ...]}`.
+- `{"op": "release", "ids": [<u32>, ...]}` — releases assertion IDs owned by the
+  calling plugin (one plugin can never release another plugin's assertions).
+  Reply: `{"ok": true}`.
+
+The host's `HostPowerAssertions` registry tracks assertion IDs per `pluginID`
+and automatically releases every assertion held by a plugin when that plugin
+stops, crashes, reloads, or when the resident shuts down.
+
+## Process table
+
+`host.process_table` (`process_table` capability) reads process ancestry and
+resource snapshots on the host's dedicated serial `.userInitiated` queue via
+`HostProcessTable` (`LibprocKernel`) so plugins such as `processes` and
+`tmux` never call `libproc` directly. The host never reads or returns
+process arguments (`argv`) or environment (`envp`). Params carry a required
+discriminator `op`:
+
+- `{"op": "parents"}` — returns the visible process parent table as equal-length
+  columnar arrays `{"pids": [<i32>, ...], "ppids": [<i32>, ...]}` (bounded to
+  `4,096` processes).
+- `{"op": "list", "pids"?: [<i32>, ...], "include_names"?: <bool>}` — snapshots
+  every visible process the user may measure (omitting executable basenames
+  unless `include_names` is `true`) or up to `4,096` specified `pids` (always
+  including executable basename `name`). Reply:
+  `{"at_ns": <u64>, "processes": [{"pid": <i32>, "cpu_ns": <u64>, "resident_bytes": <u64>, "disk_read_bytes": <u64>, "disk_write_bytes": <u64>, "start_abstime": <u64>, "name"?: "<str>", "threads"?: <i32>, "sockets"?: <i32>}], "path"?: "<str>", "started_at"?: <i64>, "truncated": <bool>}`.
+- `{"op": "tree", "root": <i32>}` — breadth-first snapshot of positive `root`
+  and its reachable descendants (bounded to `4,096` processes), adding per-row
+  `name`, `threads`, and `sockets` counts alongside the root's executable
+  `path`, `started_at` Unix timestamp, host `total_memory_bytes`, and (when the
+  executable sits in an `.app` bundle) `bundle_path`, `bundle_id`, and
+  `bundle_version`. Reply shares the `list` snapshot schema.
+
+## Hardware metrics
+
+`host.hardware` (`hardware_metrics` capability) reads aggregate macOS kernel
+and IOKit telemetry counters on the host's dedicated serial `.utility` queue
+via `HostHardwareMetrics` — never touching user files, process arguments, or
+screen pixels — allowing `sysinfo` to run with zero `unsafe`, zero `libc`, and
+no `sandbox.mach` entry. Params carry a required discriminator `op`:
+
+- `{"op": "cpu"}` — aggregate CPU ticks and load averages:
+  `{"user": <u64>, "system": <u64>, "idle": <u64>, "nice": <u64>, "load1": <f64>, "load5": <f64>, "load15": <f64>}`.
+- `{"op": "gpu"}` — IOKit `IOAccelerator` entries:
+  `{"accelerators": [{"name": "<str>", "model"?: "<str>", "performance": {"<metric>": <f64>}}]}`.
+- `{"op": "memory"}` — VM, swap, and memory-pressure counters:
+  `{"total_bytes": <u64>, "page_size": <u64>, "free_pages": <u64>, "speculative_pages": <u64>, "wired_pages": <u64>, "compressor_pages": <u64>, "swap_total_bytes": <u64>, "swap_used_bytes": <u64>, "pressure_level"?: <i32>}`.
+- `{"op": "storage", "include_volumes"?: <bool>}` — IOKit block-storage driver
+  byte counters and (when `include_volumes` is `true`) mounted local volumes:
+  `{"block_drivers": [{"registry_id": <u64>, "bytes_read"?: <u64>, "bytes_written"?: <u64>}], "volumes"?: [{"mount_point": "<str>", "block_size": <u32>, "blocks": <u64>, "blocks_available": <u64>}]}`.
+- `{"op": "interfaces"}` — network interface byte counters:
+  `{"interfaces": [{"name": "<str>", "received_bytes": <u64>, "sent_bytes": <u64>}]}`.
+- `{"op": "routes", "family": "ipv4" | "ipv6"}` — default routes for the
+  requested address family:
+  `{"routes": [{"interface_index": <u16>, "interface"?: "<str>"}]}`.
+- `{"op": "power", "include_smart_battery"?: <bool>}` — `IOPowerSources`
+  snapshot plus optional `AppleSmartBattery` diagnostics (`cycle_count`,
+  `design_capacity`, `raw_max_capacity`, `nominal_charge_capacity`,
+  `temperature`, `adapter_watts`, `health_condition`):
+  `{"sources": {"providing"?: "<str>", "sources": [...]}, "smart_battery"?: {...}}`.
+
+## System actions
+
+`host.system` (`system_actions` capability, tag `77`) runs one named host-owned
+macOS session or power action via `HostSystemActions` (lock chord on main; power
+requests, screen saver, and fixed System Events / Finder scripts on
+`flash.system-actions`). Params: `{"action": "<name>"}` where `<name>` is one
+of `"lock_screen"`, `"sleep"`, `"display_sleep"`, `"screensaver"`,
+`"toggle_appearance"`, `"restart"`, `"shutdown"`, `"logout"`, or
+`"empty_trash"`.
+
+- Destructive actions (`"restart"`, `"shutdown"`, `"logout"`, `"empty_trash"`)
+  claim an active user-confirmed `perform` (`claimConfirmedPerform`); calling
+  one outside a confirmed perform (or a second time in the same perform) is
+  refused with `confirmation required`.
+- Reply: `{"ok": true}`.
+
+## Audio devices
+
+`host.audio` (`audio_devices` capability, tag `78`) controls CoreAudio output
+volume, mute, and default input/output devices on `flash.host.audio` via
+`CoreAudioDevices`. Params carry a required discriminator `op`:
+
+- `{"op": "step_volume", "ticks": <i32>}` — steps output volume by non-zero
+  `ticks` (bounded to `±16`). Reply: `{"percent": <i32>, "muted": false}`.
+- `{"op": "toggle_mute"}` — toggles output mute. Reply:
+  `{"percent": 0, "muted": <bool>}`.
+- `{"op": "output_volume"}` — reads current volume and mute state. Reply:
+  `{"percent": <i32>, "muted": <bool>}`.
+- `{"op": "list", "direction": "input" | "output"}` — lists audio devices for
+  that direction. Reply: `{"devices": [{"uid": "<str>", "name": "<str>", "is_default": <bool>}]}`.
+- `{"op": "select", "direction": "input" | "output", "uid": "<str>"}` — selects
+  the default device for `direction`. Reply: `{"ok": true}`.
+
+## Apple app items
+
+`host.app_items` (`app_items` capability + manifest `app_items_kinds`, tag `79`)
+reads and reveals Apple Notes, Reminders, or Contacts items through host-owned
+`HostAppItems` queues (one serial queue per app). Every call names
+`"kind": "notes" | "reminders" | "contacts"`, which must be listed in the
+calling plugin's manifest `app_items_kinds` (otherwise refused):
+
+- `{"op": "access", "kind": "<kind>"}` — checks TCC access without prompting.
+  Reply: `{"access": "granted" | "denied" | "undetermined", "can_request": <bool>}`.
+- `{"op": "request_access", "kind": "<kind>"}` — asks macOS for access when
+  undetermined; strictly gated on an active user action (`servesUser`) so a
+  background plugin can never raise a TCC prompt. Reply shares the `access`
+  schema.
+- `{"op": "list", "kind": "<kind>"}` — lists items when access is granted (never
+  prompts and never launches Notes). Reply:
+  `{"access": "<state>", "items"?: [{"id": "<str>", "title": "<str>", "list"?: "<str>", "list_index"?: <i32>, "created_unix"?: <f64>, "search_aliases": "<str>"}], "truncated"?: <bool>}`.
+- `{"op": "show", "kind": "<kind>", "id": "<str>"}` — reveals a validated item
+  ID in its owning app. Reply: `{"ok": true}`.
+
+## Calendar
+
+`host.calendar` (`calendar` capability, tag `80`) reads EventKit calendars on
+`flash.calendar` through `HostCalendarEvents` (and the `calendar` capability
+likewise gates delivery of the `core:calendar.changed` wire event). Params carry
+a required discriminator `op`:
+
+- `{"op": "access"}` — checks Calendars access without prompting. Reply:
+  `{"access": "granted" | "denied" | "undetermined"}`.
+- `{"op": "request_access"}` — requests Calendars access when undetermined.
+  Reply shares the `access` schema.
+- `{"op": "list", "from_unix": <f64>, "to_unix": <f64>, "calendars": [<str>, ...]}`
+  — reads events overlapping `[from_unix, to_unix)` across the named calendar
+  titles (empty reads every event calendar; bounded to a 14-day window, 64
+  calendars, and 1,000 events). Raw event notes never cross the wire — only
+  link-shaped runs extracted host-side (`notes_links`, at most 32 per event).
+  Reply:
+  `{"access": "<state>", "events"?: [{"id": "<str>", "title": "<str>", "start_unix": <f64>, "end_unix": <f64>, "is_all_day": <bool>, "calendar": "<str>", "declined": <bool>, "canceled": <bool>, "url"?: "<str>", "location"?: "<str>", "notes_links": ["<str>", ...]}], "truncated"?: <bool>}`.
+
+## Process signals
+
+`host.process_signal` (`process_signal` capability, tag `81`) sends a POSIX
+signal to 1–256 processes on `flash.process-signals` via `HostProcessSignals`.
+Params:
+`{"signal": "term" | "kill", "targets": [{"pid": <i32>, "expected_start_abstime"?: <u64>}, ...]}`.
+
+- Requires an active user-confirmed `perform` (`claimConfirmedPerform`),
+  claiming the confirmation once for the whole batch.
+- Unconditionally refuses PID ≤ 1 (`launchd`, process groups), negative PIDs,
+  and Flash's own PID.
+- When `expected_start_abstime` is set, verifies each PID's start time against
+  live `HostProcessTable` state immediately before signalling so a recycled PID
+  is reported `not_found: true` instead of signalling an unrelated process.
+- Reply:
+  `{"results": [{"pid": <i32>, "ok": <bool>, "not_found": <bool>, "error"?: "<str>"}]}`.
+
+## Peer services, events, and status reads
+
+Three always-allowed RPCs (no extra capability required) connect plugins with
+peer services, the host `EventBus`, and live status snapshots:
+
+- **`host.service_call` (tag `73`)** — `HostServiceCallParams { service, method, payload: bytes, timeout_ms? }`
+  invokes a declared peer plugin service mediated by the host `ServiceRegistry`,
+  forwarding raw binary bytes untouched (zero-decode relay) along with a
+  host-constructed `ServiceCallContext` (`origin`, `call_chain`, `depth`,
+  monotonic `deadline_ns`, `confirmed_token`, `taint`) to the target plugin's
+  `service.call` handler (`MethodTag` `10`). `ServiceRegistry` enforces
+  `visibility` (`internal` is host-only), cycle rejection against `call_chain`,
+  max depth 4, monotonic deadline clamping, recursive cancel-tree propagation,
+  automatic on-demand wake of dormant providers, information-flow taint gates
+  (blocking `external` and `destructive` services under `untrusted_web` /
+  `clipboard` / `user_query` taint without user confirmation), and mandatory
+  confirmation on `destructive` services. Accepts either a bare interface
+  (`"llm.v1"`) or an explicit `"<plugin_id>/<interface>"` target. Reply:
+  `ServiceCallReply { payload: bytes }`.
+- **`host.emit` (tag `74`)** — `HostEmitParams { event, payload: BinaryValue }`
+  publishes a plugin-scoped `<plugin>:<event>` notification onto the host
+  `EventBus` for subscribed plugins and monitors. Enforces strict `<plugin_id>:`
+  prefix ownership, manifest `emits` declaration, a 64 KiB payload cap, and a
+  200 events / 10 s sliding-window rate limit. Reply: `OkReply { ok: true }`.
+- **`host.status_read` (tag `75`)** — `HostStatusReadParams { key }` reads a
+  live status bar variable (`<plugin>.<segment>`, `flash.<plugin>.<segment>`,
+  or `flash.plugins.{loaded,running,error}_count`) directly from the host's
+  in-memory status snapshot without waking or spawning its owning plugin. Reply:
+  `HostStatusReadReply { value?: StatusValue }`.
 
 ## Capabilities
 
-A method is open to a plugin whose manifest `capabilities` name its
-capability. `network` opens no method: it composes
-`network-outbound` into the sandbox profile, so only a sandboxed plugin
-declares it. With `network_fetch` the host
-performs HTTPS GETs on the plugin's behalf (`host.fetch`, restricted to
-the manifest's `fetch_urls` prefixes and the URLs its `fetch_settings` hold,
-answering UTF-8 text within its `fetch_limits` — the plugin keeps a fully
-network-denied sandbox; the capability comes with `fetch_urls` or
-`fetch_settings`, and only with them). `host.fetch` answers
-`{ok, status, body}` whatever the HTTP status; the Rust SDK's `fetch`
-returns the body of a 2xx response alone. A redirect is followed only to a
-URL the allowlist admits. `open` hands URLs/bundle ids to LaunchServices
-host-side.
-`wifi_info` exposes only the current SSID after host-owned Location
-authorization. `audio_devices` lists the audio devices and changes the
-default device, the output volume and its mute. `system_actions` locks the
-screen, sleeps the Mac or its displays, starts the screen saver, toggles
-dark mode and, inside a perform the user confirmed, restarts, shuts down,
-logs out or empties the Trash. `process_signal` sends SIGTERM to one
-process, only inside a perform the user confirmed. `calendar_events` reads
-the access macOS grants Flash to the user's calendars, asks for it while the
-user is using the plugin, lists the events of a window of at most 14 days
-without their notes, and delivers `core:calendar.changed`. `notes`,
-`reminders` and `contacts` each read one app's access, ask for it while the
-user is using the plugin, list its items as an identifier and one line, and
-show one in the app. `process_table` reads the process table through the
-host: every process the user may measure as its pid, start, CPU time and
-resident memory, its executable's name, and one process's tree with thread
-and socket counts, disk I/O and the root's path, never a process's
-arguments or environment. No capability opens another process to a plugin's
-own reads: the sandbox profile lets a plugin ask the kernel about its own
-process alone, and denies it the pid list and every other process
-([profile invariants](plugin-protocol.md#seatbelt-profile-invariants)).
-Omitted capabilities are default-denied. The registry is frozen: additions
-are allowed, renames never.
+A plugin may call a `host.*` method only when its manifest `capabilities` list
+declares the matching capability:
+
+| Capability | Opens |
+| --- | --- |
+| `open` | `host.open` (non-`file:` URLs and app bundle IDs) and `host.navigate` (restore navigation to a registered source URL such as `tmux://` or a browser tab URL) |
+| `network_fetch` | `host.fetch` (allowlisted HTTPS GET/POST via `fetch_urls` / `fetch_settings` within `fetch_limits`; keeps the child network-denied) |
+| `fetch_loopback` | Requires `network_fetch`; additionally allows loopback HTTP(S) (`127.0.0.1`, `localhost`, `[::1]`) on `host.fetch`, `fetch_urls`, and `fetch_settings`, while blocking Flash's own inspector and OTLP ports |
+| `network_listen` | Composes loopback-only `AF_INET` `network-bind` and `network-inbound` rules (`localhost:<port>`) into the deny-default Seatbelt profile when enabled (`sandbox.loopback_listen_port_setting` + optional `sandbox.loopback_listen_enabled_setting`); zero outbound network and zero DNS |
+| `app_control` | `host.app` (`activate`, `focused` including `window_id`, `post_keys`, `running`, `installed`, `launch`, `running_all`, `hide`, `unhide`, `launch_query`) |
+| `input_paste` | `host.input` (`borrow_paste_and_submit`, host-owned clipboard save/restore + paste + optional Return, `servesUser`-gated) |
+| `accessibility` | `host.ax` (`snapshot`, `perform`, `set`, `select_child`) |
+| `apple_events` | `host.ae` (typed templates scoped to `apple_events_targets`) |
+| `wifi_info` | `host.wifi` (CoreWLAN metadata behind host-owned Location grant) |
+| `power_assertions` | `host.power` (host-owned IOKit keep-awake assertions auto-released on stop/crash) |
+| `process_table` | `host.process_table` (`parents`, `list`, `tree` via host libproc; never exposes `argv` or `envp`) |
+| `hardware_metrics` | `host.hardware` (`cpu`, `gpu`, `memory`, `storage`, `interfaces`, `routes`, `power` telemetry) |
+| `system_actions` | `host.system` (named macOS session/power/appearance/Trash actions; destructive ones require a confirmed perform) |
+| `audio_devices` | `host.audio` (`step_volume`, `toggle_mute`, `output_volume`, `list`, `select` over CoreAudio) |
+| `app_items` | `host.app_items` (`access`, `request_access` `servesUser`-gated, `list`, `show` scoped to manifest `app_items_kinds`) |
+| `calendar` | `host.calendar` (`access`, `request_access`, `list` with notes stripped to `notes_links`) plus `core:calendar.changed` delivery |
+| `clipboard_read` | Receive host-captured `core:clipboard.changed` events (concealed/transient pasteboard entries stripped by host; implicitly taints caller with `clipboard` in `ServiceRegistry`) |
+| `clipboard_write` | `host.clipboard` (`write`, `servesUser`-gated pasteboard restore + optional paste into non-sensitive target app with host-owned image loading) |
+| `process_signal` | `host.process_signal` (confirmed-perform batch `term`/`kill` with optional `expected_start_abstime`; refuses PID ≤ 1 and Flash itself) |
+| `windows` | `host.windows` (`screens`, `list`, `focused`, `apply_batch` with automatic crash-safe unpark on plugin stop/shutdown, `raise`, `place_app_window`, `set_managed`, `window_rules`) plus `core:windows.*` and `core:screens.changed` delivery |
+| `notify` | `host.notify` (`send` / `clear` native macOS Notification Center alerts with length/ID validation and no arbitrary click URL or shell injection) |
+| `status_alert` | `host.alert` (centred Flash `StatusAlert` with `info`/`warning`/`error` styles, deferred while an interactive confirmation owns the alert) |
+| `host_command` | `host.command` (allowlisted typed `["flash", ...]` verb execution in-process; rejects shell commands, `resident quit`, `config reload`, `startup run`, and confirmation-gated destructive verbs) |
+| `status_eval` | `host.status_eval` (batch-evaluate up to 256 status-format templates against `StatusBarController` and return trimmed plain-text values) |
+| `network` | Sandbox-only: adds `network-outbound` to a sandboxed plugin's Seatbelt profile (still denying loopback and the resident's IPC socket); opens no host RPC |
+
+Omitted capabilities are default-denied (`missing <capability> capability`).
+Direct kernel process inspection remains closed inside every Seatbelt profile
+(`PluginSandbox.processInfoRules` and `sysctlRules`,
+[profile invariants](plugin-protocol.md#seatbelt-profile-invariants)), no
+capability ever exposes process arguments or environment, and signalling other
+processes requires both `process_signal` and an active user-confirmed `perform`.
 
 ## SDK convention
 
-The Rust SDK's `call_host` never
-throws and never returns nil — it always yields a result object. Capability
-NAKs, host death (`{"ok": false, "error": "host closed stdin"}`), and the
-5 s default timeout (`{"ok": false, "error": "host call timed out"}`, per-
-call override available) all arrive the same way.
+In Rust, `ctx.host()` borrows a typed `HostClient<'_>` with one async method
+per RPC (`open_url`, `open_url_if_handled`, `open_app`, `open`, `fetch`,
+`fetch_with`, `fetch_text`, `activate`, `focused`, `post_keys`, `app_running`,
+`app_installed`, `app_launch`, `input_borrow_paste_and_submit`, `ax_snapshot`,
+`ax_perform`, `ax_set`, `ax_select_child`, `ae`, `wifi`, `power_acquire`,
+`power_release`, `process_parents`, `process_list`, `process_list_with_names`,
+`process_tree`, `hardware_cpu`, `hardware_gpu`, `hardware_memory`,
+`hardware_storage`, `hardware_interfaces`, `hardware_routes`,
+`hardware_power`, `service_call`, `emit`, `status_read`, `system_action`,
+`audio_step_volume`, `audio_toggle_mute`, `audio_output_volume`, `audio_list`,
+`audio_select`, `app_items_access`, `app_items_request_access`,
+`start_app_items_request_access`, `app_items_list`, `app_items_show`,
+`calendar_access`, `calendar_request_access`, `calendar_list`,
+`process_signal`, `clipboard_write`, `app_running_all`, `app_hide`,
+`app_unhide`, `app_launch_query`, `windows_screens`, `windows_list`,
+`windows_focused`, `windows_apply_batch`, `windows_raise`,
+`windows_place_app_window`, `windows_set_managed`, `windows_rules`,
+`navigate`, plus low-level `call_raw`).
+
+Every method returns `Result<T, HostError>`, automatically propagates the
+active request `trace`, and emits `Frame::Cancel` if the client timeout fires
+first. Capability denials, malformed-param refusals, transport closure
+(`host closed transport`), and timeouts (`host call timed out`) all surface
+uniformly as `Err(HostError)`.

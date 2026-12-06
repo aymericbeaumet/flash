@@ -4,10 +4,12 @@
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use flash_plugin::status::{duration_uptime, percent2, sparkline_padded, sparkline_percent};
+use flash_plugin::status::{
+    StatusValue, duration_uptime, percent2, sparkline_padded, sparkline_percent,
+};
 use flash_plugin::{
-    Color, Context, History, Markup, ObservedCadences, PerformResponse, PollPriority, Preview,
-    Published, StatusValue,
+    Color, Context, History, LogLevel, Markup, ObservedCadences, PerformOutcome, Preview,
+    Published, TimerPriority,
 };
 use nix::time::{ClockId, clock_gettime};
 
@@ -16,10 +18,11 @@ use crate::common::{
 };
 use crate::sys;
 
-/// The `core:status.observed` prefix of this domain's segments.
+/// The domain prefix checked by manifest/segment tests.
+#[cfg(test)]
 pub(crate) const PREFIX: &str = "cpu_";
 /// The published segments, in manifest order.
-pub(crate) const SEGMENTS: [&str; 7] = [
+pub(crate) const SEGMENTS: [&str; 8] = [
     "cpu_summary",
     "cpu_label",
     "cpu_details",
@@ -27,6 +30,7 @@ pub(crate) const SEGMENTS: [&str; 7] = [
     "cpu_history",
     "cpu_load",
     "cpu_uptime",
+    "gpu_percent",
 ];
 
 const CPU_SAMPLE_PERIOD: Duration = Duration::from_secs(1);
@@ -94,11 +98,22 @@ struct RawMetrics {
     load: String,
     /// Two-unit uptime such as `3d 4h`.
     uptime: String,
+    /// Busiest GPU utilization as an integer 0–100; empty when unavailable.
+    gpu_percent: String,
 }
 
 impl Report {
-    fn segments(&self) -> [(&'static str, StatusValue); 7] {
-        let [summary, label, details, percent, history, load, uptime] = SEGMENTS;
+    fn segments(&self) -> [(&'static str, StatusValue); 8] {
+        let [
+            summary,
+            label,
+            details,
+            percent,
+            history,
+            load,
+            uptime,
+            gpu_percent,
+        ] = SEGMENTS;
         [
             (
                 summary,
@@ -110,6 +125,7 @@ impl Report {
             (history, plain(&self.raw.history)),
             (load, plain(&self.raw.load)),
             (uptime, plain(&self.raw.uptime)),
+            (gpu_percent, plain(&self.raw.gpu_percent)),
         ]
     }
 }
@@ -168,7 +184,7 @@ impl Cpu {
         // `High`: a one-second figure on screen; a tenth of a second of
         // slack would make it tick visibly unevenly.
         self.cadences
-            .interval(ctx, CPU_SAMPLE_PERIOD, PollPriority::High, move |ctx| {
+            .every(ctx, CPU_SAMPLE_PERIOD, TimerPriority::High, move |ctx| {
                 let state = Arc::clone(&state);
                 let gate = Arc::clone(&gate);
                 async move {
@@ -180,7 +196,7 @@ impl Cpu {
         let gate = Arc::clone(&self.gpu_gate);
         // `Normal`: a fifteen-second sample nobody watches tick.
         self.cadences
-            .interval(ctx, GPU_INTERVAL, PollPriority::Normal, move |ctx| {
+            .every(ctx, GPU_INTERVAL, TimerPriority::Normal, move |ctx| {
                 let state = Arc::clone(&state);
                 let gate = Arc::clone(&gate);
                 async move {
@@ -206,7 +222,7 @@ impl Cpu {
 
     /// The details; unobserved, nothing samples between commands, so it
     /// samples first.
-    pub(crate) async fn show(&self, ctx: &Context) -> PerformResponse {
+    pub(crate) async fn show(&self, ctx: &Context) -> PerformOutcome {
         if !self.cadences.observed() {
             self.refresh(ctx).await;
         }
@@ -240,7 +256,7 @@ async fn refresh_all(
 ) {
     let (cpu, gpu) = tokio::join!(
         collect_cpu(ctx, state, cpu_gate, policy),
-        collect_gpu(gpu_gate, policy)
+        collect_gpu(ctx, gpu_gate, policy)
     );
     apply_cpu_result(ctx, state, cpu);
     apply_gpu_result(ctx, state, gpu);
@@ -262,7 +278,7 @@ async fn refresh_gpu(
     state: &Arc<Mutex<MonitorState>>,
     gate: &Arc<tokio::sync::Mutex<()>>,
 ) {
-    let result = collect_gpu(gate, GatePolicy::Wait).await;
+    let result = collect_gpu(ctx, gate, GatePolicy::Wait).await;
     apply_gpu_result(ctx, state, result);
     publish_if_changed(ctx, state);
 }
@@ -283,14 +299,14 @@ async fn collect_cpu(
             // First sample: bracket one period, on the host's clock, so the
             // initial publish carries a real figure instead of waiting for
             // the next tick.
-            let Ok(first) = sys::cpu_ticks() else {
+            let Some((first, _)) = sys::cpu_sample(ctx).await else {
                 return Collection::Failed;
             };
-            ctx.wait(CPU_SAMPLE_PERIOD, PollPriority::High).await;
+            ctx.wait(CPU_SAMPLE_PERIOD, TimerPriority::High).await;
             first
         }
     };
-    let Ok(current) = sys::cpu_ticks() else {
+    let Some((current, load)) = sys::cpu_sample(ctx).await else {
         return Collection::Failed;
     };
     lock(state).ticks = Some(current);
@@ -298,9 +314,6 @@ async fn collect_cpu(
         // No ticks elapsed between two back-to-back samples (an event refresh
         // right after the poll): keep the last figure without reporting a failure.
         return Collection::Busy;
-    };
-    let Ok(load) = sys::load_averages() else {
-        return Collection::Failed;
     };
     cpu_snapshot(percentages.user, percentages.system, percentages.idle, load)
         .map(|mut snapshot| {
@@ -321,16 +334,16 @@ fn uptime_seconds() -> Option<u64> {
 }
 
 async fn collect_gpu(
+    ctx: &Context,
     gate: &Arc<tokio::sync::Mutex<()>>,
     policy: GatePolicy,
 ) -> Collection<Option<GpuSnapshot>> {
     let Some(_guard) = acquire_collection(gate, policy).await else {
         return Collection::Busy;
     };
-    // A registry read of tens of microseconds, like the CPU tick sample.
-    match sys::gpu_statistics() {
-        Ok(accelerators) => gpu_collection(&accelerators),
-        Err(_) => Collection::Failed,
+    match sys::gpu_statistics(ctx).await {
+        Some(accelerators) => gpu_collection(&accelerators),
+        None => Collection::Failed,
     }
 }
 
@@ -368,7 +381,7 @@ fn apply_cpu_result(
             state.cpu_failure_logged = true;
             drop(state);
             ctx.log(
-                "warn",
+                LogLevel::Warn,
                 "[sysinfo] CPU sample unavailable; retaining last good value",
             );
         }
@@ -391,7 +404,7 @@ fn apply_gpu_result(
             state.gpu_failure_logged = true;
             drop(state);
             ctx.log(
-                "warn",
+                LogLevel::Warn,
                 "[sysinfo] GPU sample unavailable; retaining last good value",
             );
         }
@@ -416,10 +429,10 @@ fn current_report(state: &Arc<Mutex<MonitorState>>) -> Option<Report> {
     lock(state).report()
 }
 
-fn details_response(report: Option<Report>) -> PerformResponse {
+fn details_response(report: Option<Report>) -> PerformOutcome {
     report
-        .map(|report| PerformResponse::ok().message(report.preview.render_plain()))
-        .unwrap_or_else(|| PerformResponse::fail("CPU information unavailable"))
+        .map(|report| PerformOutcome::ok().message(report.preview.render_plain()))
+        .unwrap_or_else(|| PerformOutcome::fail("CPU information unavailable"))
 }
 
 /// Validates one differential sample the way the old `iostat` row parser did:
@@ -552,16 +565,19 @@ fn render_report(cpu: &CpuSnapshot, gpu: Option<&GpuSnapshot>, history: &CpuHist
         label: Markup::text(percent2(cpu.total()).trim()),
         summary: visible_summary(cpu),
         preview,
-        raw: raw_metrics(cpu, history),
+        raw: raw_metrics(cpu, gpu, history),
     }
 }
 
-fn raw_metrics(cpu: &CpuSnapshot, history: &CpuHistory) -> RawMetrics {
+fn raw_metrics(cpu: &CpuSnapshot, gpu: Option<&GpuSnapshot>, history: &CpuHistory) -> RawMetrics {
     RawMetrics {
         percent: whole_percent(cpu.total()).to_string(),
         history: percent_series(history),
         load: format!("{:.2}", cpu.load[0]),
         uptime: cpu.uptime_seconds.map(duration_uptime).unwrap_or_default(),
+        gpu_percent: gpu
+            .map(|gpu| whole_percent(gpu.utilization).to_string())
+            .unwrap_or_default(),
     }
 }
 
@@ -600,7 +616,11 @@ mod tests {
     fn segments_carry_the_domain_prefix_in_manifest_order() {
         let report = render_report(&sample(10.0, 1.0, None), None, &CpuHistory::new());
         assert_eq!(report.segments().map(|(name, _)| name), SEGMENTS);
-        assert!(SEGMENTS.iter().all(|name| name.starts_with(PREFIX)));
+        assert!(
+            SEGMENTS
+                .iter()
+                .all(|name| name.starts_with(PREFIX) || name.starts_with("gpu_"))
+        );
     }
 
     #[test]
@@ -1041,10 +1061,21 @@ Model         Apple M4 Pro"
         assert_eq!(segments["cpu_load"], "12.30");
         assert_eq!(segments["cpu_history"], "");
         assert_eq!(segments["cpu_uptime"], "");
+        assert_eq!(segments["gpu_percent"], "");
         assert_eq!(
-            raw_metrics(&sample(0.0, 0.0, Some(42)), &CpuHistory::new()).load,
+            raw_metrics(&sample(0.0, 0.0, Some(42)), None, &CpuHistory::new()).load,
             "0.00"
         );
+        let gpu = GpuSnapshot {
+            utilization: 41.6,
+            model: Some("Apple M4 Pro".to_string()),
+        };
+        let with_gpu = wire(&render_report(
+            &sample(10.0, 1.0, None),
+            Some(&gpu),
+            &CpuHistory::new(),
+        ));
+        assert_eq!(with_gpu["gpu_percent"], "42");
     }
 
     #[test]
@@ -1056,7 +1087,7 @@ Model         Apple M4 Pro"
             (86_400 + 2 * 3_600 + 59 * 60, "1d 2h"),
         ] {
             assert_eq!(
-                raw_metrics(&sample(0.0, 0.0, Some(seconds)), &CpuHistory::new()).uptime,
+                raw_metrics(&sample(0.0, 0.0, Some(seconds)), None, &CpuHistory::new()).uptime,
                 expected
             );
         }

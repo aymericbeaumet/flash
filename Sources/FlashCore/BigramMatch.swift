@@ -298,20 +298,60 @@ public enum BigramMatcher {
 
   /// Drops later rects whose centers sit within `duplicateCenterDistance` of
   /// an earlier one. Order is the caller's (tree order, then left to right).
+  /// Uses a 4 pt spatial grid hash (`>= duplicateCenterDistance`), checking
+  /// only the 3×3 neighborhood of each center for O(N) performance with
+  /// identical results to an O(N²) scan.
   public static func dedupe<Payload>(
     _ items: [(rect: CGRect, value: Payload)]
   ) -> [(rect: CGRect, value: Payload)] {
+    guard items.count > 1 else { return items }
     let limit = duplicateCenterDistance * duplicateCenterDistance
+    let cellSize: CGFloat = 4
+    func gridKey(_ x: Int, _ y: Int) -> Int64 {
+      (Int64(x) << 32) | (Int64(y) & 0xffff_ffff)
+    }
+    func isNear(_ a: CGPoint, _ b: CGPoint) -> Bool {
+      let dx = a.x - b.x
+      let dy = a.y - b.y
+      return dx * dx + dy * dy <= limit
+    }
+    var buckets: [Int64: [CGPoint]] = [:]
+    buckets.reserveCapacity(items.count)
+    var outOfRange: [CGPoint] = []
     var kept: [(rect: CGRect, value: Payload)] = []
     kept.reserveCapacity(items.count)
+
     for item in items {
       let center = CGPoint(x: item.rect.midX, y: item.rect.midY)
-      let duplicate = kept.contains { prior in
-        let dx = prior.rect.midX - center.x
-        let dy = prior.rect.midY - center.y
-        return dx * dx + dy * dy <= limit
+      if center.x.isFinite, center.y.isFinite,
+        let cx = Int(exactly: (center.x / cellSize).rounded(.down)),
+        let cy = Int(exactly: (center.y / cellSize).rounded(.down))
+      {
+        var duplicate = outOfRange.contains { isNear($0, center) }
+        if !duplicate {
+          outer: for dx in -1...1 {
+            for dy in -1...1 {
+              guard let cell = buckets[gridKey(cx &+ dx, cy &+ dy)] else { continue }
+              for prior in cell where isNear(prior, center) {
+                duplicate = true
+                break outer
+              }
+            }
+          }
+        }
+        if !duplicate {
+          buckets[gridKey(cx, cy), default: []].append(center)
+          kept.append(item)
+        }
+      } else {
+        let duplicate = kept.contains {
+          isNear(CGPoint(x: $0.rect.midX, y: $0.rect.midY), center)
+        }
+        if !duplicate {
+          outOfRange.append(center)
+          kept.append(item)
+        }
       }
-      if !duplicate { kept.append(item) }
     }
     return kept
   }

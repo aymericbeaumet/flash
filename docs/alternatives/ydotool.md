@@ -16,7 +16,7 @@ ydotool script that acts on the desktop, by command rather than by keycode.
 | Platforms | Linux, anything that reads evdev input | macOS 13+ |
 | How events are made | A virtual input device, below the display server | Events posted by the resident under its Accessibility grant |
 | Keys | `key 29:1 46:1 46:0 29:0` (raw keycodes, press and release), `type` text | `key send --keys=cmd+c`, `key sequence`, `key arrow`; commands such as `clipboard copy` |
-| Pointer | `click` with a button bitmask, `mousemove` relative or `--absolute` | `mouse button`, `nudge`, `warp`, `target`, `grid`, `pointer`; no absolute coordinates |
+| Pointer | `click` with a button bitmask, `mousemove` relative or `--absolute` | `mouse button`, `screens`, `step`, `nudge`, `move --x --y`, `target`, `grid`, `pointer` |
 | Setup | `ydotoold` running, with access to `/dev/uinput` | The Accessibility grant |
 | Maintenance | v1.0.4, January 2023; commits until December 2025 | 2.0.0, November 2026 |
 
@@ -29,9 +29,6 @@ ydotool script that acts on the desktop, by command rather than by keycode.
   command line.
 - **Keycodes are layout-proof.** `key 56:1` is the physical key whatever
   layout is active; Flash's `key send` names the key it means instead.
-- **Absolute moves.** `mousemove --absolute -x 100 -y 100` puts the pointer
-  on a coordinate; Flash only moves to targets, cells, edges and saved
-  positions.
 - **Below the window server.** macOS has nothing like `uinput` for a CLI.
   The only way under WindowServer is a DriverKit virtual HID device, which
   Karabiner-Elements installs and [kanata](kanata.md) reuses.
@@ -72,7 +69,7 @@ ydotool script that acts on the desktop, by command rather than by keycode.
 | `click 0xC0` (left click) | `flash mouse button --state=down`, then `--state=up` |
 | `click 0xC1` (right click) | `flash mouse target --secondary` on a label |
 | `mousemove -x -100 -y 100` | `flash mouse nudge --direction=left --distance=100`, then `--direction=down` |
-| `mousemove --absolute -x 100 -y 100` | No coordinates: `flash mouse warp --area=screen --edge=top` (a side or the centre), or a saved `mouse position` |
+| `mousemove --absolute -x 100 -y 100` | `flash mouse move --x=100 --y=100` (primary-display top-left points), or `mouse target --move` / `mouse grid --move` / `mouse screens` |
 | `stdin` | No equivalent |
 
 Compositor binds that ran ydotool, as Flash chords:

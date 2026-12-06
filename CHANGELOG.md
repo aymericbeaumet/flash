@@ -5,6 +5,28 @@ publishes it ([releases](docs/release.md)). Renamed configuration gets no
 compatibility shims: `flash config check` rejects the old spelling, names the
 command it most likely meant, and the upgrade notes below say what to write.
 
+## 3.0.0
+
+### Highlights
+
+- **Standalone zero-unsafe plugin architecture.** Bundled plugins now ship as standalone sandboxed Rust binaries (`unsafe_code = "forbid"`) speaking binary Protocol v1 with embedded `FLSHMETA` metadata, one-shot `AF_UNIX` handshakes, blue-green dynamic reload, per-plugin lifecycle commands, `ServiceRegistry`, scoped `host.emit`, zero-hop `status_read`, and `doctor.check`.
+- **Granular plugins and flat `[plugins] enabled`.** Core subsystems migrated to plugins (`tiling`, `scratchpad`, `marks`, `clipboard`, `telemetry`, `monitors`, `startup`, `menus`, `ollama`, `polisher`, and the `emojis` `catalog_file` pack). Multi-engine bundles were split into per-tool plugins: `chromium`, `firefox`, `safari`; `tmux`, `wezterm`, `kitty`; and CLI-first AI plugins `claude`, `codex`, `antigravity`, `grok`.
+- **Native local speech-to-text dictation (`[dictation]`).** Offline Apple Silicon ANE transcription (`ParakeetUltraSTT` + `SileroVAD`) with optional local `ollama` / `polisher` cleanup, input-only off-main `AudioQueue` capture, a fixed-width inline mode pill with live voice equalizer and centered loading spinner, and direct insertion into Flashlight prompts.
+- **Direct AI prompting and faster Flashlight.** Native `!claude`, `!chatgpt`, and `!cgpt` desktop prompting bangs (Send / Draft / Web), `!pkill` / `!kill` with tree-kill completions, native app and file icons on app-opening rows, semantic CLDR emoji ranking (`@emojis`), unified core/plugin source descriptors, AOT byte-slab scoring, and JIT speculative preloading.
+- **Vim text and VISUAL editing.** Undo-safe text editing in engaged fields, VISUAL mode text objects (`it`/`at`, `i`/`a` quotes, brackets, words, lines), `gJ`, `ctrl+a`/`ctrl+x`, `r{char}` caret handling, and unified `ModeStateMachine` with smart auto-INSERT entry.
+- **Sharper hints and targeting.** Three-primitive targeting (`f`, `F`, `s`), optional 100%-local Apple Vision OCR fallback (`[hints] ocr_fallback`), ANSI prefix-free label assignment, 2-tier parallel AX walks with in-process predicates and scroll clipping, `HintBadgeLayout` O(N) spatial-hash collision avoidance, hover-then-rehint (`mf`), and clicks moving directly to the rendered hint chip's center (clamped inside `effectiveAnchorRect`).
+- **Windows, status bar, and plugins.** Floating thirds, two-thirds, center, partial `%` placement, `window undo`, `window switch` filters (`--app`, `--screen`, `--sort`) and actions (`Cmd+W/M/H/Q`), unified status namespace and `[statusbar.modules]`, `[statusbar] monitor` display selection, multi-command `commands = [[...]]` mappings with custom `which-key` `label`, clipboard exclusions/pause/clear, `screenshot region`, nested `snippets` folders, `answers` encoders (`uuid`, `epoch`, `b64`, `urlenc`), `caffeinate` remaining/extend, `calendar` link unwrapping, and `media` device cycling.
+- **Performance and leaner core.** Dropped `SwiftProtobuf`, eliminated DebugServer/IPC overhead, added AOT `KeyTrie`, bitmask keyboard tap, cached Retina hint-chip sprites, and AOT-compiled `StatusFormat` lane painting.
+- **Documentation and site polish.** Single-sidebar docs layout, `Coming from macOS` guide, per-page SEO metadata with JSON-LD and `llms.txt`, top-right GitHub link, clickable config/mapping/command tokens in fenced code blocks and inline code, fixed unescaped table pipes and padded inline code spans, and kept closing parentheses attached to inline tokens.
+
+### Upgrading from 2.0
+
+- **`[tiling]` → `[plugins.tiling]` and `[[window_rules]]`.** Replace `[tiling]`, `[tiling.gaps]`, and `[tiling.monitors]` with `[plugins.tiling]` (and enable `"tiling"` in `[plugins] enabled` when used); move `[[tiling.rules]]` into unified `[[window_rules]]`.
+- **`[clipboard]` → `[plugins.clipboard]`.** Move clipboard history and exclusion settings under `[plugins.clipboard]`.
+- **Split plugin tables and IDs.** Update `[plugins] enabled` and per-plugin tables from `browsers` to `chromium` / `firefox` / `safari`, from `terminals` to `tmux` / `wezterm` / `kitty`, and from `aiproviders` to `claude` / `codex` / `antigravity` / `grok` (plus `ollama` and `polisher` when used).
+- **Third-party plugins.** External plugins must target binary Protocol v1 with embedded `FLSHMETA` metadata and declare their CLI arguments and settings in `manifest.json`.
+- **Optional permissions.** Enabling `[dictation]` requests Microphone access; enabling `[hints] ocr_fallback` uses Screen Recording permission strictly for local in-memory Vision recognition.
+
 ## 2.0.0
 
 ### Highlights

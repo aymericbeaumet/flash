@@ -11,12 +11,12 @@ makes no network requests.
 | --- | --- | --- |
 | License, price | BSD-3, free | MIT, free |
 | Platforms | macOS (README still names 11 and 12) | macOS 13+ |
-| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; Screen Recording only for `:screenshot screen` |
-| Hints from | Accessibility tree of the focused window | Accessibility tree; tmux panes |
-| Pointer modes | Element, grid over all screens, freestyle; left/right/middle/double click, drag, scroll; System, Emacs and vi key sets | Hints, search, keyboard-shaped grid, bisect, pointer mode, screens, drag, select, words, path, sticky |
+| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
+| Hints from | Accessibility tree of the focused window | Accessibility tree; terminal adapters; optional local Vision OCR fallback |
+| Pointer modes | Element, grid over all screens, freestyle; left/right/middle/double click, drag, scroll; System, Emacs and vi key sets | Hints (`f` + live `/` search), text/word jump (`s`), keyboard-shaped grid or bisect (`F`), hover-then-rehint, pointer mode, screens, drag, select, multi |
 | Beyond pointing | Menu bar icon | NORMAL mode, flashlight, status bar, widgets, popups, window placement, plugins |
 | Configuration | Preferences window | One TOML file, live reload, CLI |
-| Maintenance | v1.3, March 2026; slow | 1.0.0, October 2026 |
+| Maintenance | v1.3, March 2026; slow | 2.0.0, November 2026 |
 
 ## Where Scoot is stronger
 
@@ -28,7 +28,7 @@ makes no network requests.
 
 ## Where Flash is stronger
 
-- **Search, bisect, words and paths** on top of labels and grid.
+- **Live `/` search, bisect, `mouse text` jumps and hover-then-rehint** on top of labels and grid.
 - **Per-app configuration** and a persistent NORMAL mode.
 - **Context menus.** Scoot cannot take the cursor while a context menu is
   open (its README says so); Flash labels menus and menu-bar extras.
@@ -41,9 +41,8 @@ makes no network requests.
 
 - `mouse pointer` is the freestyle mode: layout `hjkl`, `m` `,` `.` click,
   `v` drag ([commands](../commands.md)).
-- `mouse grid --bisect` halves the screen instead of a fixed grid.
-- `mouse warp --area=window --edge=center` jumps to a window or screen edge.
-- `mouse position --action=save` remembers positions and labels them later.
+- `[hints] grid_style = "bisect"` makes `mouse grid` halve the screen instead of a fixed grid.
+- `mouse screens` (`gm`) jumps to any display, and Shift-arrows inside `mouse grid` snap the pointer to an edge.
 
 ## Moving from Scoot
 

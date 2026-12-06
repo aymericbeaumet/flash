@@ -2,11 +2,10 @@
   "id": "screenshot",
   "name": "Screenshot",
   "version": "0.1.0",
-  "description": "Capture the screen or the focused window to the clipboard, without a click.",
+  "description": "Capture the screen, the focused window, or a selected region to the clipboard.",
+  "detect": "universal",
   "sandbox": false,
-  "exec": [
-    "./flash-plugin-screenshot"
-  ],
+  "binary": "flash-plugin-screenshot",
   "capabilities": [
     "app_control"
   ],
@@ -17,12 +16,79 @@
     {
       "command": "screenshot",
       "subcommand": "screen",
-      "description": "Copy a capture of every display to the clipboard"
+      "description": "Copy a capture of every display to the clipboard",
+      "args": [
+        {
+          "name": "delay",
+          "type": "integer",
+          "min": 0,
+          "max": 60,
+          "description": "Seconds to wait before capturing (0–60)"
+        },
+        {
+          "name": "cursor",
+          "type": "flag",
+          "description": "Include the mouse cursor in the capture"
+        },
+        {
+          "name": "sound",
+          "type": "flag",
+          "description": "Play the shutter sound instead of capturing silently"
+        }
+      ]
     },
     {
       "command": "screenshot",
       "subcommand": "window",
-      "description": "Copy a capture of the focused window to the clipboard"
+      "description": "Copy a capture of the focused window to the clipboard",
+      "args": [
+        {
+          "name": "delay",
+          "type": "integer",
+          "min": 0,
+          "max": 60,
+          "description": "Seconds to wait before capturing (0–60)"
+        },
+        {
+          "name": "cursor",
+          "type": "flag",
+          "description": "Include the mouse cursor in the capture"
+        },
+        {
+          "name": "shadow",
+          "type": "flag",
+          "description": "Keep the window drop shadow (default omits it)"
+        },
+        {
+          "name": "sound",
+          "type": "flag",
+          "description": "Play the shutter sound instead of capturing silently"
+        }
+      ]
+    },
+    {
+      "command": "screenshot",
+      "subcommand": "region",
+      "description": "Interactively select a region and copy it to the clipboard",
+      "args": [
+        {
+          "name": "delay",
+          "type": "integer",
+          "min": 0,
+          "max": 60,
+          "description": "Seconds to wait before capturing (0–60)"
+        },
+        {
+          "name": "cursor",
+          "type": "flag",
+          "description": "Include the mouse cursor in the capture"
+        },
+        {
+          "name": "sound",
+          "type": "flag",
+          "description": "Play the shutter sound instead of capturing silently"
+        }
+      ]
     }
   ],
   "help": {
@@ -30,8 +96,8 @@
       {
         "name": "screenshot",
         "title": "Screenshot",
-        "summary": "Capture the screen or the focused window to the clipboard.",
-        "body": "# Screenshot\n\nTwo captures, both to the clipboard, neither needing a click.\n\n- `:screenshot screen` - every display\n- `:screenshot window` - the focused window\n\nApple's `screencapture` does the work and writes straight to the clipboard, so no image data passes through Flash and the captures do not depend on the macOS Screenshot shortcuts being enabled or unchanged. It does need Flash to hold Screen Recording in System Settings > Privacy & Security; macOS asks the first time, and until it is granted both captures fail with `could not create image from display`.\n\nThe window capture names the focused window by its WindowServer id, which is why it never opens a picker.\n\n`flash screenshot screen` and `flash screenshot window` run them, and so does a mapping such as `[\"flash\", \"screenshot\", \"window\"]`.\n"
+        "summary": "Capture the screen, the focused window, or a selected region to the clipboard.",
+        "body": "# Screenshot\n\nThree captures, all straight to the clipboard:\n\n- `:screenshot screen` - every display\n- `:screenshot window` - the focused window (without drop shadow by default)\n- `:screenshot region` - interactive region selection\n\nOptional flags:\n\n- `--delay=<0..60>` - wait N seconds before capturing (`-T<n>`)\n- `--cursor` - include the mouse cursor (`-C`)\n- `--shadow` - keep the window drop shadow on `window` (omits `-o`)\n- `--sound` - play the capture sound (omits `-x`)\n\nApple's `screencapture` does the work and writes straight to the clipboard, so no image data passes through Flash and the captures do not depend on the macOS Screenshot shortcuts being enabled or unchanged. It does need Flash to hold Screen Recording in System Settings > Privacy & Security; macOS asks the first time, and until it is granted captures fail with `could not create image from display`.\n\nThe window capture names the focused window by its WindowServer id, which is why it never opens a picker.\n"
       }
     ]
   }

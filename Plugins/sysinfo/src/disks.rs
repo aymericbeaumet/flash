@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use flash_plugin::status::{bytes_iec, percent2, rate_iec, sparkline_padded, sparkline_scaled};
+use flash_plugin::status::{
+    StatusValue, bytes_iec, percent2, rate_iec, sparkline_padded, sparkline_scaled,
+};
 use flash_plugin::{
-    Color, Context, History, Markup, ObservedCadences, PerformResponse, PollPriority, Preview,
-    Published, RefreshGate, StatusValue,
+    Color, Context, History, LogLevel, Markup, ObservedCadences, PerformOutcome, Preview,
+    Published, RefreshGate, TimerPriority,
 };
 
 use crate::common::{HISTORY_SAMPLES, first_failure, lock, plain, whole_rate};
@@ -221,7 +223,7 @@ impl Disks {
         // `Normal`: rates on screen, but sampled every three seconds, where a
         // tenth of a second of slack is invisible.
         self.cadences
-            .interval(ctx, ACTIVITY_POLL, PollPriority::Normal, move |ctx| {
+            .every(ctx, ACTIVITY_POLL, TimerPriority::Normal, move |ctx| {
                 let collector = collector.clone();
                 async move {
                     refresh_disks(&ctx, &collector, false).await;
@@ -254,7 +256,7 @@ impl Disks {
 
     /// The details; unobserved, nothing samples between commands, so it
     /// samples first.
-    pub(crate) async fn show(&self, ctx: &Context) -> PerformResponse {
+    pub(crate) async fn show(&self, ctx: &Context) -> PerformOutcome {
         if !self.cadences.observed() {
             self.refresh(ctx).await;
         }
@@ -305,20 +307,16 @@ async fn refresh_disks_locked(ctx: &Context, state: &Mutex<DiskState>, force_cap
                 .is_none_or(|last| last.elapsed() >= CAPACITY_POLL)
     };
 
-    // Both reads are in-process: the I/O counters from the IOKit registry
-    // (what `ioreg` prints), capacity from the mount table (what `df -l`
-    // lists). `statfs` touches every local file system, so it runs off the
-    // plugin's executor.
-    let parsed_io = sys::block_storage_statistics()
-        .ok()
-        .and_then(|drivers| block_storage_snapshot(&drivers));
+    let storage = sys::storage_sample(ctx, capacity_due).await;
     let io_sampled_at = Instant::now();
+    let parsed_io = storage
+        .as_ref()
+        .and_then(|(drivers, _)| block_storage_snapshot(drivers));
     let parsed_capacity = if capacity_due {
-        tokio::task::spawn_blocking(sys::local_volumes)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .and_then(|volumes| capacity_snapshot(&volumes))
+        storage
+            .as_ref()
+            .and_then(|(_, volumes)| volumes.as_deref())
+            .and_then(capacity_snapshot)
     } else {
         None
     };
@@ -347,18 +345,21 @@ async fn refresh_disks_locked(ctx: &Context, state: &Mutex<DiskState>, force_cap
     };
 
     if log_io_failure {
-        ctx.log("warn", "[sysinfo] disk I/O Registry collection failed");
+        ctx.log(
+            LogLevel::Warn,
+            "[sysinfo] disk I/O Registry collection failed",
+        );
     }
     if log_capacity_failure {
-        ctx.log("warn", "[sysinfo] disk capacity collection failed");
+        ctx.log(LogLevel::Warn, "[sysinfo] disk capacity collection failed");
     }
     publish_status(ctx, &mut lock(state));
 }
 
-fn current_response(state: &DiskState) -> PerformResponse {
+fn current_response(state: &DiskState) -> PerformOutcome {
     match render_preview(state) {
-        Some(preview) => PerformResponse::ok().message(preview.render_plain()),
-        None => PerformResponse::fail("disk metrics are not available yet"),
+        Some(preview) => PerformOutcome::ok().message(preview.render_plain()),
+        None => PerformOutcome::fail("disk metrics are not available yet"),
     }
 }
 
@@ -624,7 +625,14 @@ fn render_preview(state: &DiskState) -> Option<Preview> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flash_plugin::testing::Harness;
+    use flash_plugin::testing::TestHarness;
+
+    fn status_text(value: &flash_plugin::StatusValue) -> &str {
+        match value {
+            flash_plugin::StatusValue::Text { value } => value.as_str(),
+            other => panic!("expected text status, got {other:?}"),
+        }
+    }
 
     fn startup(percent: u8) -> Volume {
         Volume {
@@ -973,25 +981,6 @@ mod tests {
         );
     }
 
-    /// Tolerant of the host: the startup volume is always local.
-    #[tokio::test]
-    async fn capacity_reads_this_macs_startup_volume() {
-        let volumes = tokio::task::spawn_blocking(sys::local_volumes)
-            .await
-            .unwrap()
-            .expect("mount table");
-        let startup = capacity_snapshot(&volumes).expect("capacity");
-        let primary = startup.primary().expect("startup volume");
-        assert_eq!(
-            (primary.name.as_str(), primary.mount.as_str()),
-            ("Startup", "/")
-        );
-        assert!(
-            primary.total > 0 && primary.used <= primary.total,
-            "{primary:?}"
-        );
-    }
-
     #[test]
     fn mount_filter_rejects_hidden_and_nested_mounts() {
         assert!(is_visible_mount("/"));
@@ -1058,7 +1047,7 @@ Free          100 KiB"
 
     #[test]
     fn identical_rendered_status_is_published_once() {
-        let mut harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let ctx = harness.context();
         let mut state = DiskState {
             capacity: Some(CapacitySnapshot {
@@ -1071,24 +1060,28 @@ Free          100 KiB"
         publish_status(&ctx, &mut state);
         let frames = harness.drain_status();
         assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0]["disks_label"], "90%");
-        assert!(frames[0]["disks_summary"].starts_with("#[popup=inline:"));
+        assert_eq!(status_text(&frames[0]["disks_label"]), "90%");
+        assert!(status_text(&frames[0]["disks_summary"]).starts_with("#[popup=inline:"));
         assert!(
-            frames[0]["disks_summary"]
+            status_text(&frames[0]["disks_summary"])
                 .ends_with("]#[fg=#EBCB8B]DSK#[default] #[fg=colour245]90%#[default]#[nopopup]")
         );
         assert_eq!(
-            frames[0]["disks_details"],
+            status_text(&frames[0]["disks_details"]),
             render_preview(&state).unwrap().render().as_str()
         );
-        assert_eq!(frames[0]["disks_percent"], "90");
+        assert_eq!(status_text(&frames[0]["disks_percent"]), "90");
         for rate in [
             "disks_read_bps",
             "disks_write_bps",
             "disks_read",
             "disks_write",
         ] {
-            assert_eq!(frames[0][rate], "", "no rate yet clears {rate}");
+            assert_eq!(
+                status_text(&frames[0][rate]),
+                "",
+                "no rate yet clears {rate}"
+            );
         }
 
         state.capacity = Some(CapacitySnapshot {
@@ -1106,7 +1099,7 @@ Free          100 KiB"
     /// nothing samples (a command samples first).
     #[tokio::test]
     async fn a_volume_change_rereads_the_mount_set_only_while_observed() {
-        let harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let disks = Disks::default();
         let attempted = Instant::now();
         *disks.state() = DiskState {
@@ -1121,6 +1114,12 @@ Free          100 KiB"
 
         disks.cadences.observe(&["summary".to_string()]);
         disks.volumes_changed(&harness.context());
+        let (id, method, params) = harness
+            .next_host_call()
+            .await
+            .expect("host.hardware storage call");
+        assert_eq!(method, flash_plugin::MethodTag::HostHardware);
+        sys::test_support::reply_fake_hardware(&harness, id, &params);
         tokio::time::timeout(Duration::from_secs(5), async {
             while disks.state().last_capacity_attempt == Some(attempted) {
                 tokio::time::sleep(Duration::from_millis(5)).await;

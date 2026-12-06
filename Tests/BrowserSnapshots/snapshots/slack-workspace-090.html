@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>slack-workspace-090</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1d1c1d; background: #fff; display: flex; height: 100vh; overflow: hidden; }
+.portal-layer { position: fixed; inset: 0; pointer-events: none; z-index: 900; }
+.rail { width: 70px; background: #3f0e40; color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 10px 8px; position: relative; flex-shrink: 0; }
+.rail-overlay { position: absolute; inset: 0; pointer-events: none; }
+.rail-stack { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.rail-item { width: 44px; height: 44px; border-radius: 10px; background: rgba(255,255,255,0.16); color: #fff; border: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: 600; }
+.rail-item[aria-selected="true"] { background: rgba(255,255,255,0.34); }
+.sidebar { width: 250px; background: #f6f4f7; border-right: 1px solid #ddd; display: flex; flex-direction: column; padding: 10px; gap: 10px; overflow: auto; flex-shrink: 0; }
+.sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tree-row, .option-row { padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.tree-row:hover, .option-row:hover { background: #e8e1eb; }
+.content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.channel-header { padding: 10px 16px; border-bottom: 1px solid #e2e2e2; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tabs { display: flex; gap: 8px; padding: 6px 16px; border-bottom: 1px solid #ececec; }
+.tab-btn { padding: 4px 10px; border-radius: 6px; border: 1px solid #d4d4d8; cursor: pointer; }
+.account-menu { display: flex; gap: 8px; padding: 6px 16px; border-bottom: 1px solid #ececec; background: #fafafa; flex-wrap: wrap; }
+.menu-item { padding: 4px 10px; border-radius: 4px; border: 1px solid #d4d4d8; cursor: pointer; }
+.feed { flex: 1; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.msg { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; }
+.msg-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+.msg-actions { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.reaction { padding: 2px 8px; border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; cursor: pointer; }
+.composer { border-top: 1px solid #e2e2e2; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+.editor { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; min-height: 40px; }
+.composer-bar { display: flex; gap: 8px; align-items: center; }
+a { color: #0b63ce; text-decoration: none; }
+</style>
+</head>
+<body>
+  <div class="portal-layer" aria-hidden="true"></div>
+
+  <!-- Leftmost Slack workspace / account switcher rail -->
+  <nav class="rail" aria-label="Workspaces and account navigation">
+    <div class="rail-overlay" aria-hidden="true"></div>
+    <div class="rail-stack" role="tablist" aria-label="Slack accounts">
+      <div class="rail-item" role="tab" tabindex="0" aria-selected="true" aria-label="Workspace Acme">AC</div>
+      <div class="rail-item" role="tab" tabindex="-1" aria-selected="false" aria-label="Workspace Beta">BE</div>
+      <div class="rail-item" role="tab" tabindex="-1" aria-selected="false" aria-label="Workspace Core">CO</div>
+      <div class="rail-item" role="tab" tabindex="-1" aria-selected="false" aria-label="Home tab">Hm</div>
+      <div class="rail-item" role="tab" tabindex="-1" aria-selected="false" aria-label="DMs tab">DM</div>
+      <div class="rail-item" role="tab" tabindex="-1" aria-selected="false" aria-label="Activity tab">Ac</div>
+    </div>
+    <div class="rail-stack" role="toolbar" aria-label="Account controls">
+      <button type="button" class="rail-item" aria-haspopup="menu" aria-label="Create new">+</button>
+      <button type="button" class="rail-item" aria-label="Sign in another account">Sw</button>
+      <button type="button" class="rail-item" aria-haspopup="menu" aria-label="User profile account">Me</button>
+    </div>
+  </nav>
+
+  <!-- Sidebar: channel & DM ARIA tree + quick account switcher listbox -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <button type="button" aria-haspopup="menu">Acme Corp</button>
+      <button type="button" aria-label="New message">Compose</button>
+    </div>
+
+    <div role="tree" aria-label="Channels and direct messages">
+      <div class="tree-row" role="treeitem" tabindex="0" aria-expanded="true">Starred</div>
+      <div class="tree-row" role="treeitem" tabindex="-1"># announcements</div>
+      <div class="tree-row" role="treeitem" tabindex="-1"># engineering</div>
+      <div class="tree-row" role="treeitem" tabindex="-1"># incidents</div>
+      <div class="tree-row" role="treeitem" tabindex="-1">DM Ada Lovelace</div>
+      <div class="tree-row" role="treeitem" tabindex="-1">DM Grace Hopper</div>
+    </div>
+
+    <div role="listbox" aria-label="Switch account workspace">
+      <div class="option-row" role="option" tabindex="0" aria-selected="true">Acme Primary</div>
+      <div class="option-row" role="option" tabindex="-1" aria-selected="false">Beta Sandbox</div>
+      <div class="option-row" role="option" tabindex="-1" aria-selected="false">Core Staging</div>
+    </div>
+  </aside>
+
+  <!-- Main workspace pane -->
+  <main class="content">
+    <header class="channel-header">
+      <div>
+        <button type="button" aria-haspopup="dialog"># engineering</button>
+        <input type="search" aria-label="Search workspace" placeholder="Search Acme Corp">
+      </div>
+      <div>
+        <div class="tab-btn" role="switch" tabindex="0" aria-checked="false" style="display:inline-block">Huddle</div>
+        <button type="button">Members 24</button>
+      </div>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="Channel views">
+      <div class="tab-btn" role="tab" tabindex="0" aria-selected="true">Messages</div>
+      <div class="tab-btn" role="tab" tabindex="-1" aria-selected="false">Files</div>
+      <div class="tab-btn" role="tab" tabindex="-1" aria-selected="false">Canvas</div>
+      <button type="button" aria-label="Add tab">+ Tab</button>
+    </div>
+
+    <div class="account-menu" role="menu" aria-label="Account menu">
+      <div class="menu-item" role="menuitem" tabindex="-1">Switch workspace</div>
+      <div class="menu-item" role="menuitemcheckbox" aria-checked="true" tabindex="-1">Pause notifications</div>
+      <div class="menu-item" role="menuitemradio" aria-checked="false" tabindex="-1">Set yourself as away</div>
+      <div class="menu-item" role="menuitem">Account preferences</div>
+    </div>
+
+    <section class="feed" aria-label="Messages">
+      <div class="virtual-list">
+        <div class="virtual-inner">
+          <div class="virtual-row">
+            <article class="msg">
+              <div class="msg-head">
+                <button type="button">Ada Lovelace</button>
+                <a href="#msg-101">10:14 AM</a>
+              </div>
+              <p>Review the <a href="#pr-42">release checklist</a> and <a href="#runbook">deploy runbook</a>.</p>
+              <div class="msg-actions">
+                <button type="button" class="reaction" aria-pressed="true">+1 4</button>
+                <button type="button" class="reaction" aria-pressed="false">eyes 2</button>
+                <div class="reaction" onclick="void(0)">Reply in thread</div>
+                <div class="reaction" role="combobox" tabindex="0" aria-expanded="false">Status: Ready</div>
+              </div>
+            </article>
+          </div>
+          <div class="virtual-row">
+            <article class="msg">
+              <div class="msg-head">
+                <button type="button">Grace Hopper</button>
+                <a href="#msg-102">10:18 AM</a>
+              </div>
+              <p>Updated <a href="#dash-9">latency dashboard</a> with the new build.</p>
+              <div class="msg-actions">
+                <span class="reaction" onclick="void(0)">Bookmark message</span>
+                <div class="reaction" role="button">More actions</div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="composer">
+      <div class="editor" contenteditable="true" role="textbox" aria-label="Message #engineering">Draft update</div>
+      <div class="composer-bar">
+        <button type="button">Bold</button>
+        <button type="button">Code</button>
+        <button type="button">Attach</button>
+        <button type="button" disabled>Disabled Send</button>
+        <button type="button">Send now</button>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,16 +1,19 @@
 # Flash and Spotlight
 
 Spotlight is the launcher every Mac already has, and macOS 26 Tahoe made it
-far more than a launcher. Command-Space now opens four views, Applications,
-Files, Actions and Clipboard (Command-1 to Command-4); hundreds of system
-and app actions run from the search field with their fields filled in
-place (send a message, start a timer, remove an image's background, run a
-Shortcut, choose an app's menu item); Quick Keys turn a few letters such as
-`ft` into an action; and the Clipboard view keeps what you copied for 30
-minutes, 8 hours or 7 days, a choice macOS 26.1 added. macOS 27 Golden Gate,
-released in September 2026 for Apple silicon Macs, brought the new Siri into
-the same search field to answer questions and act in apps, and indexes
-shortcuts and actions faster.
+far more than a launcher.
+
+Command-Space now opens four views, Applications, Files, Actions and Clipboard
+(Command-1 to Command-4); hundreds of system and app actions run from the
+search field with their fields filled in place (send a message, start a timer,
+remove an image's background, run a Shortcut, choose an app's menu item);
+Quick Keys turn a few letters such as `ft` into an action; and the Clipboard
+view keeps what you copied for 30 minutes, 8 hours or 7 days, a choice macOS
+26.1 added.
+
+macOS 27 Golden Gate, released in September 2026 for Apple silicon Macs,
+brought the new Siri into the same search field to answer questions and act in
+apps, and indexes shortcuts and actions faster.
 
 Flash does not replace Spotlight; its own file search runs on Spotlight's
 index. What it adds is a flashlight for what is open on screen, and hints
@@ -90,7 +93,7 @@ pages of their own.
 | Quick Keys (`ft Ashley`) | `[flashlight.aliases]` for a word in the bar, or a NORMAL sequence such as `"<leader>s"` bound to the command |
 | Calculations and conversions | The `answers` plugin |
 | Results from Apps | `[flashlight] ignored_apps` and `app_directories` for apps; `@` types for the rest |
-| Clipboard history duration | `[clipboard] history_size`, a number of entries |
+| Clipboard history duration | `[plugins.clipboard] history_size`, a number of entries |
 | Siri requests, App Intents actions | Not available |
 
 ```toml
@@ -113,11 +116,12 @@ pages of their own.
 
 Most people should keep both. Leave Command-Space to Spotlight for files by
 content, App Intents actions and Siri, and give Flash a chord of its own for
-the flashlight; the two never compete for a key. Flash's `!f` asks
-Spotlight's index, so a folder excluded under Search Privacy in Settings ›
-Spotlight is hidden from both. If Flash's clipboard history now does the
-job, turn off Results from Clipboard in Settings › Spotlight, or keep it to
-30 minutes, so your copies are kept in one place.
+the flashlight; the two never compete for a key.
+
+Flash's `!f` asks Spotlight's index, so a folder excluded under Search Privacy
+in Settings › Spotlight is hidden from both. If Flash's clipboard history now
+does the job, turn off Results from Clipboard in Settings › Spotlight, or keep
+it to 30 minutes, so your copies are kept in one place.
 
 *Checked 2026-10-23 against Apple's guides on
 [actions and Quick Keys](https://support.apple.com/guide/mac-help/take-actions-and-shortcuts-in-spotlight-mchl4953dfeb/mac),

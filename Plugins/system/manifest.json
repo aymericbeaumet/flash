@@ -1,10 +1,12 @@
 {
   "id": "system",
   "name": "System",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Lock the screen, sleep the Mac or its displays, restart, shut down, log out, empty the Trash, toggle dark mode and start the screen saver: `screen lock`, `system sleep`, `display sleep`, `system restart`, `system shutdown`, `system logout`, `trash empty`, `appearance toggle` and `screensaver start`, and the same actions as `@system` rows in the flashlight.",
-  "exec": [
-    "./flash-plugin-system"
+  "detect": "universal",
+  "binary": "flash-plugin-system",
+  "capabilities": [
+    "system_actions"
   ],
   "commands": [
     {
@@ -64,7 +66,22 @@
       "live": "per_scope"
     }
   ],
-  "capabilities": [
-    "system_actions"
+  "modules": [
+    {
+      "id": "system",
+      "on_source": ["system.actions"],
+      "on_command": [
+        "screen lock",
+        "system sleep",
+        "display sleep",
+        "system restart",
+        "system shutdown",
+        "system logout",
+        "trash empty",
+        "appearance toggle",
+        "screensaver start"
+      ],
+      "idle_ttl_ms": 60000
+    }
   ]
 }

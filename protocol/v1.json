@@ -1,0 +1,2402 @@
+{
+  "$comment": "Machine-readable Flash Plugin Protocol v1 specification — the single source of truth for framing, 16-byte binary headers, direct binary encoding, RPC methods, keyed state store, dynamic event subscriptions, pre-gated diagnostics, typed payloads, deadlines, quotas, transport limits, capabilities, host events, and error strings. Scripts/generate-protocol.py compiles this file into protocol/ir.json and idiomatic safe Swift and Rust zero-AST binary bindings.",
+  "schema_version": 1,
+  "protocol_version": 1,
+  "transport": {
+    "primary": "unix_socket",
+    "socket_domain": "AF_UNIX",
+    "socket_type": "SOCK_STREAM",
+    "env_sock_var": "FLASH_PLUGIN_SOCK",
+    "header_bytes": 16,
+    "header_layout": "[u32 LE payload_len][u16 LE flags][u8 frame_kind][u8 method_tag][u64 LE call_id]",
+    "min_payload_bytes": 0,
+    "frame_bytes": 10485760,
+    "max_nesting_depth": 64,
+    "shutdown_signal": "shutdown_wr_eof",
+    "frame_kinds": {
+      "call": 1,
+      "reply_ok": 2,
+      "reply_unhandled": 3,
+      "reply_error": 4,
+      "cancel": 5,
+      "state_set": 6,
+      "state_patch": 7,
+      "sub": 8,
+      "event": 9,
+      "log": 10
+    },
+    "id_semantics": "Positive monotonic uint64 integers per sender for call/reply/cancel (0 for state_set/state_patch/sub/event/log). Host and plugin counters are independent and may overlap. Every call receives at most one reply; cancel requests cooperative abandonment of an in-flight call on the same sender id space. Unknown reply or cancel ids are ignored."
+  },
+  "primitives": {
+    "rpc": {
+      "frames": ["call", "cancel", "reply_ok", "reply_unhandled", "reply_error"],
+      "description": "Bidirectional cancelable RPC over a fixed 16-byte binary header with typed u8 method tags and direct zero-AST binary payloads."
+    },
+    "state": {
+      "frames": ["state_set", "state_patch"],
+      "keys": {
+        "catalog_prefix": "catalog:",
+        "status": "status",
+        "timers": "timers"
+      },
+      "description": "Typed Plugin->Host state store. state_set performs atomic full replacement for catalog, status, timers, or raw keys; state_patch applies incremental upsert/remove item deltas to a catalog source."
+    },
+    "events": {
+      "frames": ["sub", "event"],
+      "description": "Dynamic host-filtered event subscriptions. A plugin replaces its active filter rules with sub; the host delivers matching events and poll ticks via event."
+    },
+    "diagnostics": {
+      "frames": ["log"],
+      "description": "Pre-gated structured diagnostics. The host communicates its active log_level in plugin.mount and core:log_level.changed; plugins check that level atomically before serializing or emitting a log frame."
+    }
+  },
+  "deadlines_ms": {
+    "startup": 5000,
+    "query": 50,
+    "hints": 500,
+    "text_grid": 500,
+    "search": 1000,
+    "perform": 10000,
+    "ping": 10000,
+    "idle_before_ping": 60000,
+    "shutdown_grace": 1000,
+    "snapshot": 200,
+    "doctor": 2000
+  },
+  "methods": {
+    "host_to_plugin": {
+      "plugin.mount": {
+        "tag": 1,
+        "params": "PluginMountParams",
+        "reply": "PluginMountReply",
+        "deadline": "startup",
+        "cancelable": false,
+        "doc": "First and once-only request after connection establishment. Receives protocol_version, initial log_level, optional config, optional reload snapshot, and optional host context; returns ok, protocol_version, and the plugin id."
+      },
+      "ping": {
+        "tag": 2,
+        "params": "PingParams",
+        "reply": "PingReply",
+        "deadline": "ping",
+        "cancelable": false,
+        "doc": "Idle liveness probe sent only after idle_before_ping ms of inbound silence with no request in flight."
+      },
+      "items.query": {
+        "tag": 3,
+        "params": "ItemsQueryParams",
+        "reply": "ItemsQueryReply",
+        "deadline": "query",
+        "live_deadline": "search",
+        "cancelable": true,
+        "doc": "Unified query method. Omitted source runs the synchronous CPU-only per-keystroke evaluator (query deadline); named source queries a live source (search deadline)."
+      },
+      "hints.collect": {
+        "tag": 4,
+        "params": "HintsCollectParams",
+        "reply": "HintsCollectReply",
+        "deadline": "hints",
+        "cancelable": true,
+        "doc": "Live hint target collection for the focused app window in NSScreen coordinates."
+      },
+      "hints.text_grid": {
+        "tag": 5,
+        "params": "HintsTextGridParams",
+        "reply": "HintsTextGridReply",
+        "deadline": "text_grid",
+        "cancelable": true,
+        "doc": "Live cell-grid text capture for letter search in apps without Accessibility text. Returns reply_unhandled when no grid applies."
+      },
+      "hints.validate": {
+        "tag": 6,
+        "params": "HintsValidateParams",
+        "reply": "HintsValidateReply",
+        "deadline": "hints",
+        "cancelable": true,
+        "doc": "Fast commit-time single-target revalidation. Returns reply_unhandled to fall back to hints.collect."
+      },
+      "perform": {
+        "tag": 7,
+        "params": "PerformParams",
+        "reply": "PerformReply",
+        "deadline": "perform",
+        "cancelable": true,
+        "doc": "Unified effect execution for resolve, command, and navigate. Reply outcome distinguishes reply_ok (performed), reply_unhandled (host may fall back), and reply_error (mine-but-broke, no fallback)."
+      },
+      "plugin.snapshot": {
+        "tag": 8,
+        "params": "PluginSnapshotParams",
+        "reply": "PluginSnapshotReply",
+        "deadline": "snapshot",
+        "cancelable": true,
+        "doc": "Export bounded opaque binary state (<= 256 KiB) immediately before blue-green reload."
+      },
+      "doctor.check": {
+        "tag": 9,
+        "params": "DoctorCheckParams",
+        "reply": "DoctorCheckReply",
+        "deadline": "doctor",
+        "cancelable": true,
+        "doc": "Self-diagnostic check integrated into flash resident doctor."
+      },
+      "service.call": {
+        "tag": 10,
+        "params": "ServiceCallParams",
+        "reply": "ServiceCallReply",
+        "deadline": "perform",
+        "cancelable": true,
+        "doc": "Host-mediated plugin-to-plugin service invocation carrying raw binary payload and CallContext."
+      }
+    },
+    "plugin_to_host": {
+      "host.open": {
+        "tag": 64,
+        "capability": "open",
+        "params": "HostOpenParams",
+        "reply": "HostOpenReply",
+        "doc": "Open an allowlisted non-file URL or activate/launch an application by bundle identifier."
+      },
+      "host.fetch": {
+        "tag": 65,
+        "capability": "network_fetch",
+        "params": "HostFetchParams",
+        "reply": "HostFetchReply",
+        "doc": "Perform an allowlisted HTTPS (or loopback HTTP with fetch_loopback) GET or POST in the host. Returns raw bytes directly."
+      },
+      "host.app": {
+        "tag": 66,
+        "capability": "app_control",
+        "params": "HostAppParams",
+        "reply": "any",
+        "operations": [
+          "activate",
+          "focused",
+          "post_keys",
+          "running",
+          "installed",
+          "launch",
+          "running_all",
+          "hide",
+          "unhide",
+          "launch_query"
+        ],
+        "doc": "Focused app inspection, activation, lookup, listing, hide/unhide, launch, and synthesized key chords."
+      },
+      "host.ax": {
+        "tag": 67,
+        "capability": "accessibility",
+        "params": "HostAxParams",
+        "reply": "any",
+        "operations": ["snapshot", "perform", "set", "select_child"],
+        "doc": "Host-brokered Accessibility tree snapshot (columnar parallel arrays) and handle operations (snapshot -> AxColumnarSnapshot, perform/set/select_child -> OkReply)."
+      },
+      "host.ae": {
+        "tag": 68,
+        "capability": "apple_events",
+        "params": "HostAeParams",
+        "reply": "HostAeReply",
+        "operations": [
+          "browser_tabs",
+          "browser_select",
+          "browser_tab_index",
+          "browser_tab_move",
+          "shortcuts_list",
+          "shortcut_run",
+          "chat_submit",
+          "media_now_playing"
+        ],
+        "doc": "Typed host-owned Apple Events templates scoped to manifest apple_events_targets."
+      },
+      "host.wifi": {
+        "tag": 69,
+        "capability": "wifi_info",
+        "params": "HostWifiParams",
+        "reply": "HostWifiReply",
+        "doc": "Read active Wi-Fi interface metadata from CoreWLAN."
+      },
+      "host.power": {
+        "tag": 70,
+        "capability": "power_assertions",
+        "params": "HostPowerParams",
+        "reply": "any",
+        "operations": ["acquire", "release"],
+        "doc": "Acquire or release IOKit keep-awake power assertions owned by the host for this plugin's lifetime (acquire -> HostPowerAcquireReply, release -> OkReply)."
+      },
+      "host.process_table": {
+        "tag": 71,
+        "capability": "process_table",
+        "params": "HostProcessTableParams",
+        "reply": "any",
+        "operations": ["parents", "list", "tree"],
+        "doc": "Read process parent tree or process resource snapshots via host libproc without exposing arguments or environment (parents -> HostProcessParentsReply, list/tree -> HostProcessSnapshotReply)."
+      },
+      "host.hardware": {
+        "tag": 72,
+        "capability": "hardware_metrics",
+        "params": "HostHardwareParams",
+        "reply": "any",
+        "operations": ["cpu", "gpu", "memory", "storage", "interfaces", "routes", "power"],
+        "doc": "Read macOS hardware and system telemetry counters from the host (cpu, gpu, memory, storage, interfaces, routes, power)."
+      },
+      "host.service_call": {
+        "tag": 73,
+        "capability": null,
+        "params": "HostServiceCallParams",
+        "reply": "ServiceCallReply",
+        "doc": "Invoke a declared peer plugin service mediated by the host ServiceRegistry."
+      },
+      "host.emit": {
+        "tag": 74,
+        "capability": null,
+        "params": "HostEmitParams",
+        "reply": "OkReply",
+        "doc": "Emit a scoped <plugin>:<event> notification onto the host EventBus."
+      },
+      "host.status_read": {
+        "tag": 75,
+        "capability": null,
+        "params": "HostStatusReadParams",
+        "reply": "HostStatusReadReply",
+        "doc": "Read a live status bar variable from the host status snapshot without waking its owner."
+      },
+      "host.input": {
+        "tag": 76,
+        "capability": "input_paste",
+        "params": "HostInputParams",
+        "reply": "OkReply",
+        "operations": ["borrow_paste_and_submit"],
+        "doc": "Deliver user-initiated text into a non-sensitive desktop app composer by borrowing NSPasteboard (saving and restoring prior clipboard contents atomically)."
+      },
+      "host.system": {
+        "tag": 77,
+        "capability": "system_actions",
+        "params": "HostSystemParams",
+        "reply": "OkReply",
+        "doc": "Execute a named host-owned macOS system action (lock_screen, sleep, display_sleep, restart, shutdown, logout, empty_trash, toggle_appearance, screensaver). Destructive actions require a confirmed perform in flight."
+      },
+      "host.audio": {
+        "tag": 78,
+        "capability": "audio_devices",
+        "params": "HostAudioParams",
+        "reply": "any",
+        "operations": ["step_volume", "toggle_mute", "output_volume", "list", "select"],
+        "doc": "Control CoreAudio output volume/mute and list or select input/output devices through host-owned CoreAudioDevices."
+      },
+      "host.app_items": {
+        "tag": 79,
+        "capability": "app_items",
+        "params": "HostAppItemsParams",
+        "reply": "any",
+        "operations": ["access", "request_access", "list", "show"],
+        "doc": "Read and show Apple Notes, Reminders, or Contacts items scoped to the plugin's declared app_items_kinds through host-owned TCC providers."
+      },
+      "host.calendar": {
+        "tag": 80,
+        "capability": "calendar",
+        "params": "HostCalendarParams",
+        "reply": "any",
+        "operations": ["access", "request_access", "list"],
+        "doc": "Read EventKit calendar events (with raw notes stripped to URL runs only) through host-owned HostCalendarEvents."
+      },
+      "host.process_signal": {
+        "tag": 81,
+        "capability": "process_signal",
+        "params": "HostProcessSignalParams",
+        "reply": "HostProcessSignalReply",
+        "doc": "Send SIGTERM or SIGKILL to one or more verified non-system, non-Flash processes under a single confirmed perform."
+      },
+      "host.clipboard": {
+        "tag": 82,
+        "capability": "clipboard_write",
+        "params": "HostClipboardParams",
+        "reply": "OkReply",
+        "operations": ["write"],
+        "doc": "Write a clipboard history entry back to NSPasteboard (optionally as plain text and optionally pasting into the target app) with host-owned image loading and sensitive-target checks."
+      },
+      "host.windows": {
+        "tag": 83,
+        "capability": "windows",
+        "params": "HostWindowsParams",
+        "reply": "any",
+        "operations": [
+          "screens",
+          "list",
+          "focused",
+          "apply_batch",
+          "raise",
+          "place_app_window",
+          "set_managed",
+          "window_rules"
+        ],
+        "doc": "Host-owned window geometry, screen topology, window-rule access, batch frame moves/parks (with automatic crash-safe unpark), raising, and scratchpad placement in global NSScreen coordinates."
+      },
+      "host.navigate": {
+        "tag": 84,
+        "capability": "open",
+        "params": "HostNavigateParams",
+        "reply": "HostNavigateReply",
+        "doc": "Restore navigation to a registered source URL (such as tmux:// or a browser tab URL) through the host SourceRegistry."
+      },
+      "host.notify": {
+        "tag": 85,
+        "capability": "notify",
+        "params": "HostNotifyParams",
+        "reply": "OkReply",
+        "operations": ["send", "clear"],
+        "doc": "Post or clear native macOS Notification Center alerts through host-owned Notifications."
+      },
+      "host.alert": {
+        "tag": 86,
+        "capability": "status_alert",
+        "params": "HostAlertParams",
+        "reply": "OkReply",
+        "doc": "Show a centred Flash StatusAlert, deferring while an interactive confirmation owns the alert."
+      },
+      "host.command": {
+        "tag": 87,
+        "capability": "host_command",
+        "params": "HostCommandParams",
+        "reply": "HostCommandReply",
+        "doc": "Execute an allowlisted typed Flash verb argv in-process, rejecting shell commands, quit, config reload, startup run, and confirmation-gated destructive verbs."
+      },
+      "host.status_eval": {
+        "tag": 88,
+        "capability": "status_eval",
+        "params": "HostStatusEvalParams",
+        "reply": "HostStatusEvalReply",
+        "doc": "Batch-evaluate status-format templates against the host StatusBarController context and return trimmed plain-text strings."
+      }
+    }
+  },
+  "capabilities": [
+    "accessibility",
+    "app_control",
+    "app_items",
+    "apple_events",
+    "audio_devices",
+    "calendar",
+    "clipboard_read",
+    "clipboard_write",
+    "fetch_loopback",
+    "hardware_metrics",
+    "host_command",
+    "input_paste",
+    "network",
+    "network_fetch",
+    "network_listen",
+    "notify",
+    "open",
+    "power_assertions",
+    "process_signal",
+    "process_table",
+    "status_alert",
+    "status_eval",
+    "system_actions",
+    "wifi_info",
+    "windows"
+  ],
+  "host_events": {
+    "poll_prefix": "core:poll:",
+    "names": [
+      "core:apps.changed",
+      "core:apps.launched",
+      "core:apps.terminated",
+      "core:focus.changed",
+      "core:window.focus.changed",
+      "core:windows.catalog",
+      "core:windows.focused",
+      "core:windows.removed",
+      "core:windows.drag_settled",
+      "core:windows.rules_changed",
+      "core:screens.changed",
+      "core:ax.changed",
+      "core:config.changed",
+      "core:power.changed",
+      "core:network.changed",
+      "core:volumes.changed",
+      "core:log_level.changed",
+      "core:calendar.changed",
+      "core:clipboard.changed",
+      "core:status.observed",
+      "core:session.opened",
+      "core:system.slept",
+      "core:system.woke",
+      "core:displays.slept",
+      "core:displays.woke",
+      "core:screen.locked",
+      "core:screen.unlocked",
+      "core:displays.changed",
+      "core:space.changed",
+      "core:user.idle",
+      "core:user.active",
+      "core:usb.attached",
+      "core:usb.detached",
+      "core:clock.minute",
+      "core:mode.changed",
+      "core:hints.shown",
+      "core:hints.committed",
+      "core:hints.cancelled",
+      "core:monitor.triggered"
+    ],
+    "replacement": [
+      "core:apps.changed",
+      "core:focus.changed",
+      "core:window.focus.changed",
+      "core:windows.catalog",
+      "core:windows.focused",
+      "core:windows.rules_changed",
+      "core:screens.changed",
+      "core:ax.changed",
+      "core:config.changed",
+      "core:power.changed",
+      "core:network.changed",
+      "core:volumes.changed",
+      "core:log_level.changed",
+      "core:calendar.changed",
+      "core:status.observed",
+      "core:space.changed",
+      "core:mode.changed"
+    ],
+    "ax_notifications": [
+      "AXFocusedUIElementChanged",
+      "AXFocusedWindowChanged",
+      "AXMainWindowChanged",
+      "AXLayoutChanged",
+      "AXSelectedChildrenChanged",
+      "AXSelectedRowsChanged",
+      "AXValueChanged",
+      "AXWindowResized",
+      "AXWindowMoved",
+      "AXWindowCreated",
+      "AXWindowMiniaturized",
+      "AXWindowDeminiaturized",
+      "AXApplicationHidden",
+      "AXApplicationShown",
+      "AXTitleChanged",
+      "AXCreated",
+      "AXUIElementDestroyed",
+      "AXRowExpanded",
+      "AXRowCollapsed",
+      "AXMenuOpened",
+      "AXMenuClosed"
+    ]
+  },
+  "timers": {
+    "priorities": ["high", "normal", "low"],
+    "min_every_ms": 50,
+    "max_seconds": 86400,
+    "max_registrations": 64,
+    "max_name_bytes": 64
+  },
+  "ax_snapshot": {
+    "roots": ["windows", "menu_bar"],
+    "default_max_nodes": 3000,
+    "timeout_ms": 5000,
+    "columns": ["handles", "roles", "titles", "frames", "parents", "enabled"]
+  },
+  "apple_events": {
+    "script_bytes": 65536,
+    "result_bytes": 1048576,
+    "default_timeout_ms": 10000,
+    "max_timeout_ms": 30000,
+    "concurrency": 4,
+    "operations": [
+      "browser_tabs",
+      "browser_select",
+      "browser_tab_index",
+      "browser_tab_move",
+      "shortcuts_list",
+      "shortcut_run",
+      "chat_submit"
+    ]
+  },
+  "perform_command": {
+    "count_max": 999
+  },
+  "command_args": {
+    "types": ["integer", "string", "enum", "flag"],
+    "max_args": 16,
+    "max_values": 64,
+    "description_bytes": 256
+  },
+  "source_types": {
+    "pattern": "^[a-z][a-z0-9]*$",
+    "core": ["apps", "windows", "files"],
+    "shared": {
+      "clipboard": "default",
+      "tabs": "locations",
+      "history": "default",
+      "bookmarks": "default",
+      "emojis": "default",
+      "bangs": "default",
+      "snippets": "default",
+      "shortcuts": "default",
+      "terminals": "locations",
+      "network": "default",
+      "system": "default",
+      "processes": "default",
+      "menus": "default",
+      "notes": "default",
+      "reminders": "default",
+      "contacts": "default"
+    }
+  },
+  "log_levels": ["off", "error", "warn", "info", "debug", "trace"],
+  "trace": {
+    "pattern": "^[0-9a-z]{1,16}$"
+  },
+  "quotas": {
+    "frame_bytes": 10485760,
+    "snapshot_bytes": 262144,
+    "catalog_rows": 10000,
+    "catalog_bytes": 4194304,
+    "id_bytes": 256,
+    "title_bytes": 4096,
+    "url_bytes": 16384,
+    "metadata_entries": 64,
+    "metadata_key_bytes": 256,
+    "metadata_value_bytes": 65536,
+    "effect_text_bytes": 65536,
+    "answers": 16,
+    "answers_bytes": 262144,
+    "answer_field_bytes": 16384,
+    "fetch_response_bytes": 1048576,
+    "fetch_timeout_ms": 8000,
+    "fetch_response_bytes_max": 4194304,
+    "fetch_timeout_ms_max": 30000,
+    "text_grid_dimension": 10000,
+    "inline_preview_bytes": 16384,
+    "alert_title_bytes": 256,
+    "alert_value_bytes": 64,
+    "confirm_bytes": 256,
+    "patch_max_ops": 2048,
+    "sub_max_rules": 64,
+    "post_keys_max_chords": 32
+  },
+  "transport_limits": {
+    "plugin_requests": 16,
+    "plugin_request_bytes": 33554432,
+    "plugin_host_calls": 64,
+    "plugin_outbound_frames": 64,
+    "plugin_outbound_bytes": 16777216,
+    "plugin_event_frames": 256,
+    "plugin_event_bytes": 16777216,
+    "plugin_replacement_slots": 256,
+    "host_pending_requests": 64,
+    "host_host_rpcs": 64,
+    "host_outbound_frames": 256,
+    "host_outbound_bytes": 20971520,
+    "host_inbound_frames": 256,
+    "host_inbound_bytes": 20971520
+  },
+  "errors": {
+    "unknown_method": "unknown method: <method>",
+    "unknown_plugin": "unknown plugin: <plugin>",
+    "protocol_mismatch": "protocol version mismatch: host v<H>, plugin v1",
+    "mount_repeated": "plugin.mount may only be called once",
+    "host_closed": "host closed transport",
+    "host_call_timeout": "host call timed out",
+    "frame_overflow": "frame exceeded maximum byte limit",
+    "capability_denied": "missing <capability> capability",
+    "request_capacity": "plugin request capacity exceeded",
+    "host_call_capacity": "host call capacity exceeded",
+    "deadline_exceeded": "deadline exceeded",
+    "cancelled": "request cancelled",
+    "confirmation_required": "requires a perform the user confirmed",
+    "user_request_required": "requires the user to be using the plugin"
+  },
+  "types": {
+    "LogLevel": {
+      "kind": "string_enum",
+      "doc": "Structured log severity level ordered from quietest to most verbose.",
+      "values": [
+        { "name": "Off", "wire": "off" },
+        { "name": "Error", "wire": "error" },
+        { "name": "Warn", "wire": "warn" },
+        { "name": "Info", "wire": "info" },
+        { "name": "Debug", "wire": "debug" },
+        { "name": "Trace", "wire": "trace" }
+      ]
+    },
+    "TimerPriority": {
+      "kind": "string_enum",
+      "doc": "Coalescing slack tier for plugin timer registrations on the shared host clock.",
+      "values": [
+        { "name": "High", "wire": "high" },
+        { "name": "Normal", "wire": "normal" },
+        { "name": "Low", "wire": "low" }
+      ]
+    },
+    "AxSnapshotRoot": {
+      "kind": "string_enum",
+      "doc": "Root tree walked by host.ax snapshot.",
+      "values": [
+        { "name": "Windows", "wire": "windows" },
+        { "name": "MenuBar", "wire": "menu_bar" }
+      ]
+    },
+    "KeyModifier": {
+      "kind": "string_enum",
+      "doc": "Modifier keys accepted by host.app post_keys.",
+      "values": [
+        { "name": "Command", "wire": "command" },
+        { "name": "Control", "wire": "control" },
+        { "name": "Option", "wire": "option" },
+        { "name": "Shift", "wire": "shift" }
+      ]
+    },
+    "ItemPriority": {
+      "kind": "string_enum",
+      "doc": "Semantic salience tier for items and hint targets.",
+      "values": [
+        { "name": "Low", "wire": "low" },
+        { "name": "Normal", "wire": "normal" },
+        { "name": "Important", "wire": "important" },
+        { "name": "Urgent", "wire": "urgent" }
+      ]
+    },
+    "SubmitVariant": {
+      "kind": "string_enum",
+      "doc": "Modified Return chord used to submit a Flashlight row or bang.",
+      "values": [
+        { "name": "Shift", "wire": "shift" },
+        { "name": "Option", "wire": "option" }
+      ]
+    },
+    "DoctorStatus": {
+      "kind": "string_enum",
+      "doc": "Health severity reported by doctor.check.",
+      "values": [
+        { "name": "Ok", "wire": "ok" },
+        { "name": "Warn", "wire": "warn" },
+        { "name": "Error", "wire": "error" }
+      ]
+    },
+    "ItemIcon": {
+      "kind": "tagged_enum",
+      "tag": "kind",
+      "doc": "Declarative icon specification for a Flashlight row or bang.",
+      "variants": [
+        {
+          "name": "Bundle",
+          "wire": "bundle",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "fallback_scheme", "type": "string", "required": false }
+          ]
+        },
+        {
+          "name": "Bundles",
+          "wire": "bundles",
+          "fields": [
+            { "name": "bundle_ids", "type": { "array": "string" }, "required": true },
+            { "name": "fallback_scheme", "type": "string", "required": false }
+          ]
+        },
+        {
+          "name": "Pid",
+          "wire": "pid",
+          "fields": [
+            { "name": "pid", "type": "i32", "required": true },
+            { "name": "gui_only", "type": "bool", "required": false }
+          ]
+        },
+        {
+          "name": "File",
+          "wire": "file",
+          "fields": [
+            { "name": "path", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "Scheme",
+          "wire": "scheme",
+          "fields": [
+            { "name": "scheme", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "Terminal",
+          "wire": "terminal",
+          "fields": []
+        },
+        {
+          "name": "Hidden",
+          "wire": "hidden",
+          "fields": []
+        }
+      ]
+    },
+    "ItemVariant": {
+      "kind": "struct",
+      "doc": "Per-submit-variant (Shift-Return / Option-Return) override declared on an Item.",
+      "fields": [
+        { "name": "confirm", "type": "string", "required": false },
+        { "name": "effect", "type": "Effect", "required": false },
+        { "name": "payload", "type": "string", "required": false }
+      ]
+    },
+    "Rect": {
+      "kind": "struct",
+      "doc": "Axis-aligned rectangle in global NSScreen coordinates (AppKit points).",
+      "fields": [
+        { "name": "x", "type": "f64", "required": true },
+        { "name": "y", "type": "f64", "required": true },
+        { "name": "width", "type": "f64", "required": true },
+        { "name": "height", "type": "f64", "required": true }
+      ]
+    },
+    "Effect": {
+      "kind": "tagged_enum",
+      "tag": "type",
+      "doc": "Closed host-executed effect attached to an Item.",
+      "variants": [
+        {
+          "name": "CopyText",
+          "wire": "copy_text",
+          "fields": [{ "name": "text", "type": "string", "required": true }]
+        },
+        {
+          "name": "InsertText",
+          "wire": "insert_text",
+          "fields": [{ "name": "text", "type": "string", "required": true }]
+        },
+        {
+          "name": "Open",
+          "wire": "open",
+          "fields": [{ "name": "url", "type": "string", "required": true }]
+        }
+      ]
+    },
+    "Item": {
+      "kind": "struct",
+      "doc": "Unified item for pushed catalogs (state_set / state_patch), live source searches, and per-keystroke evaluator answers.",
+      "fields": [
+        { "name": "id", "type": "string", "required": true, "doc": "Stable identifier within source for delta patching and deduplication." },
+        { "name": "source", "type": "string", "required": false, "doc": "Manifest sources[].name; required for catalog and live-source items, omitted for evaluator answers." },
+        { "name": "title", "type": "string", "required": true },
+        { "name": "subtitle", "type": "string", "required": false },
+        { "name": "url", "type": "string", "required": false },
+        { "name": "metadata", "type": { "map": { "key": "string", "value": "string" } }, "required": false },
+        { "name": "effect", "type": "Effect", "required": false },
+        { "name": "confirm", "type": "string", "required": false },
+        { "name": "priority", "type": "ItemPriority", "required": false },
+        { "name": "order", "type": "u32", "required": false, "doc": "Source-defined ordering tie-break (lowest first) for empty queries and equal scores." },
+        { "name": "icon", "type": "ItemIcon", "required": false, "doc": "Explicit declarative row icon." },
+        { "name": "frecency_key", "type": "string", "required": false, "doc": "Explicit stable key for frecency ranking across sessions." },
+        { "name": "variants", "type": { "map": { "key": "string", "value": "ItemVariant" } }, "required": false, "doc": "Per-submit-variant overrides keyed by SubmitVariant wire name (shift, option)." }
+      ]
+    },
+    "HintTarget": {
+      "kind": "struct",
+      "doc": "Interactive hint target reported by hints.collect.",
+      "fields": [
+        { "name": "id", "type": "string", "required": true },
+        { "name": "frame", "type": "Rect", "required": true },
+        { "name": "role", "type": "string", "required": false },
+        { "name": "label", "type": "string", "required": false },
+        { "name": "url", "type": "string", "required": false },
+        { "name": "pid", "type": "i32", "required": false },
+        { "name": "priority", "type": "ItemPriority", "required": false },
+        { "name": "context_id", "type": "string", "required": false }
+      ]
+    },
+    "TextGridCell": {
+      "kind": "struct",
+      "doc": "Cell dimensions and origin padding in AppKit points for hints.text_grid.",
+      "fields": [
+        { "name": "width", "type": "f64", "required": true },
+        { "name": "height", "type": "f64", "required": true },
+        { "name": "pad_x", "type": "f64", "required": true },
+        { "name": "pad_y", "type": "f64", "required": true }
+      ]
+    },
+    "TextGridLine": {
+      "kind": "tagged_enum",
+      "tag": "kind",
+      "doc": "One line in a hints.text_grid reply: plain captured cell text or an expanded status format.",
+      "variants": [
+        {
+          "name": "Text",
+          "wire": "text",
+          "fields": [
+            { "name": "row", "type": "u32", "required": true },
+            { "name": "column", "type": "u32", "required": true },
+            { "name": "text", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "Format",
+          "wire": "format",
+          "fields": [
+            { "name": "row", "type": "u32", "required": true },
+            { "name": "column", "type": "u32", "required": true },
+            { "name": "width", "type": "u32", "required": true },
+            { "name": "format", "type": "string", "required": true }
+          ]
+        }
+      ]
+    },
+    "CarouselValue": {
+      "kind": "struct",
+      "doc": "Rotating status segment lines driven by the host clock.",
+      "fields": [
+        { "name": "prefix", "type": "string", "required": false },
+        { "name": "lines", "type": { "array": "string" }, "required": true },
+        { "name": "cycle_seconds", "type": "u32", "required": true }
+      ]
+    },
+    "StatusValue": {
+      "kind": "tagged_enum",
+      "tag": "kind",
+      "doc": "One published status segment value: plain markup text (empty clears) or a host-rotated carousel.",
+      "variants": [
+        {
+          "name": "Text",
+          "wire": "text",
+          "fields": [{ "name": "value", "type": "string", "required": true }]
+        },
+        {
+          "name": "Carousel",
+          "wire": "carousel",
+          "fields": [
+            { "name": "prefix", "type": "string", "required": false },
+            { "name": "lines", "type": { "array": "string" }, "required": true },
+            { "name": "cycle_seconds", "type": "u32", "required": true }
+          ]
+        }
+      ]
+    },
+    "TimerSpec": {
+      "kind": "tagged_enum",
+      "tag": "kind",
+      "doc": "One host-clock timer registration inside StateSetPayload::Timers.",
+      "variants": [
+        {
+          "name": "Every",
+          "wire": "every",
+          "fields": [
+            { "name": "seconds", "type": "f64", "required": true },
+            { "name": "priority", "type": "TimerPriority", "required": true }
+          ]
+        },
+        {
+          "name": "After",
+          "wire": "after",
+          "fields": [
+            { "name": "seconds", "type": "f64", "required": true },
+            { "name": "priority", "type": "TimerPriority", "required": true }
+          ]
+        }
+      ]
+    },
+    "Alert": {
+      "kind": "struct",
+      "doc": "Centred host status alert returned in a perform reply.",
+      "fields": [
+        { "name": "title", "type": "string", "required": true },
+        { "name": "value", "type": "string", "required": false },
+        { "name": "widest_value", "type": "string", "required": false }
+      ]
+    },
+    "EventRule": {
+      "kind": "struct",
+      "doc": "One dynamic host-side event subscription filter sent via sub.",
+      "fields": [
+        { "name": "event", "type": "string", "required": true, "doc": "Exact core:* or <plugin>:* event name or trailing wildcard glob (e.g. core:apps.*)." },
+        { "name": "pid", "type": "i32", "required": false, "doc": "Optional process id filter; host drops events for other pids before serialization." },
+        { "name": "bundle_id", "type": "string", "required": false, "doc": "Optional exact bundle identifier filter." },
+        { "name": "notifications", "type": { "array": "string" }, "required": false, "doc": "Optional AX notification allowlist when event is core:ax.changed." }
+      ]
+    },
+    "KeyChord": {
+      "kind": "struct",
+      "doc": "One key chord synthesized by host.app post_keys.",
+      "fields": [
+        { "name": "key_code", "type": "u16", "required": true },
+        { "name": "modifiers", "type": { "array": "KeyModifier" }, "required": true }
+      ]
+    },
+    "PerformContext": {
+      "kind": "struct",
+      "doc": "Focused application geometry supplied on core-command performs.",
+      "fields": [
+        { "name": "bundle_id", "type": "string", "required": true },
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "front_window_frame", "type": "Rect", "required": false }
+      ]
+    },
+    "CallPayload": {
+      "kind": "struct",
+      "doc": "Binary payload carried by FrameKind::Call.",
+      "fields": [
+        { "name": "deadline_ms", "type": "u64", "required": false },
+        { "name": "trace", "type": "string", "required": false },
+        { "name": "params", "type": "bytes", "required": true }
+      ]
+    },
+    "ReplyErrorPayload": {
+      "kind": "struct",
+      "doc": "Binary payload carried by FrameKind::ReplyError.",
+      "fields": [
+        { "name": "message", "type": "string", "required": true }
+      ]
+    },
+    "StateSetPayload": {
+      "kind": "tagged_enum",
+      "tag": "kind",
+      "doc": "Direct zero-AST typed payload for FrameKind::StateSet.",
+      "variants": [
+        {
+          "name": "Catalog",
+          "wire": "catalog",
+          "fields": [
+            { "name": "source", "type": "string", "required": true },
+            { "name": "items", "type": { "array": "Item" }, "required": true }
+          ]
+        },
+        {
+          "name": "Status",
+          "wire": "status",
+          "fields": [
+            { "name": "segments", "type": { "map": { "key": "string", "value": "StatusValue" } }, "required": true }
+          ]
+        },
+        {
+          "name": "Timers",
+          "wire": "timers",
+          "fields": [
+            { "name": "registrations", "type": { "map": { "key": "string", "value": "TimerSpec" } }, "required": true }
+          ]
+        },
+        {
+          "name": "Raw",
+          "wire": "raw",
+          "fields": [
+            { "name": "key", "type": "string", "required": true },
+            { "name": "value", "type": "any", "required": true }
+          ]
+        }
+      ]
+    },
+    "StatePatchPayload": {
+      "kind": "struct",
+      "doc": "Direct zero-AST typed payload for FrameKind::StatePatch.",
+      "fields": [
+        { "name": "source", "type": "string", "required": true },
+        { "name": "upsert", "type": { "array": "Item" }, "required": true },
+        { "name": "remove", "type": { "array": "string" }, "required": true }
+      ]
+    },
+    "SubPayload": {
+      "kind": "struct",
+      "doc": "Binary payload for FrameKind::Sub.",
+      "fields": [
+        { "name": "rules", "type": { "array": "EventRule" }, "required": true }
+      ]
+    },
+    "EventPayload": {
+      "kind": "struct",
+      "doc": "Binary payload for FrameKind::Event.",
+      "fields": [
+        { "name": "name", "type": "string", "required": true },
+        { "name": "payload", "type": "any", "required": true }
+      ]
+    },
+    "LogPayload": {
+      "kind": "struct",
+      "doc": "Binary payload for FrameKind::Log.",
+      "fields": [
+        { "name": "level", "type": "LogLevel", "required": true },
+        { "name": "msg", "type": "string", "required": true },
+        { "name": "fields", "type": { "map": { "key": "string", "value": "string" } }, "required": true },
+        { "name": "trace", "type": "string", "required": false }
+      ]
+    },
+    "OkReply": {
+      "kind": "struct",
+      "doc": "Generic acknowledgement payload.",
+      "fields": [
+        { "name": "ok", "type": "bool", "required": true }
+      ]
+    },
+    "PluginMountParams": {
+      "kind": "struct",
+      "doc": "Parameters for host->plugin plugin.mount.",
+      "fields": [
+        { "name": "protocol_version", "type": "u32", "required": true },
+        { "name": "log_level", "type": "LogLevel", "required": true },
+        { "name": "config", "type": { "map": { "key": "string", "value": "any" } }, "required": false },
+        { "name": "snapshot", "type": "bytes", "required": false },
+        { "name": "host_context", "type": { "map": { "key": "string", "value": "any" } }, "required": false }
+      ]
+    },
+    "PluginMountReply": {
+      "kind": "struct",
+      "doc": "Reply value for host->plugin plugin.mount.",
+      "fields": [
+        { "name": "ok", "type": "bool", "required": true },
+        { "name": "protocol_version", "type": "u32", "required": true },
+        { "name": "plugin_id", "type": "string", "required": true }
+      ]
+    },
+    "PingParams": {
+      "kind": "struct",
+      "doc": "Empty parameters for host->plugin ping.",
+      "fields": []
+    },
+    "PingReply": {
+      "kind": "struct",
+      "doc": "Reply value for host->plugin ping.",
+      "fields": [
+        { "name": "ok", "type": "bool", "required": true }
+      ]
+    },
+    "ItemsQueryParams": {
+      "kind": "struct",
+      "doc": "Parameters for host->plugin items.query (unifying evaluate and live search).",
+      "fields": [
+        { "name": "source", "type": "string", "required": false },
+        { "name": "query", "type": "string", "required": true },
+        { "name": "scoped", "type": "bool", "required": false, "doc": "True when the user explicitly scoped to this source (@type or bound !bang); false on bare open or speculative preload." }
+      ]
+    },
+    "ItemsQueryReply": {
+      "kind": "struct",
+      "doc": "Reply value for host->plugin items.query.",
+      "fields": [
+        { "name": "items", "type": { "array": "Item" }, "required": true }
+      ]
+    },
+    "HintsCollectParams": {
+      "kind": "struct",
+      "doc": "Parameters for host->plugin hints.collect.",
+      "fields": [
+        { "name": "bundle_id", "type": "string", "required": true },
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "front_window_frame", "type": "Rect", "required": true },
+        { "name": "display_scale", "type": "f64", "required": false }
+      ]
+    },
+    "HintsCollectReply": {
+      "kind": "struct",
+      "doc": "Reply value for host->plugin hints.collect.",
+      "fields": [
+        { "name": "targets", "type": { "array": "HintTarget" }, "required": true },
+        { "name": "context_pid", "type": "i32", "required": false }
+      ]
+    },
+    "HintsTextGridParams": {
+      "kind": "struct",
+      "doc": "Parameters for host->plugin hints.text_grid.",
+      "fields": [
+        { "name": "bundle_id", "type": "string", "required": true },
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "front_window_frame", "type": "Rect", "required": true },
+        { "name": "display_scale", "type": "f64", "required": false }
+      ]
+    },
+    "HintsTextGridReply": {
+      "kind": "struct",
+      "doc": "Reply value for host->plugin hints.text_grid.",
+      "fields": [
+        { "name": "columns", "type": "u32", "required": true },
+        { "name": "rows", "type": "u32", "required": true },
+        { "name": "lines", "type": { "array": "TextGridLine" }, "required": true },
+        { "name": "cell", "type": "TextGridCell", "required": false }
+      ]
+    },
+    "HintsValidateParams": {
+      "kind": "struct",
+      "doc": "Parameters for host->plugin hints.validate.",
+      "fields": [
+        { "name": "bundle_id", "type": "string", "required": true },
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "front_window_frame", "type": "Rect", "required": true },
+        { "name": "target_id", "type": "string", "required": true },
+        { "name": "display_scale", "type": "f64", "required": false }
+      ]
+    },
+    "HintsValidateReply": {
+      "kind": "struct",
+      "doc": "Reply value for host->plugin hints.validate.",
+      "fields": [
+        { "name": "valid", "type": "bool", "required": true },
+        { "name": "frame", "type": "Rect", "required": false }
+      ]
+    },
+    "PerformParams": {
+      "kind": "tagged_enum",
+      "tag": "kind",
+      "doc": "Parameters for host->plugin perform.",
+      "variants": [
+        {
+          "name": "Resolve",
+          "wire": "resolve",
+          "fields": [
+            { "name": "item", "type": "Item", "required": true },
+            { "name": "confirmed", "type": "bool", "required": false },
+            { "name": "variant", "type": "SubmitVariant", "required": false },
+            { "name": "target_pid", "type": "i32", "required": false }
+          ]
+        },
+        {
+          "name": "Command",
+          "wire": "command",
+          "fields": [
+            { "name": "command", "type": "string", "required": true },
+            { "name": "subcommand", "type": "string", "required": true },
+            { "name": "args", "type": { "array": "string" }, "required": true },
+            { "name": "context", "type": "PerformContext", "required": false },
+            { "name": "count", "type": "u32", "required": false },
+            { "name": "confirmed", "type": "bool", "required": false },
+            { "name": "variant", "type": "SubmitVariant", "required": false },
+            { "name": "target_pid", "type": "i32", "required": false }
+          ]
+        },
+        {
+          "name": "Navigate",
+          "wire": "navigate",
+          "fields": [
+            { "name": "url", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "RowAction",
+          "wire": "row_action",
+          "fields": [
+            { "name": "action", "type": "string", "required": true },
+            { "name": "item", "type": "Item", "required": true }
+          ]
+        }
+      ]
+    },
+    "PerformReply": {
+      "kind": "struct",
+      "doc": "Successful reply value for host->plugin perform.",
+      "fields": [
+        { "name": "target_pid", "type": "i32", "required": false },
+        { "name": "navigation_url", "type": "string", "required": false },
+        { "name": "message", "type": "string", "required": false },
+        { "name": "alert", "type": "Alert", "required": false }
+      ]
+    },
+    "PluginSnapshotParams": {
+      "kind": "struct",
+      "doc": "Empty parameters for host->plugin plugin.snapshot.",
+      "fields": []
+    },
+    "PluginSnapshotReply": {
+      "kind": "struct",
+      "doc": "Bounded opaque state exported before blue-green reload.",
+      "fields": [
+        { "name": "state", "type": "bytes", "required": false }
+      ]
+    },
+    "DoctorCheckEntry": {
+      "kind": "struct",
+      "doc": "One check entry returned by doctor.check.",
+      "fields": [
+        { "name": "name", "type": "string", "required": true },
+        { "name": "status", "type": "DoctorStatus", "required": true },
+        { "name": "detail", "type": "string", "required": false }
+      ]
+    },
+    "DoctorCheckParams": {
+      "kind": "struct",
+      "doc": "Empty parameters for host->plugin doctor.check.",
+      "fields": []
+    },
+    "DoctorCheckReply": {
+      "kind": "struct",
+      "doc": "Diagnostic summary returned by doctor.check.",
+      "fields": [
+        { "name": "status", "type": "DoctorStatus", "required": true },
+        { "name": "checks", "type": { "array": "DoctorCheckEntry" }, "required": true }
+      ]
+    },
+    "ServiceCallContext": {
+      "kind": "struct",
+      "doc": "Security and deadline envelope propagated on host-mediated service.call RPCs.",
+      "fields": [
+        { "name": "origin", "type": "string", "required": true },
+        { "name": "call_chain", "type": { "array": "string" }, "required": true },
+        { "name": "depth", "type": "u32", "required": true },
+        { "name": "deadline_ns", "type": "u64", "required": true },
+        { "name": "confirmed_token", "type": "string", "required": false },
+        { "name": "taint", "type": { "array": "string" }, "required": true }
+      ]
+    },
+    "ServiceCallParams": {
+      "kind": "struct",
+      "doc": "Parameters for host->plugin service.call.",
+      "fields": [
+        { "name": "service", "type": "string", "required": true },
+        { "name": "method", "type": "string", "required": true },
+        { "name": "payload", "type": "bytes", "required": true },
+        { "name": "context", "type": "ServiceCallContext", "required": true }
+      ]
+    },
+    "ServiceCallReply": {
+      "kind": "struct",
+      "doc": "Opaque binary reply for service.call and host.service_call.",
+      "fields": [
+        { "name": "payload", "type": "bytes", "required": true }
+      ]
+    },
+    "HostServiceCallParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.service_call.",
+      "fields": [
+        { "name": "service", "type": "string", "required": true },
+        { "name": "method", "type": "string", "required": true },
+        { "name": "payload", "type": "bytes", "required": true },
+        { "name": "timeout_ms", "type": "u32", "required": false }
+      ]
+    },
+    "HostEmitParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.emit.",
+      "fields": [
+        { "name": "event", "type": "string", "required": true },
+        { "name": "payload", "type": "any", "required": true }
+      ]
+    },
+    "HostStatusReadParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.status_read.",
+      "fields": [
+        { "name": "key", "type": "string", "required": true }
+      ]
+    },
+    "HostStatusReadReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.status_read.",
+      "fields": [
+        { "name": "value", "type": "StatusValue", "required": false }
+      ]
+    },
+    "HostOpenParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.open (exactly one of url or bundle_id).",
+      "fields": [
+        { "name": "url", "type": "string", "required": false },
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "if_handled", "type": "bool", "required": false }
+      ]
+    },
+    "HostOpenReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.open.",
+      "fields": [
+        { "name": "opened", "type": "bool", "required": true },
+        { "name": "bundle_id", "type": "string", "required": false }
+      ]
+    },
+    "HostFetchParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.fetch.",
+      "fields": [
+        { "name": "url", "type": "string", "required": true },
+        { "name": "timeout_ms", "type": "u32", "required": false },
+        { "name": "max_bytes", "type": "u32", "required": false },
+        { "name": "method", "type": "string", "required": false },
+        { "name": "body", "type": "bytes", "required": false },
+        { "name": "content_type", "type": "string", "required": false }
+      ]
+    },
+    "HostFetchReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.fetch.",
+      "fields": [
+        { "name": "status", "type": "u16", "required": true },
+        { "name": "body", "type": "bytes", "required": true },
+        { "name": "content_type", "type": "string", "required": false }
+      ]
+    },
+    "HostAppParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.app.",
+      "variants": [
+        {
+          "name": "Activate",
+          "wire": "activate",
+          "fields": [
+            { "name": "pid", "type": "i32", "required": true },
+            { "name": "all_windows", "type": "bool", "required": false },
+            { "name": "restore_minimized", "type": "bool", "required": false }
+          ]
+        },
+        {
+          "name": "Focused",
+          "wire": "focused",
+          "fields": []
+        },
+        {
+          "name": "PostKeys",
+          "wire": "post_keys",
+          "fields": [
+            { "name": "pid", "type": "i32", "required": true },
+            { "name": "keys", "type": { "array": "KeyChord" }, "required": true },
+            { "name": "interval_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "Running",
+          "wire": "running",
+          "fields": [
+            { "name": "bundle_ids", "type": { "array": "string" }, "required": true }
+          ]
+        },
+        {
+          "name": "Installed",
+          "wire": "installed",
+          "fields": [
+            { "name": "bundle_ids", "type": { "array": "string" }, "required": true }
+          ]
+        },
+        {
+          "name": "Launch",
+          "wire": "launch",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "RunningAll",
+          "wire": "running_all",
+          "fields": []
+        },
+        {
+          "name": "Hide",
+          "wire": "hide",
+          "fields": [
+            { "name": "pid", "type": "i32", "required": true }
+          ]
+        },
+        {
+          "name": "Unhide",
+          "wire": "unhide",
+          "fields": [
+            { "name": "pid", "type": "i32", "required": true },
+            { "name": "all_windows", "type": "bool", "required": false }
+          ]
+        },
+        {
+          "name": "LaunchQuery",
+          "wire": "launch_query",
+          "fields": [
+            { "name": "query", "type": "string", "required": true }
+          ]
+        }
+      ]
+    },
+    "HostRunningAppEntry": {
+      "kind": "struct",
+      "doc": "One running macOS application snapshot returned by host.app op='running_all'.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "localized_name", "type": "string", "required": false },
+        { "name": "is_hidden", "type": "bool", "required": true }
+      ]
+    },
+    "HostAppRunningAllReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.app op='running_all'.",
+      "fields": [
+        { "name": "flash_pid", "type": "i32", "required": true },
+        { "name": "frontmost_pid", "type": "i32", "required": false },
+        { "name": "apps", "type": { "array": "HostRunningAppEntry" }, "required": true }
+      ]
+    },
+    "HostAppFocusedReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.app op='focused'.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": false },
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "window_id", "type": "u32", "required": false },
+        { "name": "front_window_frame", "type": "Rect", "required": false }
+      ]
+    },
+    "HostAppLookupReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.app op='running' and op='launch'.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": false },
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "active", "type": "bool", "required": false }
+      ]
+    },
+    "HostAppInstalledReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.app op='installed'.",
+      "fields": [
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "path", "type": "string", "required": false }
+      ]
+    },
+    "HostInputParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.input.",
+      "variants": [
+        {
+          "name": "BorrowPasteAndSubmit",
+          "wire": "borrow_paste_and_submit",
+          "fields": [
+            { "name": "pid", "type": "i32", "required": true },
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "text", "type": "string", "required": true },
+            { "name": "new_chat_menu_titles", "type": { "array": "string" }, "required": false },
+            { "name": "submit", "type": "bool", "required": true },
+            { "name": "enter_insert", "type": "bool", "required": false }
+          ]
+        }
+      ]
+    },
+    "HostAxParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.ax.",
+      "variants": [
+        {
+          "name": "Snapshot",
+          "wire": "snapshot",
+          "fields": [
+            { "name": "root", "type": "AxSnapshotRoot", "required": true },
+            { "name": "pid", "type": "i32", "required": false },
+            { "name": "follow", "type": { "array": "string" }, "required": false },
+            { "name": "collect", "type": { "array": "string" }, "required": false },
+            { "name": "prune_roles", "type": { "array": "string" }, "required": false },
+            { "name": "max_nodes", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "Perform",
+          "wire": "perform",
+          "fields": [
+            { "name": "handle", "type": "u64", "required": true },
+            { "name": "action", "type": "string", "required": false }
+          ]
+        },
+        {
+          "name": "Set",
+          "wire": "set",
+          "fields": [
+            { "name": "handle", "type": "u64", "required": true },
+            { "name": "attribute", "type": "string", "required": true },
+            { "name": "value", "type": "bool", "required": true }
+          ]
+        },
+        {
+          "name": "SelectChild",
+          "wire": "select_child",
+          "fields": [
+            { "name": "parent", "type": "u64", "required": true },
+            { "name": "child", "type": "u64", "required": true }
+          ]
+        }
+      ]
+    },
+    "AxColumnarSnapshot": {
+      "kind": "struct",
+      "doc": "Columnar reply for host.ax op='snapshot'. All column arrays share equal length N; parents[i] is -1 for roots or a parent index in 0..<N.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": false },
+        { "name": "handles", "type": { "array": "u64" }, "required": true },
+        { "name": "roles", "type": { "array": "string" }, "required": true },
+        { "name": "titles", "type": { "array": { "optional": "string" } }, "required": true },
+        { "name": "frames", "type": { "array": { "optional": "Rect" } }, "required": true },
+        { "name": "parents", "type": { "array": "i32" }, "required": true },
+        { "name": "enabled", "type": { "array": { "optional": "bool" } }, "required": true },
+        { "name": "extra", "type": { "map": { "key": "string", "value": { "array": { "optional": "any" } } } }, "required": false }
+      ]
+    },
+    "HostAeParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.ae (typed Apple Events operations).",
+      "variants": [
+        {
+          "name": "BrowserTabs",
+          "wire": "browser_tabs",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "BrowserSelect",
+          "wire": "browser_select",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "url", "type": "string", "required": false },
+            { "name": "title", "type": "string", "required": false },
+            { "name": "window", "type": "u32", "required": false },
+            { "name": "tab", "type": "u32", "required": false },
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "BrowserTabIndex",
+          "wire": "browser_tab_index",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "index", "type": "u32", "required": true },
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "BrowserTabMove",
+          "wire": "browser_tab_move",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "forward", "type": "bool", "required": true },
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "ShortcutsList",
+          "wire": "shortcuts_list",
+          "fields": [
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "ShortcutRun",
+          "wire": "shortcut_run",
+          "fields": [
+            { "name": "name", "type": "string", "required": true },
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "ChatSubmit",
+          "wire": "chat_submit",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        },
+        {
+          "name": "MediaNowPlaying",
+          "wire": "media_now_playing",
+          "fields": [
+            { "name": "bundle_id", "type": "string", "required": true },
+            { "name": "artist", "type": "bool", "required": true },
+            { "name": "timeout_ms", "type": "u32", "required": false }
+          ]
+        }
+      ]
+    },
+    "HostAeReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.ae.",
+      "fields": [
+        { "name": "result", "type": "string", "required": true }
+      ]
+    },
+    "HostWifiParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.wifi.",
+      "fields": [
+        { "name": "request_authorization", "type": "bool", "required": false }
+      ]
+    },
+    "HostWifiReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.wifi.",
+      "fields": [
+        { "name": "authorized", "type": "bool", "required": true },
+        { "name": "ssid", "type": "string", "required": false },
+        { "name": "bssid", "type": "string", "required": false },
+        { "name": "rssi", "type": "i32", "required": false },
+        { "name": "noise", "type": "i32", "required": false },
+        { "name": "channel", "type": "i32", "required": false },
+        { "name": "transmit_rate", "type": "f64", "required": false }
+      ]
+    },
+    "HostPowerParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.power.",
+      "variants": [
+        {
+          "name": "Acquire",
+          "wire": "acquire",
+          "fields": [
+            { "name": "seconds", "type": "u64", "required": false }
+          ]
+        },
+        {
+          "name": "Release",
+          "wire": "release",
+          "fields": [
+            { "name": "ids", "type": { "array": "u32" }, "required": true }
+          ]
+        }
+      ]
+    },
+    "HostPowerAcquireReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.power op='acquire'.",
+      "fields": [
+        { "name": "ids", "type": { "array": "u32" }, "required": true }
+      ]
+    },
+    "HostProcessTableParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.process_table.",
+      "variants": [
+        {
+          "name": "Parents",
+          "wire": "parents",
+          "fields": []
+        },
+        {
+          "name": "List",
+          "wire": "list",
+          "fields": [
+            { "name": "pids", "type": { "array": "i32" }, "required": false },
+            { "name": "include_names", "type": "bool", "required": false }
+          ]
+        },
+        {
+          "name": "Tree",
+          "wire": "tree",
+          "fields": [
+            { "name": "root", "type": "i32", "required": true }
+          ]
+        }
+      ]
+    },
+    "HostProcessParentsReply": {
+      "kind": "struct",
+      "doc": "Columnar reply for host.process_table op='parents'. pids and ppids share equal length.",
+      "fields": [
+        { "name": "pids", "type": { "array": "i32" }, "required": true },
+        { "name": "ppids", "type": { "array": "i32" }, "required": true }
+      ]
+    },
+    "HostProcessEntry": {
+      "kind": "struct",
+      "doc": "One process record in HostProcessSnapshotReply.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "cpu_ns", "type": "u64", "required": true },
+        { "name": "resident_bytes", "type": "u64", "required": true },
+        { "name": "disk_read_bytes", "type": "u64", "required": true },
+        { "name": "disk_write_bytes", "type": "u64", "required": true },
+        { "name": "start_abstime", "type": "u64", "required": true },
+        { "name": "name", "type": "string", "required": false },
+        { "name": "threads", "type": "i32", "required": false },
+        { "name": "sockets", "type": "i32", "required": false }
+      ]
+    },
+    "HostProcessSnapshotReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.process_table op='list' or op='tree'.",
+      "fields": [
+        { "name": "at_ns", "type": "u64", "required": true },
+        { "name": "processes", "type": { "array": "HostProcessEntry" }, "required": true },
+        { "name": "path", "type": "string", "required": false },
+        { "name": "started_at", "type": "i64", "required": false },
+        { "name": "truncated", "type": "bool", "required": true },
+        { "name": "total_memory_bytes", "type": "u64", "required": false },
+        { "name": "bundle_path", "type": "string", "required": false },
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "bundle_version", "type": "string", "required": false }
+      ]
+    },
+    "HardwareRouteFamily": {
+      "kind": "string_enum",
+      "doc": "Address family for host.hardware op='routes'.",
+      "values": [
+        { "name": "Ipv4", "wire": "ipv4" },
+        { "name": "Ipv6", "wire": "ipv6" }
+      ]
+    },
+    "HostHardwareParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.hardware.",
+      "variants": [
+        { "name": "Cpu", "wire": "cpu", "fields": [] },
+        { "name": "Gpu", "wire": "gpu", "fields": [] },
+        { "name": "Memory", "wire": "memory", "fields": [] },
+        {
+          "name": "Storage",
+          "wire": "storage",
+          "fields": [
+            { "name": "include_volumes", "type": "bool", "required": false }
+          ]
+        },
+        { "name": "Interfaces", "wire": "interfaces", "fields": [] },
+        {
+          "name": "Routes",
+          "wire": "routes",
+          "fields": [
+            { "name": "family", "type": "HardwareRouteFamily", "required": true }
+          ]
+        },
+        {
+          "name": "Power",
+          "wire": "power",
+          "fields": [
+            { "name": "include_smart_battery", "type": "bool", "required": false }
+          ]
+        }
+      ]
+    },
+    "HostHardwareCpuReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.hardware op='cpu'.",
+      "fields": [
+        { "name": "user", "type": "u64", "required": true },
+        { "name": "system", "type": "u64", "required": true },
+        { "name": "idle", "type": "u64", "required": true },
+        { "name": "nice", "type": "u64", "required": true },
+        { "name": "load1", "type": "f64", "required": true },
+        { "name": "load5", "type": "f64", "required": true },
+        { "name": "load15", "type": "f64", "required": true }
+      ]
+    },
+    "HardwareGpu": {
+      "kind": "struct",
+      "doc": "One GPU accelerator entry in HostHardwareGpuReply.",
+      "fields": [
+        { "name": "name", "type": "string", "required": true },
+        { "name": "model", "type": "string", "required": false },
+        { "name": "performance", "type": { "map": { "key": "string", "value": "f64" } }, "required": true }
+      ]
+    },
+    "HostHardwareGpuReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.hardware op='gpu'.",
+      "fields": [
+        { "name": "accelerators", "type": { "array": "HardwareGpu" }, "required": true }
+      ]
+    },
+    "HostHardwareMemoryReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.hardware op='memory'.",
+      "fields": [
+        { "name": "total_bytes", "type": "u64", "required": true },
+        { "name": "page_size", "type": "u64", "required": true },
+        { "name": "free_pages", "type": "u64", "required": true },
+        { "name": "speculative_pages", "type": "u64", "required": true },
+        { "name": "wired_pages", "type": "u64", "required": true },
+        { "name": "compressor_pages", "type": "u64", "required": true },
+        { "name": "swap_total_bytes", "type": "u64", "required": true },
+        { "name": "swap_used_bytes", "type": "u64", "required": true },
+        { "name": "pressure_level", "type": "i32", "required": false }
+      ]
+    },
+    "HardwareBlockStorage": {
+      "kind": "struct",
+      "doc": "One block-storage driver entry in HostHardwareStorageReply.",
+      "fields": [
+        { "name": "registry_id", "type": "u64", "required": true },
+        { "name": "bytes_read", "type": "u64", "required": false },
+        { "name": "bytes_written", "type": "u64", "required": false }
+      ]
+    },
+    "HardwareLocalVolume": {
+      "kind": "struct",
+      "doc": "One mounted local volume entry in HostHardwareStorageReply.",
+      "fields": [
+        { "name": "mount_point", "type": "string", "required": true },
+        { "name": "block_size", "type": "u32", "required": true },
+        { "name": "blocks", "type": "u64", "required": true },
+        { "name": "blocks_available", "type": "u64", "required": true }
+      ]
+    },
+    "HostHardwareStorageReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.hardware op='storage'.",
+      "fields": [
+        { "name": "block_drivers", "type": { "array": "HardwareBlockStorage" }, "required": true },
+        { "name": "volumes", "type": { "array": "HardwareLocalVolume" }, "required": false }
+      ]
+    },
+    "HardwareInterfaceCounters": {
+      "kind": "struct",
+      "doc": "One network interface byte-counter entry in HostHardwareInterfacesReply.",
+      "fields": [
+        { "name": "name", "type": "string", "required": true },
+        { "name": "received_bytes", "type": "u64", "required": true },
+        { "name": "sent_bytes", "type": "u64", "required": true }
+      ]
+    },
+    "HostHardwareInterfacesReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.hardware op='interfaces'.",
+      "fields": [
+        { "name": "interfaces", "type": { "array": "HardwareInterfaceCounters" }, "required": true }
+      ]
+    },
+    "HardwareDefaultRoute": {
+      "kind": "struct",
+      "doc": "One default route entry in HostHardwareRoutesReply.",
+      "fields": [
+        { "name": "interface_index", "type": "u16", "required": true },
+        { "name": "interface", "type": "string", "required": false }
+      ]
+    },
+    "HostHardwareRoutesReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.hardware op='routes'.",
+      "fields": [
+        { "name": "routes", "type": { "array": "HardwareDefaultRoute" }, "required": true }
+      ]
+    },
+    "HardwarePowerSource": {
+      "kind": "struct",
+      "doc": "One IOPowerSources entry in HardwarePowerSources.",
+      "fields": [
+        { "name": "state", "type": "string", "required": false },
+        { "name": "current_capacity", "type": "i64", "required": false },
+        { "name": "max_capacity", "type": "i64", "required": false },
+        { "name": "is_charging", "type": "bool", "required": false },
+        { "name": "is_charged", "type": "bool", "required": false },
+        { "name": "is_finishing_charge", "type": "bool", "required": false },
+        { "name": "time_to_empty", "type": "i64", "required": false },
+        { "name": "time_to_full_charge", "type": "i64", "required": false }
+      ]
+    },
+    "HardwarePowerSources": {
+      "kind": "struct",
+      "doc": "Power source snapshot in HostHardwarePowerReply.",
+      "fields": [
+        { "name": "providing", "type": "string", "required": false },
+        { "name": "sources", "type": { "array": "HardwarePowerSource" }, "required": true }
+      ]
+    },
+    "HardwareSmartBattery": {
+      "kind": "struct",
+      "doc": "AppleSmartBattery properties in HostHardwarePowerReply.",
+      "fields": [
+        { "name": "cycle_count", "type": "i64", "required": false },
+        { "name": "design_capacity", "type": "i64", "required": false },
+        { "name": "raw_max_capacity", "type": "i64", "required": false },
+        { "name": "nominal_charge_capacity", "type": "i64", "required": false },
+        { "name": "temperature", "type": "i64", "required": false },
+        { "name": "adapter_watts", "type": "i64", "required": false },
+        { "name": "health_condition", "type": "string", "required": false }
+      ]
+    },
+    "HostHardwarePowerReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.hardware op='power'.",
+      "fields": [
+        { "name": "sources", "type": "HardwarePowerSources", "required": true },
+        { "name": "smart_battery", "type": "HardwareSmartBattery", "required": false }
+      ]
+    },
+    "HostSystemParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.system.",
+      "fields": [
+        { "name": "action", "type": "string", "required": true }
+      ]
+    },
+    "HostAudioParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.audio.",
+      "variants": [
+        {
+          "name": "StepVolume",
+          "wire": "step_volume",
+          "fields": [
+            { "name": "ticks", "type": "i32", "required": true }
+          ]
+        },
+        {
+          "name": "ToggleMute",
+          "wire": "toggle_mute",
+          "fields": []
+        },
+        {
+          "name": "OutputVolume",
+          "wire": "output_volume",
+          "fields": []
+        },
+        {
+          "name": "List",
+          "wire": "list",
+          "fields": [
+            { "name": "direction", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "Select",
+          "wire": "select",
+          "fields": [
+            { "name": "direction", "type": "string", "required": true },
+            { "name": "uid", "type": "string", "required": true }
+          ]
+        }
+      ]
+    },
+    "HostAudioVolumeReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.audio volume/mute operations.",
+      "fields": [
+        { "name": "percent", "type": "i32", "required": true },
+        { "name": "muted", "type": "bool", "required": true }
+      ]
+    },
+    "HostAudioDevice": {
+      "kind": "struct",
+      "doc": "One CoreAudio device entry in HostAudioDevicesReply.",
+      "fields": [
+        { "name": "uid", "type": "string", "required": true },
+        { "name": "name", "type": "string", "required": true },
+        { "name": "is_default", "type": "bool", "required": true }
+      ]
+    },
+    "HostAudioDevicesReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.audio op='list'.",
+      "fields": [
+        { "name": "devices", "type": { "array": "HostAudioDevice" }, "required": true }
+      ]
+    },
+    "HostAppItemsParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.app_items.",
+      "variants": [
+        {
+          "name": "Access",
+          "wire": "access",
+          "fields": [
+            { "name": "kind", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "RequestAccess",
+          "wire": "request_access",
+          "fields": [
+            { "name": "kind", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "List",
+          "wire": "list",
+          "fields": [
+            { "name": "kind", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "Show",
+          "wire": "show",
+          "fields": [
+            { "name": "kind", "type": "string", "required": true },
+            { "name": "id", "type": "string", "required": true }
+          ]
+        }
+      ]
+    },
+    "HostAppItemsAccessReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.app_items op='access' or 'request_access'.",
+      "fields": [
+        { "name": "access", "type": "string", "required": true },
+        { "name": "can_request", "type": "bool", "required": true }
+      ]
+    },
+    "HostAppItemRow": {
+      "kind": "struct",
+      "doc": "One Notes, Reminders, or Contacts entry in HostAppItemsListReply.",
+      "fields": [
+        { "name": "id", "type": "string", "required": true },
+        { "name": "title", "type": "string", "required": true },
+        { "name": "list", "type": "string", "required": false },
+        { "name": "list_index", "type": "i32", "required": false },
+        { "name": "created_unix", "type": "f64", "required": false },
+        { "name": "search_aliases", "type": "string", "required": true }
+      ]
+    },
+    "HostAppItemsListReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.app_items op='list'.",
+      "fields": [
+        { "name": "access", "type": "string", "required": true },
+        { "name": "items", "type": { "array": "HostAppItemRow" }, "required": false },
+        { "name": "truncated", "type": "bool", "required": false }
+      ]
+    },
+    "HostCalendarParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.calendar.",
+      "variants": [
+        {
+          "name": "Access",
+          "wire": "access",
+          "fields": []
+        },
+        {
+          "name": "RequestAccess",
+          "wire": "request_access",
+          "fields": []
+        },
+        {
+          "name": "List",
+          "wire": "list",
+          "fields": [
+            { "name": "from_unix", "type": "f64", "required": true },
+            { "name": "to_unix", "type": "f64", "required": true },
+            { "name": "calendars", "type": { "array": "string" }, "required": true }
+          ]
+        }
+      ]
+    },
+    "HostCalendarAccessReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.calendar op='access' or 'request_access'.",
+      "fields": [
+        { "name": "access", "type": "string", "required": true }
+      ]
+    },
+    "HostCalendarEventRow": {
+      "kind": "struct",
+      "doc": "One calendar event in HostCalendarListReply (raw notes never cross the wire; only URL runs).",
+      "fields": [
+        { "name": "id", "type": "string", "required": true },
+        { "name": "title", "type": "string", "required": true },
+        { "name": "start_unix", "type": "f64", "required": true },
+        { "name": "end_unix", "type": "f64", "required": true },
+        { "name": "is_all_day", "type": "bool", "required": true },
+        { "name": "calendar", "type": "string", "required": true },
+        { "name": "declined", "type": "bool", "required": true },
+        { "name": "canceled", "type": "bool", "required": true },
+        { "name": "url", "type": "string", "required": false },
+        { "name": "location", "type": "string", "required": false },
+        { "name": "notes_links", "type": { "array": "string" }, "required": true }
+      ]
+    },
+    "HostCalendarListReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.calendar op='list'.",
+      "fields": [
+        { "name": "access", "type": "string", "required": true },
+        { "name": "events", "type": { "array": "HostCalendarEventRow" }, "required": false },
+        { "name": "truncated", "type": "bool", "required": false }
+      ]
+    },
+    "HostProcessSignalTarget": {
+      "kind": "struct",
+      "doc": "One target process for host.process_signal.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "expected_start_abstime", "type": "u64", "required": false }
+      ]
+    },
+    "HostProcessSignalParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.process_signal.",
+      "fields": [
+        { "name": "signal", "type": "string", "required": true },
+        { "name": "targets", "type": { "array": "HostProcessSignalTarget" }, "required": true }
+      ]
+    },
+    "HostProcessSignalResult": {
+      "kind": "struct",
+      "doc": "Per-target outcome in HostProcessSignalReply.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "ok", "type": "bool", "required": true },
+        { "name": "not_found", "type": "bool", "required": true },
+        { "name": "error", "type": "string", "required": false }
+      ]
+    },
+    "HostProcessSignalReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.process_signal.",
+      "fields": [
+        { "name": "results", "type": { "array": "HostProcessSignalResult" }, "required": true }
+      ]
+    },
+    "HostClipboardParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.clipboard.",
+      "variants": [
+        {
+          "name": "Write",
+          "wire": "write",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "kind", "type": "string", "required": true },
+            { "name": "text", "type": "string", "required": true },
+            { "name": "html", "type": "string", "required": false },
+            { "name": "files", "type": { "array": "string" }, "required": false },
+            { "name": "mime", "type": "string", "required": false },
+            { "name": "plain", "type": "bool", "required": true },
+            { "name": "paste", "type": "bool", "required": true },
+            { "name": "target_pid", "type": "i32", "required": false }
+          ]
+        }
+      ]
+    },
+    "HostWindowScreen": {
+      "kind": "struct",
+      "doc": "One display layout in global NSScreen coordinates.",
+      "fields": [
+        { "name": "identity", "type": "string", "required": true },
+        { "name": "frame", "type": "Rect", "required": true },
+        { "name": "usable_frame", "type": "Rect", "required": true },
+        { "name": "is_main", "type": "bool", "required": true },
+        { "name": "is_active", "type": "bool", "required": true }
+      ]
+    },
+    "HostWindowEntry": {
+      "kind": "struct",
+      "doc": "One host-tracked application window with opaque window_id.",
+      "fields": [
+        { "name": "window_id", "type": "u64", "required": true },
+        { "name": "pid", "type": "i32", "required": true },
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "app_name", "type": "string", "required": false },
+        { "name": "title", "type": "string", "required": false },
+        { "name": "window_number", "type": "u32", "required": false },
+        { "name": "frame", "type": "Rect", "required": true },
+        { "name": "role", "type": "string", "required": false },
+        { "name": "subrole", "type": "string", "required": false },
+        { "name": "minimized", "type": "bool", "required": true },
+        { "name": "on_active_space", "type": "bool", "required": true }
+      ]
+    },
+    "HostWindowBatchOp": {
+      "kind": "struct",
+      "doc": "One frame apply or park operation inside host.windows op='apply_batch'.",
+      "fields": [
+        { "name": "window_id", "type": "u64", "required": true },
+        { "name": "park", "type": "bool", "required": true },
+        { "name": "frame", "type": "Rect", "required": false },
+        { "name": "bounds", "type": "Rect", "required": false },
+        { "name": "park_x", "type": "f64", "required": false },
+        { "name": "park_y", "type": "f64", "required": false }
+      ]
+    },
+    "HostWindowRule": {
+      "kind": "struct",
+      "doc": "One authored [[window_rules]] entry projected to plugins with the windows capability.",
+      "fields": [
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "app", "type": "string", "required": false },
+        { "name": "title_contains", "type": "string", "required": false },
+        { "name": "role", "type": "string", "required": false },
+        { "name": "subrole", "type": "string", "required": false },
+        { "name": "floats", "type": "bool", "required": false },
+        { "name": "workspace", "type": "string", "required": false },
+        { "name": "layout", "type": "string", "required": false },
+        { "name": "move_position", "type": "string", "required": false },
+        { "name": "move_x", "type": "f64", "required": false },
+        { "name": "move_y", "type": "f64", "required": false },
+        { "name": "move_width", "type": "f64", "required": false },
+        { "name": "move_height", "type": "f64", "required": false },
+        { "name": "move_screen", "type": "i32", "required": false }
+      ]
+    },
+    "HostWindowsParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.windows.",
+      "variants": [
+        {
+          "name": "Screens",
+          "wire": "screens",
+          "fields": []
+        },
+        {
+          "name": "List",
+          "wire": "list",
+          "fields": []
+        },
+        {
+          "name": "Focused",
+          "wire": "focused",
+          "fields": []
+        },
+        {
+          "name": "ApplyBatch",
+          "wire": "apply_batch",
+          "fields": [
+            { "name": "ops", "type": { "array": "HostWindowBatchOp" }, "required": true }
+          ]
+        },
+        {
+          "name": "Raise",
+          "wire": "raise",
+          "fields": [
+            { "name": "window_id", "type": "u64", "required": true },
+            { "name": "switcher", "type": "bool", "required": false }
+          ]
+        },
+        {
+          "name": "PlaceAppWindow",
+          "wire": "place_app_window",
+          "fields": [
+            { "name": "pid", "type": "i32", "required": true },
+            { "name": "frame", "type": "Rect", "required": true },
+            { "name": "screen_identity", "type": "string", "required": true }
+          ]
+        },
+        {
+          "name": "SetManaged",
+          "wire": "set_managed",
+          "fields": [
+            { "name": "active", "type": "bool", "required": true },
+            { "name": "window_ids", "type": { "array": "u64" }, "required": true }
+          ]
+        },
+        {
+          "name": "WindowRules",
+          "wire": "window_rules",
+          "fields": []
+        }
+      ]
+    },
+    "HostWindowsScreensReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.windows op='screens'.",
+      "fields": [
+        { "name": "screens", "type": { "array": "HostWindowScreen" }, "required": true }
+      ]
+    },
+    "HostWindowsListReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.windows op='list'.",
+      "fields": [
+        { "name": "windows", "type": { "array": "HostWindowEntry" }, "required": true },
+        { "name": "focused_window_id", "type": "u64", "required": false }
+      ]
+    },
+    "HostWindowsFocusedReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.windows op='focused'.",
+      "fields": [
+        { "name": "pid", "type": "i32", "required": false },
+        { "name": "bundle_id", "type": "string", "required": false },
+        { "name": "window_id", "type": "u64", "required": false },
+        { "name": "window_number", "type": "u32", "required": false },
+        { "name": "window_title", "type": "string", "required": false },
+        { "name": "tab_url", "type": "string", "required": false },
+        { "name": "tmux_target", "type": "string", "required": false }
+      ]
+    },
+    "HostWindowsPlaceReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.windows op='place_app_window'.",
+      "fields": [
+        { "name": "placed", "type": "bool", "required": true },
+        { "name": "window", "type": "HostWindowEntry", "required": false }
+      ]
+    },
+    "HostWindowsRulesReply": {
+      "kind": "struct",
+      "doc": "Reply value for host.windows op='window_rules'.",
+      "fields": [
+        { "name": "rules", "type": { "array": "HostWindowRule" }, "required": true }
+      ]
+    },
+    "HostNavigateParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.navigate.",
+      "fields": [
+        { "name": "url", "type": "string", "required": true }
+      ]
+    },
+    "HostNavigateReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.navigate.",
+      "fields": [
+        { "name": "handled", "type": "bool", "required": true }
+      ]
+    },
+    "HostNotifyParams": {
+      "kind": "tagged_enum",
+      "tag": "op",
+      "doc": "Parameters for plugin->host host.notify.",
+      "variants": [
+        {
+          "name": "Send",
+          "wire": "send",
+          "fields": [
+            { "name": "title", "type": "string", "required": true },
+            { "name": "subtitle", "type": "string", "required": false },
+            { "name": "body", "type": "string", "required": false },
+            { "name": "sound", "type": "bool", "required": false },
+            { "name": "id", "type": "string", "required": false }
+          ]
+        },
+        {
+          "name": "Clear",
+          "wire": "clear",
+          "fields": [
+            { "name": "id", "type": "string", "required": false }
+          ]
+        }
+      ]
+    },
+    "HostAlertParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.alert.",
+      "fields": [
+        { "name": "title", "type": "string", "required": true },
+        { "name": "value", "type": "string", "required": false },
+        { "name": "style", "type": "string", "required": false }
+      ]
+    },
+    "HostCommandParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.command.",
+      "fields": [
+        { "name": "argv", "type": { "array": "string" }, "required": true }
+      ]
+    },
+    "HostCommandReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.command.",
+      "fields": [
+        { "name": "ok", "type": "bool", "required": true },
+        { "name": "outcome", "type": "string", "required": true }
+      ]
+    },
+    "HostStatusEvalParams": {
+      "kind": "struct",
+      "doc": "Parameters for plugin->host host.status_eval.",
+      "fields": [
+        { "name": "templates", "type": { "array": "string" }, "required": true }
+      ]
+    },
+    "HostStatusEvalReply": {
+      "kind": "struct",
+      "doc": "Reply value for plugin->host host.status_eval.",
+      "fields": [
+        { "name": "values", "type": { "array": "string" }, "required": true }
+      ]
+    },
+    "LogLevelChangedPayload": {
+      "kind": "struct",
+      "doc": "Payload for core:log_level.changed events.",
+      "fields": [
+        { "name": "level", "type": "LogLevel", "required": true }
+      ]
+    },
+    "StatusObservedPayload": {
+      "kind": "struct",
+      "doc": "Payload for core:status.observed events.",
+      "fields": [
+        { "name": "segments", "type": { "array": "string" }, "required": true }
+      ]
+    }
+  }
+}

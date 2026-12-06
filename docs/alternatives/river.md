@@ -1,19 +1,20 @@
 # Flash and river
 
 [river](https://codeberg.org/river/river) is "a non-monolithic Wayland
-compositor": since 0.4 it "does not combine the compositor and window
-manager into one program", and any window manager speaking the stable
-river-window-management-v1 protocol does the policy (layout, bindings,
-focus, decorations) while river renders, frame perfect, and lets you
-hot-swap the window manager without restarting your session. The river wiki
-lists community window managers in C, Zig, Rust, Janet, Guile and Elisp. The
-dynamic tiler many people know, with `riverctl` and `rivertile`, lives on
+compositor": since 0.4 it "does not combine the compositor and window manager
+into one program", and any window manager speaking the stable
+river-window-management-v1 protocol does the policy (layout, bindings, focus,
+decorations) while river renders, frame perfect, and lets you hot-swap the
+window manager without restarting your session. The river wiki lists community
+window managers in C, Zig, Rust, Janet, Guile and Elisp.
+
+The dynamic tiler many people know, with `riverctl` and `rivertile`, lives on
 as [river-classic](https://codeberg.org/river/river-classic) (0.3.17 in April
 2026, "river 0.3.x forever!"). river is GPL-3.0 Zig, 0.5.0 in October 2026,
-developed on Codeberg with a GitHub mirror. Both are Linux Wayland
-compositors with no macOS build; on a Mac, Flash brings your `riverctl map`
-lines over as mappings, modes as layers, tags as emulated workspaces with its
-opt-in [tiling](../tiling.md).
+developed on Codeberg with a GitHub mirror. Both are Linux Wayland compositors
+with no macOS build; on a Mac, Flash brings your `riverctl map` lines over as
+mappings, modes as layers, tags as emulated workspaces with its opt-in
+[tiling](../tiling.md).
 
 | | river / river-classic | Flash |
 | --- | --- | --- |
@@ -47,7 +48,7 @@ opt-in [tiling](../tiling.md).
   across apps, with hints on every button and link, scrolling and tab keys
   everywhere, and INSERT handing the keyboard back; layers sit on top with
   counts and sequences.
-- **Bar, popups and widgets in the same file**, with `#{flash.workspace}`
+- **Bar, popups and widgets in the same file**, with `#{flash.tiling.workspace}`
   and no status program to pipe into a separate bar.
 - **Runs on a stock Mac**, with Accessibility as the only grant.
 
@@ -63,24 +64,24 @@ opt-in [tiling](../tiling.md).
   ([startup commands](../startup.md)).
 - A persistent terminal [popup](../popups.md) for the foot window you kept
   on Super+Shift+Return.
-- `#{flash.workspaces}` lists the workspaces in the bar.
+- `#{flash.tiling.workspaces}` lists the workspaces in the bar.
 
 ## Moving from river
 
-| river-classic `init` | Flash (`[tiling] enabled = true`) |
+| river-classic `init` | Flash (`tiling` plugin enabled) |
 | --- | --- |
 | `riverctl map normal Super J focus-view next` | `"alt+j" = ["flash", "window", "focus", "--direction=next"]` in `[mode.all.mappings]` |
 | `riverctl map normal Super+Shift J swap next` | `tile swap --direction=down` |
 | `riverctl map normal Super Return zoom` | No main area: `tile swap --direction=left` |
 | `send-layout-cmd rivertile "main-ratio +0.05"` | `tile resize --dimension=width --amount=50` |
 | `send-layout-cmd rivertile "main-location top"` | `tile layout --type=vertical` |
-| `rivertile -view-padding 6 -outer-padding 6` | `[tiling.gaps] inner = 6`, `outer = 6` |
+| `rivertile -view-padding 6 -outer-padding 6` | `[plugins.tiling] gap_inner = 6`, `gap_outer = 6` |
 | `toggle-float`, `toggle-fullscreen` | `tile float`, `tile fullscreen` |
 | `close` | `window close` |
 | `focus-output next`, `send-to-output next` | `window focus --direction=right` across displays, `window move --screen=+1` (tiling off) |
 | `set-focused-tags 1`, `set-view-tags 1` | `workspace switch --name=1`, `workspace move_window --name=1` |
 | `toggle-focused-tags`, all-tags mask | Not available |
-| `riverctl rule-add -app-id 'float*' float` | `[[tiling.rules]]` with `bundle_id` and `float = true` |
+| `riverctl rule-add -app-id 'float*' float` | `[[window_rules]]` with `bundle_id` and `float = true` |
 | `riverctl declare-mode resize`, `enter-mode resize` | `[mode.layers.resize]`, `mode layer --name=resize` |
 | The `passthrough` mode (every key to the client but one) | INSERT: keys reach the app and only your chords act |
 | `riverctl map locked None XF86AudioPlay spawn …` | Media keys stay macOS's; HYPER's `8` presses play |
@@ -88,13 +89,13 @@ opt-in [tiling](../tiling.md).
 | `riverctl set-repeat 50 300` | `defaults write NSGlobalDomain KeyRepeat -int 1` and `InitialKeyRepeat -int 18` in `[startup] run` |
 
 ```toml
-[tiling]
-enabled = true
-workspaces = ["1", "2", "3", "4"]
+[plugins]
+enabled = ["tiling"]
 
-[tiling.gaps]
-inner = 6
-outer = 6
+[plugins.tiling]
+workspaces = ["1", "2", "3", "4"]
+gap_inner = 6
+gap_outer = 6
 
 [startup]
 run = [

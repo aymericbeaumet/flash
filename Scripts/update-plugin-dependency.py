@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
-"""Set one dependency's version requirement in every plugin crate that uses it.
+"""Set one dependency's version requirement in the unified Plugins/ Cargo workspace.
 
-The plugin crates are hermetic: a dependency several of them declare is a copy
-in each manifest and each lock, and the plugin gate rejects copies that
-disagree (check-plugin-crates.py). This rewrites the requirement in every
-manifest that declares the dependency, the SDK workspace's crates included,
-then refreshes the Cargo.lock of every crate that changed or that builds a
-changed crate through a path dependency, with `cargo update -p <dependency>`.
-A full version (`1.55.0`) is also the version every lock resolves to
-(`--precise`); any other requirement (`1.55`, `>=1.50, <2`) resolves to the
-newest match.
+Updates `Plugins/Cargo.toml` (`[workspace.dependencies]`) and any member crate that
+declares an explicit registry version for the same package (such as
+`Plugins/sdk/flash-plugin/Cargo.toml`), then refreshes `Plugins/Cargo.lock` with
+`cargo update -p <dependency>`. A full version (`1.55.0`) pins `--precise`; any other
+requirement resolves to the newest match.
 
-It refuses a dependency no crate declares and one declared by path or git,
-prints every manifest and lock change, and restores every file when cargo
-rejects the requirement. Nothing is committed.
+Restores every edited file if cargo rejects the update. Nothing is committed.
 
 Usage:
   update-plugin-dependency.py <dependency> <requirement>
@@ -43,12 +37,8 @@ class Refusal(Exception):
     """A request this script does not carry out; nothing was written."""
 
 
-def rewritten(text, keys, requirement):
-    """The manifest text with `keys` set to `requirement` in the dependency tables.
-
-    Edits `key = "…"` and `key = { … version = "…" … }` in place, so comments
-    and layout survive; the caller verifies the result.
-    """
+def rewritten(text, keys, requirement, tables):
+    """Rewrite `key = "…"` and `key = { … version = "…" … }` inside `tables`."""
     names = "|".join(re.escape(key) for key in sorted(keys))
     entry = re.compile(
         rf'(\s*"?(?:{names})"?\s*=\s*(?:\{{[^\n]*?\bversion\s*=\s*)?")[^"\n]*(".*)', re.DOTALL)
@@ -58,67 +48,40 @@ def rewritten(text, keys, requirement):
         header = HEADER.fullmatch(line.rstrip("\n"))
         if header:
             table = header.group(1)
-        elif table.rsplit(".", 1)[-1] in crates.DEPENDENCY_TABLES:
+        elif table in tables or table.rsplit(".", 1)[-1] in tables:
             match = entry.fullmatch(line)
             if match:
                 lines[index] = f"{match.group(1)}{requirement}{match.group(2)}"
     return "".join(lines)
 
 
-def expected(manifest, package, requirement):
-    """The parsed manifest the rewrite must produce: only this requirement moved."""
+def expected_workspace(manifest, package, requirement):
     manifest = copy.deepcopy(manifest)
-    tables = [manifest]
-    tables += list(manifest.get("target", {}).values())
-    for holder in tables:
+    ws_deps = manifest.get("workspace", {}).get("dependencies", {})
+    for key, spec in ws_deps.items():
+        if isinstance(spec, str):
+            if key == package:
+                ws_deps[key] = requirement
+        elif spec.get("package", key) == package:
+            spec["version"] = requirement
+    return manifest
+
+
+def expected_crate(manifest, package, requirement):
+    manifest = copy.deepcopy(manifest)
+    holders = [manifest] + list(manifest.get("target", {}).values())
+    for holder in holders:
         for name in crates.DEPENDENCY_TABLES:
             for key, spec in holder.get(name, {}).items():
                 if isinstance(spec, str):
                     if key == package:
                         holder[name][key] = requirement
-                elif spec.get("package", key) == package:
+                elif not spec.get("workspace") and spec.get("package", key) == package:
                     spec["version"] = requirement
     return manifest
 
 
-def dependents(all_crates, changed):
-    """The lock roots of the changed crates and of every crate that builds one by path."""
-    paths = {
-        crate.directory: {
-            crates.path_target(declaration)
-            for declaration in crates.declarations(crate) if "path" in declaration.spec
-        }
-        for crate in all_crates
-    }
-    affected = set(changed)
-    grew = True
-    while grew:
-        grew = False
-        for directory, targets in paths.items():
-            if directory not in affected and targets & affected:
-                affected.add(directory)
-                grew = True
-    roots = []
-    for crate in all_crates:
-        if crate.directory in affected and crate.root not in roots:
-            roots.append(crate.root)
-    return roots
-
-
-def locked_specs(packages, package):
-    """`name@version` for each version of `package` a local crate depends on directly."""
-    specs = []
-    for entry in packages:
-        if "source" in entry:
-            continue
-        version = crates.locked_version(packages, entry.get("name"), package)
-        if version is not None and f"{package}@{version}" not in specs:
-            specs.append(f"{package}@{version}")
-    return specs or [package]
-
-
 def lock_changes(before, after):
-    """`name old -> new` for every package whose locked versions moved."""
     def versions(packages):
         found = {}
         for entry in packages:
@@ -136,62 +99,82 @@ def lock_changes(before, after):
 
 
 def update(project, package, requirement):
-    all_crates = crates.load_crates(project)
-    declared = [
-        declaration for crate in all_crates for declaration in crates.declarations(crate)
-        if declaration.package == package
-    ]
-    if not declared:
-        known = sorted({
-            declaration.package for crate in all_crates
-            for declaration in crates.declarations(crate) if declaration.registry
-        })
+    ws_manifest, _members, all_crates = crates.load_workspace(project)
+    ws_deps = ws_manifest.get("workspace", {}).get("dependencies", {})
+
+    ws_matches = []
+    known = set()
+    for key, raw in ws_deps.items():
+        spec = {"version": raw} if isinstance(raw, str) else raw
+        pkg = spec.get("package", key)
+        if "path" not in spec and "git" not in spec and "version" in spec:
+            known.add(pkg)
+            if pkg == package:
+                ws_matches.append((key, spec))
+
+    crate_matches = []
+    for crate in all_crates:
+        for decl in crates.declarations(crate):
+            if decl.registry:
+                known.add(decl.package)
+                if decl.package == package:
+                    crate_matches.append(decl)
+
+    if not ws_matches and not crate_matches:
         raise Refusal(
             f"no plugin crate declares {package}; the registry dependencies are:"
-            f" {', '.join(known)}")
-    for declaration in declared:
-        if not declaration.registry:
-            raise Refusal(
-                f"{package} is a {'path' if 'path' in declaration.spec else 'git'} dependency"
-                f" in {declaration.where}; it has no version requirement to set")
+            f" {', '.join(sorted(known))}")
     if not REQUIREMENT.fullmatch(requirement):
         raise Refusal(f"not a version requirement: {requirement!r}")
 
-    stale = [
-        declaration for declaration in declared
-        if declaration.spec.get("version") != requirement
-    ]
-    if not stale:
-        print(f"{package} is already {json.dumps(requirement)} in every crate that declares it")
-        return
-
-    # Rewrite in memory first: an entry this cannot edit refuses before any write.
     originals = {}
     edits = {}
-    changed = []
-    for crate in all_crates:
-        moved = [declaration for declaration in stale if declaration.crate is crate]
-        if not moved:
-            continue
-        path = project / crate.directory / "Cargo.toml"
-        text = path.read_text()
-        edit = rewritten(text, {declaration.key for declaration in moved}, requirement)
+    notes = []
+
+    stale_ws = [(k, s) for k, s in ws_matches if s.get("version") != requirement]
+    if stale_ws:
+        ws_path = project / "Plugins/Cargo.toml"
+        text = ws_path.read_text()
+        edit = rewritten(text, {k for k, _ in stale_ws}, requirement, {"workspace.dependencies"})
         try:
             parsed = tomllib.loads(edit)
         except tomllib.TOMLDecodeError:
             parsed = None
-        if parsed != expected(crate.manifest, package, requirement):
-            raise Refusal(
-                f"{crate.directory}/Cargo.toml: cannot rewrite {package} in place; this edits"
-                f' `{package} = "…"` and `{package} = {{ version = "…", … }}` entries')
+        if parsed != expected_workspace(ws_manifest, package, requirement):
+            raise Refusal(f"Plugins/Cargo.toml: cannot rewrite {package} in place")
+        originals[ws_path] = text
+        edits[ws_path] = edit
+        for _k, spec in stale_ws:
+            notes.append(
+                f"  Plugins/Cargo.toml [workspace.dependencies]:"
+                f" {json.dumps(spec.get('version', '*'))} -> {json.dumps(requirement)}")
+
+    for crate in all_crates:
+        moved = [d for d in crate_matches if d.crate is crate and d.spec.get("version") != requirement]
+        if not moved:
+            continue
+        path = project / crate.directory / "Cargo.toml"
+        text = path.read_text()
+        edit = rewritten(text, {d.key for d in moved}, requirement, set(crates.DEPENDENCY_TABLES))
+        try:
+            parsed = tomllib.loads(edit)
+        except tomllib.TOMLDecodeError:
+            parsed = None
+        if parsed != expected_crate(crate.manifest, package, requirement):
+            raise Refusal(f"{crate.directory}/Cargo.toml: cannot rewrite {package} in place")
         originals[path] = text
         edits[path] = edit
-        changed.append(crate.directory)
+        for d in moved:
+            notes.append(
+                f"  {d.crate.directory}/Cargo.toml [{d.table}]:"
+                f" {json.dumps(d.spec.get('version', '*'))} -> {json.dumps(requirement)}")
 
-    roots = dependents(all_crates, changed)
-    locks = {root: project / root / "Cargo.lock" for root in roots}
-    for path in locks.values():
-        originals[path] = path.read_text()
+    if not edits:
+        print(f"{package} is already {json.dumps(requirement)} across the workspace")
+        return
+
+    lock_path = project / "Plugins/Cargo.lock"
+    originals[lock_path] = lock_path.read_text()
     precise = FULL_VERSION.fullmatch(requirement)
 
     def restore():
@@ -201,32 +184,26 @@ def update(project, package, requirement):
     try:
         for path, edit in edits.items():
             path.write_text(edit)
-        for root in roots:
-            locked = tomllib.loads(originals[locks[root]]).get("package", [])
-            for spec in locked_specs(locked, package):
-                command = ["cargo", "update", "--package", spec]
-                if precise:
-                    command += ["--precise", precise.group(1)]
-                result = subprocess.run(
-                    command, cwd=project / root, text=True, capture_output=True, check=False)
-                if result.returncode:
-                    raise Refusal(
-                        f"`{' '.join(command)}` failed in {root}; every file is restored\n"
-                        f"{result.stderr.strip()}")
+        command = ["cargo", "update", "--package", package]
+        if precise:
+            command += ["--precise", precise.group(1)]
+        result = subprocess.run(
+            command, cwd=project / "Plugins", text=True, capture_output=True, check=False)
+        if result.returncode:
+            raise Refusal(
+                f"`{' '.join(command)}` failed in Plugins; every file is restored\n"
+                f"{result.stderr.strip()}")
     except BaseException:
         restore()
         raise
 
     print(f"{package}: version requirement set to {json.dumps(requirement)}")
-    for declaration in stale:
-        print(
-            f"  {declaration.crate.directory}/Cargo.toml [{declaration.table}]:"
-            f" {json.dumps(declaration.spec.get('version', '*'))} -> {json.dumps(requirement)}")
-    for root in roots:
-        before = tomllib.loads(originals[locks[root]]).get("package", [])
-        after = crates.locked_packages(project, root)
-        moved = lock_changes(before, after)
-        print(f"  {root}/Cargo.lock: {', '.join(moved) if moved else 'unchanged'}")
+    for line in notes:
+        print(line)
+    before = tomllib.loads(originals[lock_path]).get("package", [])
+    after = tomllib.loads(lock_path.read_text()).get("package", [])
+    moved = lock_changes(before, after)
+    print(f"  Plugins/Cargo.lock: {', '.join(moved) if moved else 'unchanged'}")
 
 
 def main(arguments):
@@ -241,7 +218,7 @@ def main(arguments):
         print(f"error: {error}", file=sys.stderr)
         return 1
     if remaining:
-        print("error: the plugin crates still disagree:", file=sys.stderr)
+        print("error: the Plugins/ workspace crates disagree:", file=sys.stderr)
         print("\n".join(remaining), file=sys.stderr)
         return 1
     return 0

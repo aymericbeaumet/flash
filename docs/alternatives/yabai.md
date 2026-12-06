@@ -1,5 +1,7 @@
 # Flash and yabai
 
+> **Quick verdict:** Looking for a yabai alternative for macOS that never asks you to disable SIP? Choose **Flash** if you want opt-in tree tiling, emulated workspaces, built-in hotkeys (no skhd), hints, and a status bar on any Mac — including managed work machines. Keep **yabai** if you want binary space partitioning over native macOS Spaces, opacity/animations via the scripting addition, or older macOS support — Flash can replace skhd right in front of it.
+
 [yabai](https://github.com/asmvik/yabai) is "Tiling window management for
 the Mac", "designed to work as an extension to the built-in window manager
 of macOS": binary space partitioning, native Spaces, signals, and an
@@ -18,7 +20,7 @@ space partitioning over native Spaces, and needs no SIP change.
 | Hotkeys | None; skhd or another daemon | Built in, per mode and per app |
 | Hints, bar | None; signals for bars | Hints in every app, bar, widgets, popups |
 | Configuration | `~/.yabairc` shell script | TOML, live reload |
-| Maintenance | v7.1.25, May 2026 | 1.0.0, October 2026 |
+| Maintenance | v7.1.25, May 2026 | 2.0.0, November 2026 |
 
 ## Where yabai is stronger
 
@@ -51,7 +53,7 @@ space partitioning over native Spaces, and needs no SIP change.
 
 ## Moving from yabai
 
-| yabai | Flash, `[tiling] enabled = true` |
+| yabai | Flash (`tiling` plugin enabled) |
 | --- | --- |
 | `window --focus west` | `window focus --direction=left` |
 | `window --swap west` | `tile swap --direction=left` |
@@ -63,14 +65,38 @@ space partitioning over native Spaces, and needs no SIP change.
 | `space --layout stack` | `tile layout --type=accordion` |
 | `space --focus 2` (scripting addition) | `workspace switch --name=2` |
 | `window --space 2` | `workspace move_window --name=2` |
-| `config window_gap 8`, `top_padding` … | `[tiling.gaps] inner = 8`, `outer_top` … |
-| `rule --add app=… manage=off` | `[[tiling.rules]]` with `bundle_id` and `float = true` |
-| `signal --add event=space_changed` | A plugin or [monitor](../monitors.md) on `core:workspace.changed`, or `flash events watch --name=core:workspace.changed` in a script |
+| `config window_gap 8`, `top_padding` … | `[plugins.tiling] gap_inner = 8`, `gap_outer_top` … |
+| `rule --add app=… manage=off` | `[[window_rules]]` with `bundle_id` and `float = true` |
+| `signal --add event=space_changed` | A plugin or [monitor](../monitors.md) on `tiling:workspace.changed`, or `flash events watch --name=tiling:workspace.changed` in a script |
 | skhd bindings | `[mode.all.mappings]` and a [layer](../layers.md) |
 
 A bsp split chooses its side as windows open; Flash's tree inserts after the
 focused window, and `tile join` and `tile layout` build the splits. Stop
-yabai before turning `[tiling]` on: two tilers fight over every window.
+yabai before enabling the `tiling` plugin: two tilers fight over every window.
+Here is a standalone `flash.toml` starter replacing both yabai and skhd:
+
+```toml
+[plugins]
+enabled = ["tiling"]
+
+[plugins.tiling]
+workspaces = ["1", "2", "3", "4"]
+gap_inner = 8
+gap_outer = 8
+
+[mode.all.mappings]
+"alt+h" = ["flash", "window", "focus", "--direction=left"]
+"alt+j" = ["flash", "window", "focus", "--direction=down"]
+"alt+k" = ["flash", "window", "focus", "--direction=up"]
+"alt+l" = ["flash", "window", "focus", "--direction=right"]
+"alt+shift+h" = ["flash", "tile", "swap", "--direction=left"]
+"alt+shift+l" = ["flash", "tile", "swap", "--direction=right"]
+"alt+t" = ["flash", "tile", "float"]
+"alt+f" = ["flash", "tile", "fullscreen"]
+"alt+1" = ["flash", "workspace", "switch", "--name=1"]
+"alt+2" = ["flash", "workspace", "switch", "--name=2"]
+"alt+shift+2" = ["flash", "workspace", "move_window", "--name=2"]
+```
 
 ## Using both
 
@@ -91,10 +117,12 @@ yabai before turning `[tiling]` on: two tilers fight over every window.
 command = ["sh", "-c", "yabai -m query --spaces --space | jq .index"]
 ```
 
-Leave window placement to yabai, with Flash's `[tiling]` off; Flash's
+Leave window placement to yabai, with Flash's `tiling` plugin disabled; Flash's
 `window move` on a tiled window will be undone by the tiler.
 
 *Checked 2026-10-14 against the yabai
 [README](https://github.com/asmvik/yabai) and
 [wiki](https://github.com/asmvik/yabai/wiki); the scripting-addition
 features against the wiki on 2026-10-23.*
+
+**Related alternatives:** [AeroSpace](aerospace.md) · [skhd](skhd.md) · [Rectangle](rectangle.md) · [SketchyBar](sketchybar.md) · [bspwm](bspwm.md)

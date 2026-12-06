@@ -1,0 +1,846 @@
+# Curated semantic synonyms, emotions, nuances and everyday expressions for
+# the emojis plugin. Merged with Unicode CLDR keywords on the host's `.keyword`
+# tier (below title and alias matches, above mid-word substrings).
+# Columns (tab-separated): glyph (matched without VS16), |-separated phrases.
+#
+# Smileys: joy, laughter, warmth, affection
+😀	happy|happiness|joy|joyful|cheerful|delighted|glad|pleased|smile|smiling|smiling face|good mood|positive|upbeat|friendly|welcome|excited
+😃	happy|happiness|joy|joyful|cheerful|delighted|excited|ecstatic|thrilled|enthusiastic|smile|smiling|yay|awesome|great|upbeat|positive
+😄	happy|happiness|joy|joyful|cheerful|delighted|glad|pleased|smile|smiling|laugh|laughing|haha|hehe|fun|great|awesome|upbeat
+😁	happy|happiness|joy|joyful|cheerful|grin|grinning|beaming|excited|proud|smile|smiling|cheesy|awkward smile|thrilled
+😆	laugh|laughing|funny|hilarious|haha|hahaha|hehe|lol|lmao|rofl|xd|happy|joy|amused|giggle|cracking up|cracked up|cackle
+😅	nervous|nervous laugh|awkward|relieved|relief|phew|whew|close call|sweat|sweating|stressed|anxious|embarrassed|oops|my bad|sheepish|uncomfortable|tense|uneasy|haha
+🤣	laugh|laughing|funny|hilarious|lmao|lmfao|lol|rofl|crying laughing|tears of joy|cracking up|dying laughing|hysterical|comedy|joke|humor|haha
+😂	laugh|laughing|funny|hilarious|lmao|lmfao|lol|rofl|crying laughing|tears of joy|happy cry|cracking up|dying laughing|hysterical|comedy|joke|humor|haha
+🙂	smile|smiling|happy|friendly|pleasant|polite|content|fine|okay|ok|nice|warm|passive aggressive|mild|subtle|calm|good
+🙃	sarcastic|sarcasm|ironic|irony|silly|goofy|playful|whatever|fine|passive aggressive|chaotic|unhinged|losing it|awkward|smile through pain|this is fine
+🫠	melting|melt|embarrassed|cringe|awkward|overwhelmed|burned out|burnout|hot|heat|sarcastic|shame|ashamed|disappear|vanish|done|exhausted|dying|oof
+😉	wink|winking|flirt|flirty|playful|cheeky|joke|joking|kidding|hint|secret|inside joke|sly|tease|teasing|mischievous|naughty|charming
+😊	happy|happiness|warm|wholesome|heartwarming|sweet|cute|friendly|kind|polite|shy|bashful|blush|blushing|content|pleased|glad|grateful|thankful|smiling|smile|cozy|nice
+😇	angel|angelic|innocent|good|pure|wholesome|blessed|saint|halo|peaceful|sweet|nice|virtuous|harmless|grateful
+🥰	love|in love|adore|adoring|adorable|affection|affectionate|cute|sweet|warm|wholesome|heartwarming|crush|smitten|infatuated|grateful|thankful|happy|bliss|cherish|fond|tender|sending love
+😍	love|in love|adore|adoring|crush|smitten|infatuated|obsessed|amazing|awesome|gorgeous|beautiful|stunning|romantic|romance|affection|heart|heart eyes|passionate|attracted|fan
+🤩	amazed|amazing|starstruck|impressed|excited|ecstatic|thrilled|wow|awesome|fantastic|brilliant|epic|hyped|stoked|pumped|fascinated|admire|idol|celebrity|genius|mind blown
+😘	kiss|kissing|love|romantic|romance|affection|flirt|flirty|sweet|cute|sending love|xoxo|muah|smooch|thanks|thank you|goodbye|bye|darling|babe
+😗	kiss|kissing|affection|whistle|whistling|innocent|smooch|love|cute
+☺️	warm|wholesome|blush|blushing|shy|bashful|sweet|content|relaxed|happy|peaceful|polite|gentle|cute|kind
+😚	kiss|kissing|affection|blush|shy|cute|sweet|love|smooch|romantic|xoxo
+😙	kiss|kissing|affection|smile|whistle|cute|sweet|love|smooch|romantic
+🥲	bittersweet|grateful|thankful|touched|moved|emotional|proud|proud tears|happy cry|happy tears|smiling through pain|relieved|relief|nostalgic|nostalgia|wholesome|heartwarming|sad smile
+😋	yum|yummy|delicious|tasty|hungry|food|foodie|craving|snack|eat|eating|playful|silly|goofy|cheeky|enjoy|savor
+😛	playful|silly|goofy|cheeky|tease|teasing|joking|joke|kidding|fun|tongue|blep
+😜	playful|silly|goofy|crazy|wacky|wild|funny|joking|joke|kidding|cheeky|quirky|mischievous|fun|wink
+🤪	crazy|insane|wild|goofy|silly|wacky|unhinged|chaotic|deranged|funny|quirky|hyper|manic|weird|weirdo
+😝	silly|goofy|playful|funny|gross|yuck|ew|cringe|joking|teasing|laugh|laughing
+🤑	money|rich|wealthy|greedy|cash|profit|dollar|expensive|budget|payday|stonks|jackpot|hustle|business
+# Smileys: gestures, skeptical, neutral, sleepy, unwell
+🤗	hug|hugs|hugging|warm|comfort|care|caring|support|supportive|welcome|friendly|affection|empathy|sympathy|grateful|thankful|open arms|wholesome|sending love|jazz hands
+🤭	oops|whoops|giggle|shy|bashful|secret|gossip|tea|surprised|embarrassed|my bad|cheeky|teehee|shocked|tmi
+🫢	gasp|shocked|shock|surprised|surprise|omg|oops|whoops|secret|gossip|scared|quiet|speechless|no way
+🫣	shy|bashful|peeking|peek|scared|afraid|nervous|anxious|embarrassed|cringe|secondhand embarrassment|can't look|curious|suspicious|hiding|timid
+🤫	shh|shush|quiet|silence|silent|secret|confidential|private|hush|whisper|spoiler|mute|sshh
+🤔	think|thinking|thoughtful|curious|curiosity|wonder|wondering|confused|puzzled|perplexed|skeptical|doubt|hmm|hmmm|ponder|pondering|consider|considering|question|questioning|suspicious|idea|brainstorm|unsure|uncertain
+🫡	salute|respect|props|kudos|aye|understood|roger|yes sir|got it|on it|will do|duty|honor|loyal|acknowledgement|acknowledged|ok|okay
+🤐	secret|quiet|silent|mute|zipped|speechless|no comment|sealed|confidential|private|shut up|cant say
+🤨	skeptical|suspicious|sus|doubt|doubtful|questioning|confused|puzzled|side eye|unimpressed|really|seriously|huh|what|wtf|disbelief|judging|scrutiny
+😐	neutral|blank|deadpan|meh|unimpressed|bored|boring|awkward|uncomfortable|speechless|whatever|bruh|flat|emotionless|serious|plain|not amused|unsure
+😑	annoyed|unimpressed|done|over it|fed up|deadpan|blank|meh|bored|awkward|speechless|whatever|bruh|sigh|exhausted|frustrated|unamused|really|seriously|nope
+😶	speechless|silent|silence|quiet|mute|blank|awkward|no words|stunned|lost for words|shh|empty|nothing to say
+🫥	invisible|disappear|vanish|depressed|empty|numb|introvert|shy|awkward|hiding|fading|ghosting|drained|burned out|burnout|overwhelmed|meh
+😶‍🌫️	foggy|confused|lost|daydreaming|zoned out|spaced out|head in the clouds|hazy|smoke|smoking|mysterious|hidden|overwhelmed|distracted|high|blurry
+😏	smug|cocky|flirt|flirty|sly|suggestive|suspicious|sus|side eye|cheeky|sarcastic|ironic|mischievous|sneaky|confident|boss|knowing|teasing|shady|smooth|suave
+😒	unamused|annoyed|irritated|unimpressed|bored|skeptical|side eye|suspicious|sus|jealous|envious|bitter|resentful|salty|meh|ugh|smh|whatever|over it|fed up|judging|disappointed|weird
+🙄	eye roll|eyeroll|annoyed|irritated|unimpressed|sarcastic|sarcasm|over it|fed up|whatever|ugh|smh|bored|disbelief|seriously|really|frustrated|dramatic|judging
+😬	awkward|cringe|cringey|yikes|oof|uncomfortable|nervous|anxious|tense|uneasy|oops|whoops|my bad|guilty|embarrassed|uh oh|wince|gritting teeth|eek|bad
+😮‍💨	sigh|heavy sigh|exhale|exhaling|relief|relieved|phew|whew|exhausted|tired|drained|burned out|burnout|deep breath|breathe|finally|done|over it|disappointed|frustrated|fed up|weary
+🤥	lie|liar|lying|dishonest|fake|cap|bullshit|bs|pinocchio|fib|untrue|suspicious|deceptive|fraud
+🫨	shocked|shock|shaken|shaking|panic|panicking|anxious|anxiety|nervous|startled|surprised|overwhelmed|stressed|dizzy|vibrate|vibrating|earthquake|caffeine|jittery|whoa|wtf
+😌	relieved|relief|calm|peaceful|serene|relaxed|chill|zen|content|grateful|thankful|pleased|satisfied|happy|cozy|comfort|phew|whew|mindful|mindfulness|bliss|smug
+😔	sad|sadness|depressed|depression|down|blue|gloomy|melancholy|disappointed|let down|regret|regretful|sorry|guilty|ashamed|lonely|pensive|thoughtful|dejected|bummed|hurt|unhappy|sigh
+😪	sleepy|drowsy|tired|exhausted|nap|sleep|rest|bored|sick|sad|yawn|weary|drained|late|bedtime
+🤤	drool|drooling|hungry|starving|delicious|yummy|tasty|craving|desire|want|obsessed|sleepy|tired|food
+😴	sleep|sleeping|sleepy|asleep|tired|exhausted|drowsy|nap|rest|bed|bedtime|good night|goodnight|sweet dreams|bored|boring|zzz|snooze|lazy|drained|burned out
+😷	sick|ill|unwell|flu|cold|covid|virus|germs|doctor|hospital|medical|health|mask|contagious|safe|protect
+🤒	sick|ill|unwell|fever|flu|cold|hot|temperature|doctor|hospital|medicine|unhealthy|miserable|recovering
+🤕	hurt|injured|injury|pain|headache|migraine|ouch|oof|sick|accident|clumsy|bruised|wounded|broken|recovery|healing
+🤢	disgusted|disgust|gross|yuck|ew|ick|nauseous|nausea|sick|ill|repulsed|queasy|unwell|horrible|awful|bad
+🤮	vomit|vomiting|puke|puking|disgusted|disgust|gross|yuck|ew|ick|nauseous|sick|ill|repulsed|horrible|awful|hangover
+🤧	sneeze|sneezing|sick|ill|cold|flu|allergy|allergies|allergic|tissue|achoo|bless you|unwell
+🥵	hot|heat|sweating|sweat|burning|spicy|exhausted|overheated|summer|fever|thirsty|flustered|attractive|sexy|dying
+🥶	cold|freezing|frozen|chilly|ice|icy|winter|snow|shivering|brrr|chill|frostbite|numb
+🥴	dizzy|drunk|tipsy|woozy|confused|dazed|overwhelmed|weird|awkward|cringe|sick|exhausted|wasted|groggy|loopy|hangover
+😵	dizzy|dead|dying|knocked out|overwhelmed|exhausted|shocked|stunned|confused|faint|fainting|done|burned out|rip|crash|crashed
+😵‍💫	dizzy|overwhelmed|confused|puzzled|bewildered|hypnotized|hypnotic|dazed|disoriented|spinning|chaotic|stressed|burned out|burnout|crazy|trippy|mind blown|headache|wtf
+🤯	mind blown|blown away|shocked|shock|amazed|amazing|astonished|stunned|speechless|overwhelmed|stressed|burnout|burned out|eureka|epiphany|revelation|genius|incredible|unbelievable|wtf|whoa|wow|exploding
+🤠	cowboy|yeehaw|western|country|fun|silly|goofy|confident|adventure|howdy|partner
+🥳	party|partying|celebrate|celebration|congrats|congratulations|birthday|happy birthday|yay|woohoo|hooray|excited|ecstatic|thrilled|fun|festive|happy|joy|victory|win|cheers|new year|holiday
+🥸	disguise|incognito|anonymous|hidden|sneaky|spy|secret|undercover|private|pretend|fake|suspicious|funny|silly
+😎	cool|chill|awesome|badass|boss|confident|confidence|swag|slay|relaxed|vibe|vibes|stylish|smooth|rad|nice|epic|legend|win|winning|sunny|summer|vacation|shades
+🤓	nerd|nerdy|geek|geeky|smart|clever|intelligent|genius|study|studying|learn|learning|academic|tech|coding|developer|engineer|actually|well actually|bookworm|curious|focused
+🧐	curious|curiosity|inspect|inspecting|investigate|investigating|suspicious|sus|skeptical|think|thinking|analyze|analyzing|audit|scrutiny|detective|search|examining|classy|fancy|posh|hmmm|hmm|doubt
+# Smileys: worry, sadness, fear, anger, mischief
+😕	confused|puzzled|unsure|uncertain|perplexed|doubt|sorry|awkward|disappointed|sad|meh|uncomfortable|hesitant|skeptical|hmm|huh
+🫤	skeptical|unsure|uncertain|meh|awkward|unimpressed|doubt|doubtful|hesitant|confused|disappointed|uncomfortable|side eye|hmm|idk|not sure|underwhelmed
+😟	worried|worry|anxious|anxiety|nervous|concerned|concern|stressed|stress|sad|uneasy|tense|scared|afraid|troubled|upset
+🙁	sad|sadness|frown|frowning|disappointed|unhappy|down|blue|upset|bummed|gloomy|sorry|unfortunate|pity|bad
+☹️	sad|sadness|frown|frowning|disappointed|unhappy|down|blue|upset|miserable|gloomy|devastated|bummed|sorry|bad
+😮	surprised|surprise|shocked|shock|amazed|wow|whoa|omg|gasp|astonished|stunned|unexpected|curious|interested|oh|sympathy|awe
+😯	surprised|surprise|shocked|stunned|astonished|hushed|quiet|wow|whoa|omg|gasp|speechless|unexpected
+😲	astonished|shocked|shock|amazed|stunned|surprised|surprise|disbelief|jaw drop|speechless|wow|whoa|omg|no way|unbelievable|wtf
+😳	embarrassed|flushed|blush|blushing|shy|bashful|flustered|shocked|surprised|awkward|caught|guilty|amazed|wow|omg|oof|yikes|speechless|uncomfortable
+🥺	pleading|beg|begging|please|pls|cute|adorable|puppy eyes|sad|sadness|hurt|lonely|shy|touched|moved|emotional|sympathy|sorry|forgive|aww|precious|want
+🥹	touched|moved|emotional|grateful|thankful|proud|proud tears|happy cry|happy tears|bittersweet|aww|cute|adorable|wholesome|heartwarming|holding back tears|sad|crying|overwhelmed|appreciation|admire
+😦	shocked|surprised|worried|scared|afraid|disappointed|frown|gasp|uh oh|concerned|upset|dismay
+😧	anguished|distressed|scared|afraid|worried|stressed|anxious|horrified|shocked|upset|pain|hurt|suffering|overwhelmed|despair
+😨	scared|afraid|fear|fearful|terrified|horrified|anxious|anxiety|nervous|panic|panicking|dread|worried|frightened|shocked|spooked|tense
+😰	anxious|anxiety|nervous|stressed|stress|worried|scared|afraid|panic|panicking|overwhelmed|sweat|sweating|cold sweat|yikes|oof|tense|uneasy|pressure|frantic|dread|uh oh
+😥	relieved|relief|sad|disappointed|anxious|nervous|worried|sweat|whew|phew|close call|sorry|regret|stressed|upset
+😢	sad|sadness|cry|crying|tear|tears|tearful|upset|hurt|heartbroken|lonely|depressed|disappointed|grief|sorrow|melancholy|gloomy|miserable|unhappy|sorry|pain|miss you
+😭	cry|crying|sob|sobbing|weeping|bawling|sad|sadness|devastated|heartbroken|grief|sorrow|depressed|miserable|dramatic|laughing|hilarious|overwhelmed|emotional|hurt|pain|dying|tears
+😱	scream|screaming|scared|afraid|terrified|horrified|fear|panic|panicking|shocked|shock|omg|wtf|no way|nightmare|spooky|spooked|dread|frightened|freaking out|alarmed
+😖	frustrated|frustration|annoyed|cringe|cringey|pain|hurt|stressed|overwhelmed|struggling|upset|miserable|ugh|argh|oof|agony|strained|constipated|discomfort
+😣	struggling|persevere|persevering|determined|focused|focus|headache|migraine|pain|frustrated|stressed|trying|effort|endure|tough|hard|ugh
+😞	disappointed|let down|sad|sadness|depressed|down|blue|gloomy|melancholy|dejected|defeated|fail|failed|failure|regret|sorry|guilty|ashamed|unhappy|bummed|lonely|upset
+😓	stressed|stress|sweat|sweating|nervous|anxious|tired|exhausted|overwhelmed|sad|disappointed|hard work|struggling|yikes|oof|phew|pressure|headache|downcast
+😩	exhausted|tired|drained|weary|overwhelmed|frustrated|fed up|dramatic|nooo|ugh|argh|miserable|stressed|burnout|burned out|done|cant even|whining|despair|sad
+😫	tired|exhausted|weary|drained|frustrated|fed up|stressed|overwhelmed|done|ugh|argh|sleepy|burnout|burned out|cant even|miserable|whining
+🥱	yawn|yawning|bored|boring|tired|sleepy|drowsy|exhausted|unimpressed|meh|lazy|nap|bedtime|late|whatever|drained
+😤	frustrated|frustration|angry|mad|furious|fuming|annoyed|irritated|determined|proud|triumph|huff|puff|fed up|steam|livid|rage|outrage|pissed|rant
+😡	angry|anger|mad|furious|enraged|rage|wrath|livid|pissed|fuming|outrage|hate|frustrated|fed up|heated|red|hostile|bitter|resentful|grumpy|upset|tantrum
+😠	angry|anger|mad|annoyed|irritated|grumpy|frustrated|frustration|upset|pissed|furious|displeased|bitter|resentful|hostile|fed up|unhappy|mean|stern
+🤬	cursing|swearing|furious|enraged|rage|angry|mad|livid|pissed|outrage|wtf|fuck|shit|damn|hell|censored|rant|tantrum|fuming|fed up|hate|profanity
+😈	mischievous|sneaky|naughty|evil|devil|demon|wicked|villain|chaotic|plotting|scheming|cheeky|flirty|sly|dark|bad|trouble|devious|sassy
+👿	angry|evil|devil|demon|mad|furious|wicked|villain|grumpy|hostile|mischievous|bad|sinister|rage|hate
+💀	dead|dying|hilarious|funny|lmao|lmfao|lol|rofl|crying laughing|rip|skull|skeleton|death|spooky|halloween|creepy|morbid|done|exhausted|over it|crash|fatal|danger|kill
+☠️	dead|death|danger|poison|toxic|pirate|skull|crossbones|rip|fatal|hazardous|lethal|spooky|halloween|warning
+💩	poop|poo|shit|crap|bullshit|bs|trash|garbage|bad|terrible|horrible|awful|sucks|fail|funny|silly|stinky|mess|broken
+🤡	clown|fool|foolish|dumb|stupid|silly|joke|joking|ridiculous|embarrassed|embarrassing|cringe|mocking|circus|funny|delusional|bozo
+👹	monster|demon|scary|creepy|evil|angry|spooky|halloween|ogre|mask|beast
+👺	goblin|monster|evil|angry|creepy|scary|mischievous|mask|spooky
+👻	ghost|ghosting|spooky|halloween|scary|creepy|boo|haunted|phantom|spirit|invisible|disappear|vanish|silly|cute
+👽	alien|ufo|space|weird|weirdo|strange|extraterrestrial|sci-fi|scifi|outsider|cosmic
+👾	game|gaming|gamer|arcade|retro|pixel|video game|alien|monster|bug|nerd|geek|tech|8bit
+🤖	robot|bot|ai|artificial intelligence|automation|automated|machine|tech|cyborg|android|sci-fi|beep boop|code|coding
+# Cat faces & monkeys
+😺	happy|cat|smile|smiling|cute|kitty|pet|cheerful
+😸	happy|cat|grin|smiling|cute|kitty|pet|cheerful
+😹	laugh|laughing|funny|hilarious|lol|lmao|cat|kitty|joy|crying laughing
+😻	love|adore|cute|cat|kitty|heart eyes|crush|affection|obsessed
+😼	smug|sarcastic|ironic|sly|cheeky|mischievous|cat|kitty|side eye
+😽	kiss|affection|love|cute|cat|kitty|sweet
+🙀	shocked|scared|surprised|scream|panic|omg|cat|kitty|afraid
+😿	sad|cry|crying|upset|hurt|lonely|cat|kitty|heartbroken|sorry
+😾	angry|grumpy|mad|annoyed|pouting|cat|kitty|upset
+🙈	embarrassed|shy|bashful|oops|whoops|cringe|hide|hiding|cant look|awkward|ashamed|guilty|secret|omg|monkey|secondhand embarrassment|nope
+🙉	ignore|ignoring|cant hear|lalala|secret|no|shh|quiet|monkey|tmi|spoiler
+🙊	oops|whoops|secret|gossip|tea|quiet|shh|silent|speechless|my bad|monkey|slip
+# Hearts & emotion symbols
+❤️	heart|love|in love|red heart|affection|romance|romantic|adore|care|caring|like|favorite|fav|favourite|passion|passionate|warm|sweet|heartwarming|sending love|grateful|thank you|wholesome|xoxo|ily|valentine|emotion|feeling|feelings
+🩷	heart|pink heart|love|cute|adorable|sweet|affection|romance|romantic|like|care|wholesome|soft|warm|friendship|kind|xoxo
+🧡	heart|orange heart|love|warm|care|friendship|friend|support|cozy|autumn|fall|cheerful|affection|like
+💛	heart|yellow heart|love|friendship|friend|best friend|happy|happiness|sunshine|warm|cheerful|positive|optimistic|hope|care|affection|like
+💚	heart|green heart|love|nature|eco|green|healthy|health|jealous|envious|envy|fresh|growth|luck|support|care|affection|like
+💙	heart|blue heart|love|trust|loyal|loyalty|calm|peace|peaceful|support|friendship|cool|ocean|care|affection|like
+🩵	heart|light blue heart|love|cute|calm|peaceful|soft|sky|sweet|care|friendship|affection|like
+💜	heart|purple heart|love|care|compassion|support|affection|magic|royalty|purple|respect|admire|like
+🤎	heart|brown heart|love|warm|cozy|earth|chocolate|coffee|comfort|care|solidarity|affection|like
+🖤	heart|black heart|love|dark|goth|edgy|sad|grief|sorrow|mourning|cool|sleek|minimal|sarcastic|humor|affection|like
+🩶	heart|grey heart|gray heart|love|silver|minimal|neutral|calm|subtle|sleek|care|affection|like
+🤍	heart|white heart|love|pure|purity|peace|peaceful|clean|minimal|innocent|angel|support|condolences|sympathy|care|affection|like
+💔	broken heart|heartbreak|heartbroken|sad|sadness|devastated|grief|sorrow|lonely|hurt|pain|breakup|crushed|depressed|unhappy|betrayed|loss|miss you
+❤️‍🔥	heart on fire|passionate|passion|love|burning love|desire|obsessed|intense|fire|lit|hot|amazing|incredible|crush|romance|romantic|energy
+❤️‍🩹	healing|heal|mending|recovering|recovery|better|improving|comfort|care|sympathy|empathy|support|heartbreak|forgive|sorry|get well|hope|mental health
+❣️	heart|love|important|emphasis|excited|affection|cute|sweet|romance
+💕	hearts|love|affection|romance|romantic|cute|sweet|couple|dating|friendship|best friend|sending love|xoxo|adorable|warm|wholesome
+💞	hearts|love|affection|romance|romantic|cute|sweet|adore|sending love|magical|happy|xoxo
+💓	heart|heartbeat|love|excited|nervous|anxious|crush|alive|cardio|health|affection|pulse|romance
+💗	heart|love|growing love|excited|affection|cute|sweet|crush|happy|sending love|nervous|romance|xoxo
+💖	heart|love|sparkle|sparkling|cute|sweet|adorable|affection|romance|magical|special|excited|wholesome|xoxo
+💘	love|in love|cupid|crush|smitten|infatuated|romance|romantic|valentine|dating|struck|affection|heart
+💝	gift|love|heart|valentine|present|affection|romance|sweet|cute|thank you|appreciation|special
+💟	heart|love|cute|affection|decoration
+💌	love letter|love|romance|romantic|valentine|crush|message|email|mail|invitation|invite|note|sweet|cute|affection|sending love
+💋	kiss|love|romance|romantic|flirt|flirty|sexy|smooch|xoxo|muah|affection|lipstick
+💯	perfect|flawless|100|agree|agreed|facts|truth|true|real|no cap|for real|yes|absolutely|definitely|brilliant|awesome|score|approved|lgtm|respect
+💢	angry|anger|mad|annoyed|irritated|frustrated|furious|rage|vein|pissed|outrage|stress|stressed
+💥	boom|explosion|explode|crash|crashed|impact|bang|epic|powerful|mind blown|breaking|shock|hit|action|intense
+💫	dizzy|sparkle|magic|magical|star|shine|wow|dazed|dreamy|wonder|cosmic|vibe
+💦	sweat|sweating|water|wet|workout|gym|exercise|hard work|nervous|anxious|stressed|hot|splash|drops
+💨	fast|quick|speed|run|running|rush|dash|dashing|gone|leave|leaving|escape|wind|breeze|sigh|puff|smoke|fart|instant
+🕳️	hole|void|disappear|vanish|fall|pit|empty|trap|awkward
+💬	chat|message|comment|talk|talking|speak|speaking|conversation|discuss|discussion|reply|text|speech|bubble|feedback|note|say|quote
+💭	think|thinking|thought|thoughts|idea|daydream|daydreaming|wonder|wondering|dream|imagine|imagination|mind|ponder|wish|hmm
+💤	sleep|sleeping|sleepy|tired|nap|rest|bored|boring|snooze|zzz|good night|goodnight|afk|idle|inactive
+# Hands & gestures
+👋	wave|waving|hello|hi|hey|bye|goodbye|see you|farewell|welcome|greet|greeting|greetings|yo|hola|salute
+🤚	stop|halt|wait|hold on|pause|hand|raise hand|high five
+🖐️	stop|halt|five|high five|hand|hello|wave|wait|spread
+✋	stop|halt|wait|hold on|high five|raise hand|me|volunteer|pause|blocked|blocker|no|hand
+🖖	spock|vulcan|star trek|nerd|geek|salute|live long and prosper|peace|greeting|hello
+🫱	reach|handshake|offer|give|hand|help|welcome
+🫲	reach|handshake|offer|give|hand|help|welcome
+🫳	drop|dismiss|calm down|chill|relax|lower|pet|pat|down
+🫴	offer|please|give|receive|beckon|come here|present|here you go|palm
+👌	ok|okay|good|great|nice|perfect|flawless|fine|all good|sounds good|agree|agreed|approved|approve|lgtm|sure|yes|chef kiss|exact|spot on|sweet|cool
+🤌	chef kiss|perfection|perfect|delicious|italian|what|sarcastic|drama|dramatic|exquisite|magnificent|brilliant|superb|flawless|gesture
+🤏	tiny|small|little|bit|slight|almost|close|just a little|mini|micro|minor|short|pinch
+✌️	peace|peace out|victory|win|winner|chill|vibe|bye|goodbye|two|cool|relaxed|success|cheers|hi
+🤞	good luck|luck|lucky|hope|hopeful|optimistic|wish|wishing|fingers crossed|pray|praying|promise|trust|please|manifesting|maybe
+🫰	love|money|expensive|cash|cost|finger heart|cute|snap|snapping|quick|instant|kpop|heart
+🤟	love|love you|ily|rock|rock on|cool|affection|awesome|sending love|sign language
+🤘	rock|rock on|metal|music|concert|cool|awesome|badass|party|epic|rad|wild|punk|rebel
+🤙	call me|cool|chill|relaxed|vibe|vibes|shaka|hang loose|surf|awesome|nice|aloha|yo|cheers|friendly|bro
+👈	left|point|pointing|back|previous|this|look|direction
+👉	right|point|pointing|next|forward|this|look|direction|shy
+👆	up|point|pointing|above|this|agree|idea|actually|well actually|note|look|top
+👇	down|point|pointing|below|here|link|look|bottom|check this
+☝️	one|point|idea|wait|actually|well actually|note|important|attention|question|first|excuse me|tip|hint
+👍	good|great|nice|yes|yep|yeah|ok|okay|agree|agreed|approve|approved|lgtm|like|awesome|cool|sounds good|all good|well done|good job|done|confirm|confirmed|accept|accepted|positive|support|upvote|thumbs up|plus one
+👎	bad|no|nope|nah|disagree|reject|rejected|dislike|terrible|horrible|awful|sucks|fail|failed|wrong|downvote|negative|thumbs down|minus one|veto
+✊	power|strength|strong|solidarity|resist|fight|determined|determination|yes|lets go|pump|fist|punch|protest|unity|support
+👊	fist bump|bro|props|kudos|respect|agree|deal|team|teamwork|punch|hit|boom|power|solidarity|lets go|yes|nice
+🤛	fist bump|punch|left|props|respect|bro
+🤜	fist bump|punch|right|props|respect|bro
+👏	clap|clapping|applause|applaud|bravo|congrats|congratulations|good job|well done|kudos|props|respect|amazing|awesome|fantastic|brilliant|cheer|cheering|celebrate|celebration|proud|sarcastic|yay|win
+🙌	celebrate|celebration|hooray|yay|woohoo|praise|congrats|congratulations|awesome|amazing|thank you|thanks|grateful|blessed|yes|lets go|win|victory|success|excited|happy|hands up|raise the roof
+🫶	love|heart|heart hands|adore|appreciate|appreciation|thank you|thanks|grateful|thankful|care|caring|support|wholesome|cute|sweet|sending love|community|affection
+👐	open|hug|hugs|welcome|jazz hands|give|offer|honest|innocent
+🤲	pray|praying|wish|wishing|hope|please|ask|offer|receive|grateful|blessed
+🤝	handshake|deal|agree|agreed|agreement|partner|partnership|team|teamwork|collab|collaboration|welcome|meeting|respect|trust|peace|united|together|compromise|done|business
+🙏	thank you|thanks|thx|ty|please|pls|pray|praying|prayer|grateful|thankful|appreciate|appreciation|blessed|hope|hopeful|wish|sorry|apology|forgive|beg|begging|respect|namaste|bow|high five|favor|kindly
+✍️	write|writing|note|notes|memo|author|blog|edit|editing|sign|signature|draft|journal|essay|study|homework|document|docs|documentation
+💅	slay|confident|sassy|unbothered|fabulous|classy|fancy|drama|gossip|tea|care|self care|chill|whatever|bored|smug|queen|boss|vibe|done|effortless
+🤳	selfie|photo|picture|camera|phone|social|pose|influencer
+💪	strong|strength|power|powerful|muscle|flex|flexing|gym|workout|fitness|exercise|tough|determined|motivation|motivated|lets go|you got this|capable|healthy|energy|effort|beast|win
+🧠	brain|smart|clever|intelligent|genius|think|thinking|idea|mind|memory|learn|learning|study|knowledge|wisdom|ai|logic|focus|mental health|brainstorm|big brain|strategy
+🫀	heart|anatomical|organ|biology|medical|health|cardio|alive|life|science
+👀	look|looking|eyes|watching|watch|see|seeing|curious|curiosity|interested|inspect|inspecting|review|reviewing|attention|suspicious|sus|side eye|gossip|tea|drama|notice|check|checking|sneak peek|spotted|alert|monitor
+👁️	eye|watch|watching|look|looking|see|vision|view|inspect|monitor|observe|surveillance|focus|attention
+👄	lips|kiss|mouth|talk|speak|gossip|beauty|makeup|sexy
+🫦	nervous|anxious|flirt|flirty|uncomfortable|awkward|shy|tempted|want|sexy|anticipation|tense|worried
+# People, gestures, professions
+👶	baby|infant|newborn|child|kid|cute|young|new|beginner|naive|innocent
+🧒	child|kid|young|youth
+👦	boy|kid|child|son|young
+👧	girl|kid|child|daughter|young
+🧑	person|human|user|profile|account|individual|someone|people
+👨	man|guy|male|dude|person|gentleman
+👩	woman|lady|female|gal|person
+👴	old|elderly|grandpa|grandfather|senior|wise|aged|boomer
+👵	old|elderly|grandma|grandmother|senior|wise|aged
+🙍	frown|frowning|sad|upset|disappointed|annoyed|frustrated|unhappy|grumpy
+🙎	pouting|annoyed|upset|grumpy|sulking|frustrated|disappointed|mad
+🙅	no|nope|nah|reject|rejected|forbidden|denied|blocked|stop|cancel|refuse|disagree|veto|wrong|not allowed|no way|no good
+🙆	ok|okay|yes|agree|approved|all good|sure|fine|accept|correct
+💁	sarcastic|sassy|helpful|help|info|information|tip|hint|explain|explaining|here you go|obviously|whatever|fyi|support|guide
+🙋	question|ask|volunteer|me|here|hello|hi|hey|pick me|answer|present|participate|help
+🙇	sorry|apology|apologize|forgive|respect|bow|thank you|thanks|grateful|humble|regret|my bad|excuse me|please|favor
+🤦	facepalm|embarrassed|embarrassing|cringe|stupid|dumb|fail|mistake|oops|whoops|smh|ugh|frustrated|disbelief|regret|idiotic|cant believe|oof|my bad
+🤷	shrug|shrugging|idk|i dont know|dunno|unsure|uncertain|clueless|whatever|maybe|who knows|indifferent|meh|no idea|confused|guess|not sure|beats me|oh well
+🧑‍⚕️	doctor|nurse|medical|health|healthcare|hospital|medicine|clinic|wellness|therapy
+🧑‍🎓	student|graduate|graduation|school|university|college|study|learn|learning|education|academic|degree
+🧑‍🏫	teacher|professor|instructor|mentor|coach|tutor|teach|teaching|education|school|class|lesson|learn
+🧑‍⚖️	judge|law|legal|justice|court|lawyer|attorney|verdict|rule|policy|decision
+🧑‍🌾	farmer|farm|agriculture|garden|gardening|grow|harvest|organic|nature|rural
+🧑‍🍳	chef|cook|cooking|kitchen|bake|baking|food|meal|recipe|restaurant|culinary|dinner
+🧑‍🔧	mechanic|repair|fix|fixing|maintenance|plumber|engineer|handyman|tools|workshop|debug|troubleshoot
+🧑‍💼	office|work|working|business|corporate|manager|boss|professional|career|job|suit|meeting|remote|employee
+🧑‍🔬	scientist|science|research|lab|laboratory|experiment|chemistry|biology|physics|data|analytics|test|testing
+🧑‍💻	developer|dev|coder|coding|programmer|programming|engineer|software|tech|computer|laptop|hacking|hacker|work|working|remote|wfh|building|debugging|script
+🧑‍🎤	singer|musician|rockstar|artist|music|concert|perform|star|karaoke|podcast
+🧑‍🎨	artist|art|design|designer|creative|paint|painting|draw|drawing|illustration|ui|ux|craft|studio
+🧑‍✈️	pilot|fly|flying|flight|plane|airplane|travel|captain|aviation
+🧑‍🚀	astronaut|space|rocket|launch|explore|explorer|future|sci-fi|moon|mars|pioneer
+🧑‍🚒	firefighter|fire|rescue|emergency|hero|incident|oncall|hotfix|saving|urgent|alert
+👮	police|cop|law|security|guard|authority|enforcer|rules|audit|busted|arrest
+🕵️	detective|spy|investigate|investigating|search|find|inspect|inspecting|audit|sleuth|mystery|secret|debug|debugging|clue|curious
+🥷	ninja|stealth|secret|silent|fast|quick|skilled|hidden|shadow|assassin|pro|smooth
+🧙	wizard|mage|magic|magical|fantasy|sorcerer|expert|guru|genius|master|spell|alchemy
+🧚	fairy|magic|magical|fantasy|whimsical|cute|sparkle|wish
+🧛	vampire|halloween|spooky|night|goth|dark|blood|creepy
+🧜	mermaid|ocean|sea|fantasy|magic|swim|mythical
+🧝	elf|fantasy|magic|christmas|lotr|mythical
+🧞	genie|wish|magic|magical|grant|lamp|fantasy
+🧟	zombie|tired|exhausted|dead|burned out|burnout|sleepy|halloween|spooky|brainless|mindless|monday
+💃	dance|dancing|party|celebrate|celebration|fun|music|happy|joy|vibe|salsa|friday|weekend
+🕺	dance|dancing|party|celebrate|celebration|fun|music|happy|joy|vibe|disco|friday|weekend|groove
+🚶	walk|walking|stroll|commute|step|going|leave|leaving|exercise|pedestrian
+🏃	run|running|fast|quick|speed|rush|hurry|sprint|exercise|fitness|workout|cardio|escape|late|jog|marathon
+🧘	meditate|meditation|yoga|zen|calm|peace|peaceful|mindful|mindfulness|relax|relaxed|chill|breathe|balance|mental health|wellness|focus
+🛌	sleep|sleeping|bed|rest|nap|tired|lazy|sick|cozy|good night|goodnight|relax
+🫂	hug|hugs|hugging|comfort|care|caring|support|supportive|empathy|sympathy|love|friend|friendship|welcome|goodbye|miss you|sorry|consoling|together|community|wholesome
+🧑‍🤝‍🧑	team|teamwork|friends|friendship|together|community|couple|partnership|collab|collaboration|unity|holding hands|support
+👥	team|group|community|users|people|members|audience|crowd|collab|collaboration|network|contacts|social
+👤	user|person|profile|account|contact|member|avatar|single|solo|individual
+# Animals & nature
+🐶	dog|puppy|pup|pet|pets|cute|adorable|loyal|friend|good boy|woof|bark|animal
+🐱	cat|kitty|kitten|pet|pets|cute|adorable|meow|feline|animal
+🐭	mouse|cute|small|tiny|quiet|rodent|pet|animal
+🐹	hamster|cute|pet|chubby|small|rodent|animal
+🐰	rabbit|bunny|cute|adorable|easter|spring|hop|soft|pet|animal
+🦊	fox|clever|smart|sly|sneaky|cunning|cute|firefox|orange|wild|animal
+🐻	bear|teddy|cute|cozy|strong|big|hug|nature|wild|animal
+🐻‍❄️	polar bear|cold|winter|arctic|snow|white|ice|cute|bear
+🐼	panda|cute|adorable|chill|lazy|china|bamboo|bear|animal
+🐨	koala|cute|sleepy|chill|australia|lazy|animal
+🐯	tiger|strong|fierce|wild|bold|power|cat|animal
+🦁	lion|king|brave|courage|strong|proud|bold|fierce|leader|power|boss|animal
+🐮	cow|moo|farm|milk|beef|animal
+🐷	pig|oink|farm|cute|pork|bacon|greedy|animal
+🐸	frog|meme|pepe|tea|green|ribbit|pond|cute|funny|animal
+🐵	monkey|silly|playful|cheeky|funny|wild|animal
+🐔	chicken|scared|afraid|coward|farm|bird|poultry|animal
+🐧	penguin|linux|cold|winter|cute|ice|bird|animal
+🐦	bird|tweet|twitter|fly|flying|free|freedom|nature|spring|animal
+🐤	chick|baby|cute|small|new|spring|yellow|bird|animal
+🐣	hatching|new|born|begin|beginning|start|fresh|cute|baby|spring|egg|bird
+🦅	eagle|freedom|america|usa|fly|flying|soar|sharp|vision|fierce|bird
+🦉	owl|wise|wisdom|smart|night|night owl|late|watch|watching|bird|study
+🦇	bat|halloween|spooky|night|vampire|dark|batman|creepy|cave
+🐺	wolf|wild|pack|lone wolf|fierce|strong|night|moon|howl|animal
+🐴	horse|fast|run|ride|farm|strong|animal
+🦄	unicorn|magic|magical|rare|special|unique|fantasy|startup|billion|rainbow|dream|cute
+🐝	bee|busy|work|working|hard work|buzz|honey|nature|spring|insect|sweet
+🐛	bug|debug|debugging|issue|defect|error|glitch|code|worm|caterpillar|insect|fix
+🦋	butterfly|transform|transformation|change|beautiful|pretty|free|freedom|nature|spring|graceful|flutter|nervous
+🐌	slow|sluggish|delay|delayed|lag|lagging|late|patient|patience|calm|snail
+🐞	ladybug|bug|luck|lucky|cute|garden|nature|insect|debug
+🐜	ant|small|tiny|busy|hard work|teamwork|colony|insect
+🕷️	spider|scary|creepy|spooky|halloween|web|crawl|bug|insect
+🦂	scorpion|danger|sting|toxic|sharp|desert|fierce
+🦟	mosquito|annoying|irritating|bug|bite|summer|pest
+🐢	slow|patient|patience|steady|calm|cute|green|shell|turtle|animal
+🐍	snake|python|code|coding|sneaky|toxic|fake|betray|slither|reptile|animal
+🦎	lizard|reptile|cool|desert|green|animal
+🦖	dinosaur|dino|old|ancient|legacy|big|fierce|jurassic|rawr
+🐙	octopus|github|multitask|multitasking|clever|smart|ocean|sea|tentacles|cute
+🦑	squid|ocean|sea|tentacles|animal
+🦐	shrimp|small|tiny|seafood|ocean|food
+🦞	lobster|seafood|fancy|expensive|dinner|ocean|red
+🦀	crab|rust|rustlang|code|grumpy|crabby|beach|ocean|seafood
+🐠	fish|ocean|sea|tropical|swim|colorful|pet|aquarium
+🐟	fish|ocean|sea|swim|seafood|suspicious|fishy|water
+🐬	dolphin|smart|playful|ocean|sea|swim|happy|beach|cute
+🐳	whale|docker|big|huge|ocean|sea|splash|cute|rich
+🐋	whale|big|huge|ocean|sea|deep|nature
+🦈	shark|danger|fierce|aggressive|ocean|sea|scary|predator|business
+🐊	crocodile|alligator|later|snap|fierce|wild|green|reptile
+🐘	elephant|big|huge|memory|remember|strong|wise|heavy|animal
+🦏	rhino|strong|tough|heavy|charge|wild|animal
+🦛	hippo|big|heavy|hungry|river|animal
+🦒	giraffe|tall|high|reach|safari|animal
+🦓	zebra|stripes|unique|safari|animal
+🦘	kangaroo|australia|jump|hop|bounce|animal
+🦥	lazy|slow|chill|relaxed|sleepy|tired|hang|procrastinate|procrastinating|mood|cute
+🦦	otter|cute|adorable|playful|wholesome|water|swim|river
+🦨	stinky|smell|bad|gross|ew|avoid|animal
+🦝	curious|sneaky|mischievous|trash|garbage|bandit|cute|night|animal
+🦩	flamingo|pink|fancy|fabulous|summer|tropical|balance|bird
+🦚	proud|pride|show off|fancy|colorful|beautiful|fabulous|bird
+🦜	parrot|repeat|copy|talk|talkative|tropical|pirate|colorful|bird
+🦢	swan|graceful|elegant|beautiful|peaceful|love|bird
+🐕	dog|pet|loyal|walk|friend|animal
+🐕‍🦺	service dog|help|support|guide|accessibility|loyal|dog
+🐈	cat|pet|kitty|independent|animal
+🐈‍⬛	black cat|spooky|halloween|luck|unlucky|superstition|witch|cute|cat|dark
+🐐	goat|greatest of all time|legend|best|champion|win|winner|icon|awesome|epic|amazing
+🐦‍🔥	phoenix|rebirth|rise|resilient|resilience|comeback|fire|magic|legend|mythical|strong|renew
+# Plants & weather
+💐	flowers|bouquet|gift|present|congrats|congratulations|love|romance|thank you|thanks|apology|sorry|pretty|beautiful|spring|valentine|wedding
+🌷	flower|tulip|spring|pretty|beautiful|bloom|love|nature|garden
+🌹	rose|love|romance|romantic|valentine|passion|beautiful|pretty|flower|dating|sweet|sorry
+🥀	sad|heartbreak|heartbroken|dead|dying|withered|fading|depressed|lonely|over|lost|tragic|grief|melancholy
+🌺	flower|tropical|summer|vacation|hawaii|beautiful|pretty|bloom|nature
+🌸	flower|cherry blossom|sakura|spring|japan|pretty|beautiful|cute|pink|soft|bloom|fresh
+🌼	flower|blossom|spring|cheerful|sunny|happy|nature|pretty
+🌻	sunflower|sunny|happy|bright|cheerful|summer|positive|warm|optimistic|nature|yellow
+🌱	grow|growth|new|start|beginning|fresh|seed|plant|nature|eco|green|spring|learn|learning|beginner|progress|hope|potential
+🪴	plant|houseplant|home|cozy|nature|green|grow|growth|garden|fresh|calm
+🌲	tree|pine|forest|nature|woods|camping|winter|christmas|outdoor|outdoors|evergreen|green
+🌳	tree|forest|nature|park|woods|green|eco|earth|environment|grow|spring|summer
+🌴	palm|beach|tropical|vacation|holiday|summer|island|relax|chill|travel|paradise
+🌵	cactus|desert|dry|prickly|sharp|tough|resilient|plant|nature
+☘️	clover|luck|lucky|ireland|irish|green|nature|plant
+🍀	luck|lucky|good luck|fortune|fortunate|hope|wish|clover|green|ireland|blessed|chance
+🍁	autumn|fall|canada|canadian|leaf|cozy|season|nature|orange
+🍂	autumn|fall|leaf|leaves|cozy|change|season|nature|melancholy
+🍃	fresh|breeze|wind|nature|eco|green|calm|clean|light|leaf|peaceful|organic
+🍄	mushroom|magic|trippy|forest|nature|fungi|food|mario|autumn|cute
+🌍	world|earth|global|globe|planet|international|travel|nature|environment|eco|everyone|all
+🌎	world|earth|global|globe|planet|international|america|travel|nature|environment|eco
+🌏	world|earth|global|globe|planet|international|asia|travel|nature|environment|eco
+🌑	new moon|dark|night|shadow|space|lunar|mysterious
+🌕	full moon|moon|night|bright|space|lunar|magic|wolf
+🌙	moon|night|sleep|good night|goodnight|dream|dreams|calm|peaceful|cozy|late|space|lunar
+🌚	creepy|awkward|sarcastic|sly|shady|weird|night|moon|sus|uncomfortable
+🌞	sunny|sun|morning|good morning|happy|warm|bright|summer|cheerful|positive
+⭐	star|favorite|fav|favourite|best|awesome|great|excellent|quality|rating|featured|highlight|gold|shine|win|good job|special
+🌟	star|glowing|shine|shining|sparkle|awesome|amazing|brilliant|excellent|special|magic|excited|bright|featured|highlight|success|win
+🌠	wish|wishing|hope|dream|magic|magical|star|night|space|fast|wonder
+✨	sparkle|sparkles|magic|magical|clean|fresh|new|shiny|special|awesome|amazing|pretty|beautiful|vibe|aesthetic|glow|polish|polished|ai|highlight|excited|wonder|hope
+⚡	fast|quick|speed|instant|lightning|electric|electricity|power|powerful|energy|energetic|zap|shock|performance|optimize|boost|charge|danger|high voltage|flash
+☄️	comet|fast|space|impact|epic|rare|meteor|crash
+🔥	fire|lit|hot|awesome|amazing|epic|incredible|insane|sick|dope|spicy|burn|burning|flame|flames|trending|viral|popular|energy|passion|passionate|on fire|streak|killing it|crushing it|great|urgent|incident|dumpster fire
+🌪️	chaos|chaotic|storm|overwhelmed|crazy|wild|disaster|spinning|wind|mess|tornado
+🌈	rainbow|pride|lgbtq|happy|hope|hopeful|colorful|magic|beautiful|joy|optimistic|peace|after the storm|silver lining|weather
+☀️	sun|sunny|morning|good morning|bright|warm|hot|summer|happy|positive|cheerful|weather|day|light|clear|energy
+🌤️	weather|partly sunny|nice|mild|day|outside|forecast
+⛅	weather|cloudy|partly cloudy|mild|sky|forecast
+☁️	cloud|cloudy|computing|aws|saas|server|sync|backup|storage|weather|sky|soft|dreamy|gloomy|gray
+🌧️	rain|rainy|weather|gloomy|sad|melancholy|cozy|wet|storm|drizzle
+⛈️	storm|thunder|lightning|bad weather|angry|intense|chaos|rain|rainy
+🌩️	lightning|storm|thunder|electric|weather|shock
+❄️	cold|freezing|frozen|snow|snowflake|winter|ice|icy|chill|cool|unique|freeze|holiday|christmas
+☃️	snowman|winter|snow|cold|christmas|holiday|fun|cute
+🌊	wave|ocean|sea|beach|surf|surfing|water|flow|vibe|chill|summer|vacation|calm|overwhelmed|flood
+💧	water|drop|droplet|tear|sweat|cry|sad|hydrate|hydration|drink|clean|pure|rain
+☔	rain|rainy|umbrella|weather|wet|protect|protection|prepared|storm
+# Food & drink
+🍎	apple|fruit|healthy|health|food|snack|teacher|school|red|fresh|crisp
+🍏	apple|fruit|healthy|health|food|snack|green|fresh|sour
+🍊	orange|fruit|citrus|healthy|vitamin|fresh|food|snack
+🍋	lemon|sour|citrus|fresh|yellow|zest|bitter|life|fruit|food
+🍋‍🟩	lime|citrus|fresh|green|sour|cocktail|margarita|zest|fruit
+🍌	banana|fruit|food|snack|healthy|energy|potassium|crazy|bananas|yellow
+🍉	watermelon|summer|fruit|fresh|sweet|juicy|food|snack|picnic
+🍇	grapes|fruit|wine|sweet|food|snack|purple
+🍓	strawberry|fruit|sweet|cute|berry|summer|food|snack|dessert|red
+🫐	blueberry|berry|fruit|healthy|food|snack|sweet|blue
+🍒	cherry|cherries|sweet|fruit|cute|dessert|food|red
+🍑	peach|butt|booty|fruit|sweet|juicy|summer|flirty|cheeky|food
+🍍	pineapple|tropical|summer|fruit|sweet|vacation|food
+🥥	coconut|tropical|beach|summer|vacation|fruit|island|food
+🥑	avocado|healthy|guac|guacamole|brunch|toast|green|food|trendy|fresh
+🥦	broccoli|vegetable|veggie|healthy|green|diet|food|eat
+🌶️	spicy|hot|chili|pepper|fire|bold|edgy|drama|juicy|intense|food|heat
+🌽	corn|corny|cheesy|food|vegetable|farm|summer
+🥕	carrot|vegetable|healthy|food|rabbit|orange|incentive
+🧄	garlic|cooking|food|flavor|vampire|savory|kitchen
+🧅	onion|cry|crying|layers|cooking|food|savory
+🍞	bread|toast|bakery|carbs|breakfast|food|eat|money
+🥐	croissant|french|france|paris|breakfast|pastry|bakery|cafe|coffee|food|delicious
+🥖	baguette|french|france|paris|bread|bakery|food
+🥨	pretzel|snack|twisted|salty|beer|german|food
+🧀	cheese|cheesy|corny|food|snack|pizza|dairy|wine
+🥚	egg|breakfast|food|protein|easter|new|simple|cooking
+🍳	breakfast|cooking|egg|fry|frying|brunch|kitchen|food|morning|chef
+🥞	pancakes|breakfast|brunch|sweet|morning|food|delicious|yummy
+🧇	waffle|breakfast|brunch|sweet|food|delicious|yummy
+🥓	bacon|breakfast|meat|salty|food|yummy|delicious
+🥩	steak|meat|dinner|bbq|grill|protein|food|hungry|delicious
+🍗	chicken|dinner|lunch|meat|hungry|food|yummy|delicious
+🌭	hot dog|hotdog|lunch|bbq|summer|fast food|food|snack
+🍔	burger|hamburger|food|lunch|dinner|hungry|starving|fast food|eat|eating|yummy|delicious|bbq
+🍟	fries|french fries|fast food|snack|salty|food|lunch|hungry|yummy
+🍕	pizza|food|dinner|lunch|party|hungry|starving|eat|eating|yummy|delicious|italian|slice|friday
+🥪	sandwich|lunch|food|snack|eat|bread|picnic
+🌮	taco|tacos|mexican|dinner|lunch|food|hungry|yummy|delicious|tuesday|spicy
+🌯	burrito|mexican|lunch|dinner|food|hungry|wrap|yummy
+🥗	salad|healthy|health|diet|fresh|green|lunch|food|eat|veggie|clean
+🍲	soup|stew|dinner|warm|cozy|comfort food|food|eat|hungry|cooking|hot
+🍜	ramen|noodles|soup|japanese|asian|dinner|lunch|food|hungry|starving|warm|cozy|yummy|delicious|comfort food
+🍝	pasta|spaghetti|italian|dinner|food|hungry|yummy|delicious|carbs
+🍣	sushi|japanese|dinner|lunch|food|seafood|fancy|yummy|delicious|hungry
+🍱	bento|lunch|japanese|food|meal|box|eat
+🥟	dumpling|dumplings|dim sum|asian|food|yummy|delicious|dinner
+🍤	shrimp|tempura|seafood|fried|food|yummy|dinner
+🍦	ice cream|dessert|sweet|summer|treat|snack|yummy|delicious|cold|food
+🍨	ice cream|dessert|sweet|treat|yummy|delicious|cold|food
+🍩	donut|doughnut|sweet|breakfast|snack|dessert|coffee|treat|yummy|food
+🍪	cookie|cookies|sweet|snack|dessert|treat|baking|yummy|delicious|web|browser|food
+🎂	birthday|happy birthday|cake|celebrate|celebration|party|congrats|sweet|dessert|wish|candle|anniversary|special
+🍰	cake|dessert|sweet|treat|birthday|celebrate|yummy|delicious|slice|bakery|food
+🧁	cupcake|dessert|sweet|cute|birthday|treat|bakery|yummy|food
+🥧	pie|dessert|sweet|baking|thanksgiving|autumn|cozy|yummy|food
+🍫	chocolate|sweet|dessert|candy|snack|treat|valentine|craving|yummy|delicious|food
+🍬	candy|sweet|treat|sugar|halloween|snack|food
+🍭	lollipop|candy|sweet|treat|fun|colorful|sugar|food
+🍿	popcorn|movie|film|cinema|drama|gossip|tea|watching|entertainment|show|snack|fun|ready
+☕	coffee|cafe|espresso|latte|caffeine|morning|good morning|wake up|energy|work|working|break|focus|warm|cozy|drink|hot|tired|study
+🍵	tea|matcha|green tea|calm|zen|relax|relaxed|cozy|warm|healthy|drink|gossip|spill tea|sip|morning
+🧋	boba|bubble tea|drink|sweet|treat|cafe|trendy|yummy|tea
+🍺	beer|drink|drinking|bar|pub|cheers|friday|weekend|party|relax|chill|happy hour|cold|alcohol
+🍻	cheers|beers|toast|drink|drinking|celebrate|celebration|party|friends|friday|weekend|happy hour|bar|pub|congrats|clink|alcohol
+🥂	cheers|toast|champagne|celebrate|celebration|congrats|congratulations|party|wedding|anniversary|new year|fancy|success|win|victory|drink|clink|alcohol
+🍷	wine|drink|drinking|dinner|romantic|romance|relax|fancy|evening|classy|friday|cheers|alcohol
+🥃	whiskey|bourbon|scotch|drink|drinking|bar|chill|classy|neat|rocks|alcohol
+🍸	cocktail|martini|drink|drinking|bar|party|fancy|happy hour|friday|weekend|alcohol
+🍹	cocktail|tropical|vacation|beach|summer|drink|drinking|party|chill|holiday|paradise|alcohol
+🍾	champagne|celebrate|celebration|congrats|congratulations|party|new year|launch|ship|ship it|release|success|win|victory|cheers|toast|pop|alcohol
+🧊	ice|cold|freezing|chill|cool|cube|drink|fresh|frozen
+# Travel & places
+🚗	car|drive|driving|commute|road trip|travel|trip|vehicle|auto|transport|ride
+🚕	taxi|cab|uber|lyft|ride|commute|city|travel|transport
+🚌	bus|transit|commute|public transport|travel|school|trip
+🏎️	fast|quick|speed|race|racing|f1|car|performance|turbo|zoom|instant|sport
+🚓	police|cop|alert|emergency|siren|law|security|busted
+🚑	ambulance|emergency|hospital|medical|sick|urgent|rescue|911|help
+🚒	fire|emergency|firefighter|rescue|urgent|incident|hotfix|alert|siren
+🚚	delivery|deliver|shipping|ship|truck|package|moving|logistics|transport
+🚲	bike|bicycle|cycling|cycle|ride|exercise|fitness|commute|eco|green|outdoor
+🛵	scooter|vespa|ride|commute|delivery|city|travel
+🚂	train|steam|travel|trip|journey|momentum|hype|all aboard|rail
+🚆	train|commute|transit|rail|travel|trip|fast|transport
+✈️	plane|airplane|flight|fly|flying|travel|trip|vacation|holiday|airport|jet|away|ooo|out of office|remote
+🛫	departure|depart|takeoff|launch|flight|fly|flying|travel|trip|vacation|airport|leaving
+🛬	arrival|arrive|landing|landed|flight|travel|trip|airport|home|return
+🚀	rocket|launch|ship|ship it|deploy|deployment|release|fast|quick|speed|boost|growth|stonks|moon|space|startup|go|lets go|blast off|exciting|progress|upgrade|future
+🛸	ufo|alien|space|sci-fi|weird|mysterious|fly|flying
+🚁	helicopter|fly|flying|rescue|travel|hover|chopper
+⛵	sail|sailing|boat|ocean|sea|summer|vacation|wind|travel|chill|adventure
+🚢	ship|cruise|boat|ocean|sea|travel|vacation|shipping|voyage|cargo
+⚓	anchor|stable|stability|grounded|stay|nautical|sea|ocean|ship|harbor|link
+⛽	gas|fuel|energy|charge|refuel|car|road trip|expensive|station
+🚦	traffic|status|go|stop|wait|ready|signal|light|red|green|yellow
+🗺️	map|travel|trip|explore|adventure|world|navigate|navigation|plan|roadmap|guide|location
+🧭	compass|navigate|navigation|direction|explore|adventure|guide|roadmap|strategy|focus|north|safari
+🏔️	mountain|mountains|nature|hike|hiking|adventure|outdoor|snow|peak|climb|summit|goal|scenic
+⛰️	mountain|nature|hike|hiking|outdoor|climb|hill|adventure
+🌋	volcano|eruption|explode|explosion|angry|rage|hot|lava|fire|intense|disaster|nature
+🏕️	camping|camp|outdoor|outdoors|nature|tent|adventure|vacation|weekend|woods
+🏖️	beach|vacation|holiday|summer|ocean|sea|relax|chill|sunny|sand|travel|ooo|out of office
+🏝️	island|vacation|paradise|tropical|remote|isolated|alone|beach|summer|escape|travel
+🏠	home|house|remote|wfh|working from home|cozy|family|live|living|building|stay|safe|comfort
+🏡	home|house|garden|cozy|suburb|family|nature|living|peaceful
+🏢	office|work|working|company|corporate|business|building|city|hq|job|career
+🏥	hospital|medical|health|doctor|sick|emergency|care|clinic
+🏦	bank|money|finance|savings|budget|wealth|economy|building|institution
+🏨	hotel|travel|vacation|stay|trip|sleep|hospitality
+🏫	school|education|study|learn|learning|class|college|university|campus|student
+🌉	bridge|night|city|san francisco|connect|connection|scenic|view
+🌄	sunrise|morning|good morning|new day|fresh|start|hope|nature|mountain|dawn
+🌅	sunrise|morning|good morning|new day|fresh|start|hope|ocean|beach|dawn|warm
+🌆	evening|dusk|city|sunset|twilight|after work|skyline
+🌇	sunset|evening|dusk|warm|peaceful|end of day|scenic|city|relax
+🌃	night|city|stars|late|evening|skyline|peaceful|urban
+🎡	fun|amusement|carnival|festival|weekend|date|park
+🎪	circus|chaos|chaotic|clown|drama|show|entertainment|mess|ridiculous
+# Activities, sports & arts
+🎉	party|celebrate|celebration|congrats|congratulations|tada|hooray|yay|woohoo|awesome|amazing|success|win|winner|victory|launch|ship|release|birthday|happy birthday|milestone|done|good job|well done|excited|fun|new year
+🎊	celebrate|celebration|party|congrats|congratulations|confetti|hooray|yay|woohoo|festive|fun|birthday|success|win
+🎈	party|birthday|celebrate|celebration|fun|festive|balloon|float|light
+🎁	gift|present|birthday|christmas|holiday|surprise|reward|bonus|thank you|thanks|give|giving|package|special|treat
+🎀	ribbon|cute|pretty|gift|pink|sweet|wrap|decoration
+🎆	fireworks|celebrate|celebration|new year|holiday|party|epic|amazing|wow|boom|night|sparkle|victory
+🎇	sparkler|celebrate|celebration|party|sparkle|magic|new year|fun|bright
+🧨	firecracker|boom|explode|explosion|bang|celebrate|loud|hot|spicy|danger
+🎃	halloween|pumpkin|spooky|autumn|fall|october|scary|costume|holiday
+🎄	christmas|xmas|holiday|winter|festive|december|tree|celebrate|gift
+🏆	win|winner|winning|trophy|champion|victory|success|best|first|award|prize|achieve|achievement|accomplished|proud|goal|congrats|congratulations|good job|well done|goat|top|legend
+🥇	first|gold|winner|win|winning|champion|best|top|number one|award|prize|success|victory|medal|proud|congrats
+🥈	second|silver|runner up|medal|award|prize|good|close
+🥉	third|bronze|medal|award|prize|podium
+🏅	medal|award|win|winner|achievement|accomplished|proud|honor|reward|congrats
+⚽	soccer|football|sport|sports|game|match|goal|play|team|ball
+🏀	basketball|sport|sports|game|hoops|ball|play|team|dunk
+🏈	football|nfl|sport|sports|game|touchdown|ball|team
+⚾	baseball|sport|sports|game|ball|pitch|hit|home run
+🎾	tennis|sport|sports|game|match|rally|ball
+🏐	volleyball|sport|sports|beach|game|team|ball
+🏓	ping pong|table tennis|sport|game|office|fun|back and forth
+🥊	boxing|fight|fighting|punch|combat|tough|strong|workout|gym|sport
+⛳	golf|sport|game|hole in one|goal|target|flag|outdoor|chill
+🎯	target|goal|bullseye|focus|focused|exact|accurate|spot on|nailed it|hit|objective|aim|milestone|strategy|direct|precision|win|success
+🎳	bowling|strike|game|fun|sport
+🎮	game|gaming|gamer|video game|play|playing|controller|console|fun|entertainment|esports|chill|hobby
+🕹️	arcade|retro|game|gaming|play|control|joystick
+🎲	dice|random|chance|luck|lucky|gamble|risk|game|roll|decision|uncertain|maybe
+🧩	puzzle|piece|fit|solve|solving|problem|solution|complex|component|plugin|module|extension|think|logic|connect
+♟️	chess|strategy|strategic|plan|planning|smart|clever|think|game|move|tactics|checkmate
+🎭	drama|dramatic|theater|theatre|acting|fake|pretend|two faced|emotions|mood|moods|comedy|tragedy|art|performance
+🎨	art|artist|design|designer|paint|painting|draw|drawing|creative|creativity|color|colorful|ui|ux|theme|style|aesthetic|craft
+🎬	movie|film|cinema|video|action|cut|scene|record|recording|shoot|entertainment|show|media|director
+🎤	mic|microphone|sing|singing|karaoke|podcast|speak|speaking|talk|presentation|demo|speech|mic drop|audio|voice|music
+🎧	music|headphones|listen|listening|audio|sound|podcast|focus|focused|deep work|flow|vibe|chill|song|beats|zone
+🎼	music|song|melody|compose|symphony|classical|notes|audio|sound
+🎹	piano|music|keyboard|play|melody|song|instrument|compose
+🥁	drum|drums|drumroll|suspense|announce|announcement|beat|rhythm|music|ba dum tss|joke
+🎸	guitar|rock|music|band|concert|jam|song|cool|instrument|play
+🎻	violin|music|sad|dramatic|tiny violin|classical|sympathy|sarcastic|instrument
+🎵	music|song|audio|sound|melody|tune|listen|listening|vibe|beats|note|spotify|play
+🎶	music|songs|audio|sound|melody|singing|vibe|vibes|happy|party|listen|listening|beats|playlist
+🎫	ticket|event|concert|movie|pass|issue|jira|bug|support|admit|access
+# Objects, tech, work, finance, tools
+⌚	watch|time|schedule|clock|smartwatch|apple watch|late|punctual|timer|wearable
+📱	phone|mobile|iphone|smartphone|call|text|app|device|screen|contact|social|message
+💻	laptop|computer|mac|macbook|code|coding|dev|developer|programming|work|working|remote|wfh|tech|software|terminal|desk|online|digital|study
+⌨️	keyboard|type|typing|key|keys|shortcut|shortcuts|code|coding|dev|computer|input|mechanical
+🖥️	desktop|computer|monitor|screen|display|imac|work|working|office|setup|code|tech|station
+🖨️	printer|print|document|paper|office|hardware
+🖱️	mouse|click|cursor|pointer|computer|hardware|scroll
+💾	save|saved|backup|disk|floppy|storage|retro|persist|file|data|archive
+📷	camera|photo|picture|pic|snapshot|screenshot|capture|photography|image|memory
+📸	photo|picture|pic|camera|flash|screenshot|capture|snapshot|paparazzi|cheese|selfie
+📹	video|record|recording|camera|film|vlog|stream|call|meeting
+🎥	movie|film|cinema|video|camera|record|recording|production
+📞	call|phone|telephone|ring|contact|support|talk|meeting|sync|hotline
+📺	tv|television|show|watch|watching|stream|streaming|netflix|media|entertainment|screen|broadcast
+📻	radio|audio|broadcast|podcast|music|news|retro|tune|signal
+🎙️	podcast|mic|microphone|audio|voice|record|recording|stream|radio|interview|studio
+⏰	alarm|time|timer|wake up|morning|deadline|late|urgent|reminder|schedule|clock|punctual|hurry|alert
+⏱️	stopwatch|timer|time|fast|quick|speed|benchmark|latency|performance|measure|race|deadline|seconds
+⏲️	timer|countdown|time|cooking|pomodoro|focus|wait|waiting|schedule|minutes
+⏳	waiting|wait|loading|pending|progress|in progress|time|deadline|patience|patient|soon|slow|running out|countdown|hourglass|wip
+⌛	done|time up|timeout|expired|late|deadline|finished|over|wait|hourglass|time
+🔋	battery|power|energy|charged|full|strong|ready|recharged|fresh|health|green|active
+🪫	low battery|drained|tired|exhausted|burnout|burned out|weak|empty|dying|fatigue|need coffee|low energy|power|dead
+🔌	plug|plugin|plugins|power|connect|connected|connection|charge|electric|integration|extension|socket|api
+💡	idea|ideas|lightbulb|eureka|tip|hint|insight|smart|clever|genius|bright|inspiration|inspired|brainstorm|solution|epiphany|think|creative|innovation|suggestion|pro tip
+🔦	flashlight|search|find|light|spotlight|inspect|investigate|dark|explore|discover
+🕯️	candle|cozy|warm|calm|peaceful|romantic|memorial|rip|hope|night|light|burn
+🗑️	trash|garbage|delete|remove|drop|discard|cleanup|clean|junk|rubbish|bin|bad|terrible|sucks|dumpster|worthless
+💸	money|expensive|spend|spending|cost|broke|loss|pay|payment|budget|burn|waste|flying|rich|cash|price
+💵	money|cash|dollar|dollars|usd|pay|payment|salary|rich|budget|profit|price|cost|bill|finance
+💴	money|yen|japan|currency|cash|finance
+💶	money|euro|euros|eur|europe|currency|cash|finance
+💷	money|pound|pounds|gbp|uk|currency|cash|finance
+🪙	coin|money|crypto|bitcoin|token|change|cheap|currency|cost|gold|finance
+💰	money|rich|wealth|wealthy|profit|revenue|jackpot|bonus|salary|funding|budget|cash|prize|expensive|bank|finance|business|bag|success|stonks
+💳	card|credit card|pay|payment|buy|purchase|checkout|shop|shopping|billing|subscription|finance|expense
+💎	gem|diamond|precious|valuable|rare|quality|luxury|rich|awesome|brilliant|perfect|clean|polished|special|crown jewel|hidden gem|worth
+⚖️	balance|fair|justice|law|legal|weigh|compare|comparison|tradeoff|trade-off|decision|equal|equality|scale|scales|judge
+🪜	ladder|climb|career|growth|progress|level up|step|steps|rise|promotion
+🧰	toolbox|tools|kit|fix|repair|utilities|utils|build|setup|dev|handyman
+🔧	wrench|fix|fixing|repair|tool|tools|config|configure|settings|tweak|adjust|debug|patch|maintenance|dev|build
+🔨	hammer|build|building|fix|hit|work|tool|craft|make|construct|ban|force
+🛠️	tools|tool|build|building|fix|fixing|repair|work|dev|config|setup|maintenance|wip|craft|engineer|workshop|debug|patch
+⚙️	settings|config|configuration|gear|options|preferences|system|engine|mechanics|automation|process|working|build|tech|setup|machine
+⛓️	chain|link|connected|bound|lock|blockchain|strong|metal
+⛓️‍💥	broken|break|free|freedom|unblocked|unblock|disconnect|disconnected|escaped|liberation|independent|split
+🧲	magnet|attract|attraction|pull|draw|magnetic|focus|grab|sticky
+💣	bomb|boom|explode|explosion|crash|fail|disaster|danger|critical|dropped|intense|awesome|da bomb
+🔪	knife|cut|sharp|cooking|cook|chef|kill|danger|slice|trim|slash
+🗡️	sword|dagger|sharp|attack|battle|fight|fantasy|game|betray|backstab
+⚔️	fight|battle|versus|vs|conflict|war|duel|compete|competition|challenge|clash|debate|combat
+🛡️	shield|protect|protection|security|secure|defense|defend|safe|safety|guard|privacy|firewall|trust|verified|block|immune
+⚰️	dead|death|rip|funeral|coffin|over|finished|done|grave|spooky|halloween
+🪦	rip|dead|death|grave|tombstone|rest in peace|gone|deprecated|retired|sunset|ended|finished|killed|legacy
+🔮	predict|prediction|future|forecast|magic|magical|fortune|crystal ball|mystery|mysterious|guess|prophecy|vibe|psychic
+🪄	magic|magical|wand|auto|automagic|fix|transform|poof|easy|effortless|wizard|spell|instant|ai|enchant
+🧿	protect|protection|luck|lucky|evil eye|ward|charm|safe|vibe|good vibes
+⚗️	experiment|experiments|science|chemistry|lab|potion|brew|alchemy|test|beta|prototype
+🔭	explore|vision|future|roadmap|look ahead|scope|space|astronomy|search|far|horizon|discover
+🔬	inspect|inspecting|analyze|analysis|detail|details|debug|debugging|microscope|science|research|lab|test|audit|zoom|deep dive|investigate|tiny
+🩹	patch|hotfix|fix|workaround|heal|healing|hurt|ouch|recovery|bandaid|band-aid|minor|repair
+🩺	health|doctor|medical|checkup|diagnose|diagnostic|diagnostics|status|monitor|vitals|wellness|care
+💊	pill|medicine|medical|health|sick|cure|remedy|drugs|pharmacy|hard pill|dose
+💉	vaccine|shot|medical|doctor|health|inject|injection|boost|booster
+🧬	dna|genetics|biology|science|core|identity|nature|life|evolution|data
+🦠	virus|bug|germs|sick|covid|infection|disease|malware|microbe|spread
+🧪	test|testing|experiment|lab|beta|preview|dev|prototype|science|trial|qa|chemistry|sandbox
+🌡️	temperature|hot|cold|fever|sick|weather|measure|heat|gauge|climate
+🧹	clean|cleanup|tidy|sweep|refactor|prune|clear|purge|organize|fresh|housework|spring cleaning|chore
+🧺	laundry|basket|chores|clean|collect|bundle
+🧻	toilet paper|paper|bathroom|shortage|emergency|wipe
+🧼	clean|soap|wash|hygiene|fresh|pure|sanitize|scrub|bubbles
+🧽	clean|absorb|sponge|wash|scrub|soak
+🔑	key|password|secret|token|auth|authentication|access|unlock|solution|important|essential|crucial|insight|security|private|login|credential
+🗝️	key|old key|secret|unlock|access|legacy|mystery|vintage|private
+🚪	door|exit|leave|leaving|enter|open|close|opportunity|room|welcome|bye|escape|portal
+🛋️	couch|sofa|relax|chill|lazy|cozy|home|rest|movie|comfort|lounge|weekend
+🛏️	bed|sleep|sleeping|rest|nap|tired|good night|goodnight|cozy|home|bedroom|hotel
+🖼️	picture|image|photo|art|painting|frame|gallery|design|visual|screenshot
+🪞	mirror|reflect|reflection|self|look|vanity|symmetry|copy|clone
+🪟	window|view|open|fresh|air|windows|os|glass|screen|clear
+🛍️	shop|shopping|buy|buying|retail|bags|spend|fashion|store|treat|mall
+🛒	cart|shop|shopping|buy|checkout|store|ecommerce|groceries|order|market
+✉️	email|mail|message|letter|inbox|send|contact|envelope|newsletter|correspondence
+📩	email|mail|incoming|received|message|inbox|download|newsletter
+📨	email|mail|incoming|message|send|fast|inbox
+📧	email|mail|message|contact|inbox|send|address|electronic
+📥	inbox|incoming|receive|download|import|input|messages|queue|backlog|triage
+📤	outbox|outgoing|send|sent|upload|export|output|publish|share
+📦	package|box|parcel|ship|shipping|delivery|release|bundle|build|artifact|crate|module|dependency|npm|cargo|deploy|archive
+🏷️	tag|label|category|price|version|release|badge|name|metadata|bookmark|organize
+📫	mail|mailbox|inbox|letter|received|check mail|notification
+📮	mail|post|send|letter|postbox
+📜	scroll|script|log|logs|history|ancient|rules|constitution|certificate|document|docs|contract|long|tldr
+📄	document|doc|file|page|paper|report|spec|readme|resume|text|draft|note
+📃	page|document|file|draft|receipt|paper|form|contract
+📑	tabs|bookmarks|pages|documents|index|organize|reference|files|notes
+🧾	receipt|bill|invoice|expense|cost|proof|evidence|records|payment|tax|audit
+📊	chart|graph|stats|statistics|metrics|analytics|data|report|dashboard|business|poll|survey|results|progress|presentation
+📈	growth|up|increase|increasing|stonks|profit|revenue|metrics|analytics|chart|graph|progress|improve|improvement|trending|bullish|success|gain|scale|boost
+📉	drop|down|decrease|decreasing|decline|loss|dip|crash|bearish|metrics|analytics|chart|graph|fall|reduce|reduction|regression|slower
+🗒️	notes|notepad|memo|list|todo|write|jot|scratchpad|minutes|meeting
+🗓️	calendar|schedule|date|plan|planning|event|meeting|deadline|appointment|month|year
+📆	calendar|schedule|date|event|meeting|deadline|day|plan|today|reminder
+📅	calendar|schedule|date|event|meeting|deadline|day|plan|today|appointment|reminder|booking
+📇	contacts|card|directory|address book|rolodex|index|people|network
+🗃️	archive|files|storage|database|box|records|organize|cabinet|index
+🗳️	vote|voting|poll|ballot|election|decision|choice|democracy|survey
+🗄️	archive|files|storage|cabinet|database|records|office|backup|folder
+📋	clipboard|paste|copy|checklist|todo|list|tasks|plan|form|report|audit|spec|notes|board
+📁	folder|directory|files|project|organize|storage|archive|category
+📂	folder|open|directory|files|browse|project|explore|storage
+🗂️	folders|organize|index|categories|tabs|dividers|files|structure|catalog|archive
+📰	news|article|press|headline|announcement|update|media|newsletter|journal|report|paper
+📓	notebook|notes|journal|study|write|log|diary|book
+📔	notebook|journal|diary|notes|book
+📒	ledger|accounting|finance|log|notes|notebook|book|records
+📕	book|red book|read|reading|manual|guide|reference|study
+📗	book|green book|read|reading|manual|guide|reference|study
+📘	book|blue book|docs|documentation|manual|guide|read|reading|reference|study|handbook
+📙	book|orange book|read|reading|manual|guide|reference|study
+📚	books|read|reading|study|studying|learn|learning|education|library|docs|documentation|knowledge|research|school|university|reference|guide
+📖	read|reading|book|open book|docs|documentation|readme|guide|manual|story|study|learn|chapter|knowledge
+🔖	bookmark|save|saved|favorite|mark|reference|read later|tag|remember|tab
+🧷	pin|safety|attach|fasten|fix|hold|punk
+🔗	link|url|hyperlink|connect|connected|connection|reference|chain|share|web|website|anchor|bridge
+📎	attach|attachment|paperclip|file|clip|link|connect|office|email
+🖇️	attach|attachment|link|connect|linked|paperclips
+📐	measure|design|architecture|geometry|precision|math|engineering|plan|angle|blueprint
+📏	measure|ruler|length|size|metric|benchmark|precision|scale|straight
+🧮	calculate|calculator|math|count|numbers|accounting|budget|compute|analytics
+📌	pin|pinned|important|sticky|highlight|remember|reminder|note|location|mark|save|todo|priority|focus|announcement
+📍	location|place|map|here|pin|spot|destination|gps|address|position|marker|check in
+✂️	cut|trim|snip|crop|edit|shorten|delete|remove|clip|scissors|craft
+🖊️	pen|write|writing|sign|note|edit|author|ink
+🖋️	pen|fountain pen|write|writing|author|sign|signature|fancy|editorial|classic
+🖌️	brush|paint|painting|art|design|draw|drawing|style|creative|color
+🖍️	crayon|draw|drawing|color|art|sketch|creative|kids|draft
+📝	note|notes|memo|write|writing|edit|editing|todo|task|list|draft|log|comment|feedback|review|docs|documentation|document|sign|record|minutes|changelog
+✏️	edit|editing|pencil|write|writing|draft|sketch|revise|modify|update|draw|note|school
+🔍	search|find|lookup|look|inspect|inspecting|investigate|explore|query|filter|zoom|detail|audit|debug|discover|magnifying glass
+🔎	search|find|lookup|inspect|investigate|query|zoom|discover|magnifying glass
+🔐	secure|security|locked|lock|private|privacy|encrypted|encrypt|protected|auth|password|safe|secret|verified|key|confidential
+🔒	lock|locked|private|privacy|secure|security|secret|closed|protected|confidential|restricted|frozen|readonly|safe|encrypt|password
+🔓	unlock|unlocked|open|public|access|unblocked|unblock|free|insecure|exposed|accessible
+# Symbols & flags
+✅	yes|done|complete|completed|finished|check|checked|checkmark|ok|okay|approved|approve|lgtm|pass|passed|passing|success|successful|correct|right|true|valid|verified|ready|accepted|agree|agreed|fixed|resolved|confirmed|ship|green
+❌	no|nope|nah|wrong|error|fail|failed|failure|false|invalid|cancel|cancelled|close|delete|remove|reject|rejected|denied|stop|bad|broken|bug|blocked|incorrect|cross|disagree|never|missing|red
+❎	no|cancel|close|delete|remove|cross|reject|false|wrong
+❓	question|ask|what|why|how|confused|unsure|help|faq|unknown|doubt|wtf|huh|curious|inquiry|query|wonder
+❔	question|ask|unsure|maybe|unknown|faq|help|subtle
+❗	important|urgent|alert|attention|priority|warning|notice|critical|emphasis|wow|bang|shock|required|must|breaking
+❕	notice|attention|subtle|note|exclamation|alert
+‼️	urgent|very important|critical|emergency|alert|attention|breaking|priority|wow|omg|shocked|double exclamation
+⁉️	wtf|what|shocked|surprised|confused|disbelief|seriously|really|omg|huh|no way|question
+⚠️	warning|warn|caution|alert|danger|careful|attention|important|urgent|risk|hazard|notice|issue|problem|error|deprecated|breaking|critical|unstable
+🚫	no|nope|forbidden|prohibited|ban|banned|block|blocked|blocker|denied|not allowed|stop|never|cancel|disable|disabled|invalid|restricted|reject
+⛔	stop|no entry|blocked|blocker|forbidden|denied|closed|halt|restricted|danger|prohibited|unavailable|error
+🛑	stop|halt|pause|wait|abort|freeze|blocker|blocked|danger|emergency|red|cancel
+☢️	toxic|radioactive|danger|hazard|nuclear|warning|critical|unsafe|risk
+☣️	biohazard|toxic|danger|virus|hazard|unsafe|contaminated|warning|sick
+⬆️	up|north|top|increase|higher|upload|upgrade|raise|move up|scroll up|above
+↗️	up right|northeast|increase|growth|trending|external|open|link|diagonal
+➡️	right|next|forward|continue|proceed|then|arrow|east|leads to|go|send|into
+↘️	down right|southeast|decrease|decline|diagonal
+⬇️	down|south|bottom|decrease|lower|download|below|scroll down|move down
+↙️	down left|southwest|diagonal
+⬅️	left|back|previous|return|undo|west|arrow
+↖️	up left|northwest|diagonal
+↕️	vertical|resize|scroll|up down|sort|both ways|height
+↔️	horizontal|resize|width|swap|exchange|both ways|between|sync
+↩️	reply|return|undo|back|revert|enter|redirect|backtrack
+↪️	forward|redo|redirect|skip|branch|jump
+🔃	reload|refresh|sync|repeat|cycle|update|rotate|clockwise|loop
+🔄	refresh|reload|sync|retry|restart|reboot|loop|cycle|update|repeat|convert|exchange|swap|loading|processing|rotate
+🔙	back|return|previous|undo|revert|ago|history
+🔚	end|finish|finished|done|stop|final|last|over|complete
+🔛	on|active|enabled|live|running|working|switch
+🔜	soon|coming soon|upcoming|next|shortly|wip|pending|later|eta|almost
+🔝	top|best|first|highest|featured|peak|maximum|up|leader
+🔀	shuffle|random|mix|branch|merge|switch|swap|cross
+🔁	repeat|loop|again|retweet|repost|cycle|recurring|sync|retry
+🔂	repeat one|loop|single|again
+▶️	play|start|run|go|resume|begin|next|video|audio|music|execute|launch
+⏩	fast|fast forward|skip|speed|quick|ahead|next|rush|accelerate|turbo
+⏭️	next|skip|forward|track
+⏯️	play pause|toggle|media|music|video
+◀️	back|previous|reverse|rewind|left
+⏪	rewind|back|reverse|previous|undo|fast reverse
+⏮️	previous|start|beginning|restart|back|track
+⏸️	pause|paused|wait|hold|break|freeze|suspend|idle|stop
+⏹️	stop|halt|end|abort|cancel|terminate|kill
+⏺️	record|recording|live|capture|dot|circle
+➕	plus|add|new|create|more|positive|increase|extra|sum|math|include
+➖	minus|subtract|remove|delete|less|negative|decrease|reduce|math|exclude
+➗	divide|division|split|share|ratio|math
+✖️	multiply|times|close|cancel|delete|remove|no|cross|wrong|math
+🟰	equals|equal|same|match|equivalent|result|math
+♾️	infinity|infinite|forever|eternal|endless|loop|unlimited|always|continuous|devops
+💲	dollar|money|price|cost|cash|currency|pay|finance|usd
+💱	exchange|currency|convert|conversion|forex|swap|money|trade|finance
+✔️	check|checked|yes|done|ok|okay|correct|complete|approved|valid|pass|tick|right
+☑️	check|checked|checkbox|done|todo|complete|task|selected|yes|ok|verified
+🔴	red|live|recording|alert|error|stop|urgent|critical|blocked|busy|offline|fail|important|danger|dot|circle|status
+🟠	orange|warning|amber|caution|medium|pending|progress|dot|circle|status
+🟡	yellow|warning|caution|pending|away|idle|waiting|wip|medium|dot|circle|status
+🟢	green|green flag|online|active|live|ok|okay|good|go|ready|pass|passing|healthy|success|available|open|dot|circle|status
+🔵	blue|info|information|cool|calm|new|primary|dot|circle|status
+🟣	purple|special|magic|vip|beta|dot|circle|status
+⚫	black|dark|off|offline|inactive|closed|empty|dot|circle
+⚪	white|light|empty|open|clear|neutral|dot|circle
+🟤	brown|earth|dot|circle
+🟥	red|stop|error|fail|danger|block|square
+🟧	orange|warning|amber|square
+🟨	yellow|caution|warning|pending|square
+🟩	green|pass|success|ok|good|wordle|square
+🟦	blue|info|square
+🟪	purple|square
+⬛	black|dark|square|block
+⬜	white|light|empty|square|blank
+🆗	ok|okay|yes|good|fine|agree|approved|sure|all good|sounds good|ready
+🆒	cool|awesome|nice|chill|great|rad|neat|sweet
+🆕	new|fresh|latest|recent|launch|release|added|just|brand new|update|debut
+🆓	free|gratis|zero|cost|open|complimentary|no charge|available
+🆙	up|level up|upgrade|increase|raise|top|boost|update
+🆘	sos|help|emergency|urgent|rescue|stuck|save me|alert|critical|support|mayday
+ℹ️	info|information|help|details|about|fyi|tip|hint|docs|documentation|guide|note
+🅿️	park|parking|parked|pause|hold
+♻️	recycle|recycling|eco|green|reuse|reusable|refactor|clean|refresh|cycle|sustainable|environment|loop
+# Flags & markers
+🏁	finish|finished|done|complete|completed|win|winner|race|racing|goal|milestone|crossed|end|start
+🚩	red flag|warning|danger|alert|risk|toxic|suspicious|sus|issue|problem|caution|report|flag|milestone|attention
+🏳️	surrender|give up|truce|peace|white flag|blank|neutral
+🏴	black flag|pirate|dark|rebel|anarchy
+🏳️‍🌈	pride|lgbtq|lgbt|rainbow|gay|queer|inclusive|diversity|love|equality
+🏳️‍⚧️	trans|transgender|pride|lgbtq|inclusive|equality
+🏴‍☠️	pirate|pirates|rebel|hack|hacker|arrr|adventure|skull|rogue|sailing
+🇺🇸	usa|us|america|american|united states|states|flag
+🇬🇧	uk|britain|british|england|english|united kingdom|london|flag
+🇫🇷	france|french|paris|flag
+🇩🇪	germany|german|berlin|flag
+🇪🇸	spain|spanish|madrid|flag
+🇮🇹	italy|italian|rome|flag
+🇯🇵	japan|japanese|tokyo|flag
+🇰🇷	korea|korean|south korea|seoul|flag
+🇨🇳	china|chinese|beijing|flag
+🇨🇦	canada|canadian|toronto|flag
+🇦🇺	australia|australian|aussie|sydney|flag
+🇧🇷	brazil|brazilian|rio|flag
+🇮🇳	india|indian|flag
+🇲🇽	mexico|mexican|flag
+🇳🇱	netherlands|dutch|holland|amsterdam|flag
+🇸🇪	sweden|swedish|stockholm|flag
+🇳🇴	norway|norwegian|oslo|flag
+🇨🇭	switzerland|swiss|zurich|flag
+🇵🇹	portugal|portuguese|lisbon|flag
+🇵🇱	poland|polish|warsaw|flag
+🇧🇪	belgium|belgian|brussels|flag
+🇮🇪	ireland|irish|dublin|flag
+🇪🇺	europe|european|eu|european union|flag
+🇺🇦	ukraine|ukrainian|kyiv|flag
+# Additional everyday reactions, alerts, status, and symbols
+🙂‍↕️	nod|nodding|yes|yep|yeah|agree|agreed|approve|approved|ok|okay|sure|understood|right|true|confirm
+🙂‍↔️	shake head|shaking head|no|nope|nah|disagree|reject|rejected|never|wrong|disbelief
+🚨	alert|alarm|urgent|emergency|siren|outage|incident|critical|important|breaking|warning|police|danger|attention|priority|red alert
+📢	announce|announcement|broadcast|news|notice|attention|loud|megaphone|update|release|share|alert
+📣	announce|announcement|cheer|cheering|megaphone|broadcast|attention|promote|marketing|news
+🔔	bell|notification|notifications|notify|alert|reminder|ring|subscribe|ping|chime|attention|alarm
+🔕	mute|muted|silent|silence|quiet|dnd|do not disturb|off|no notifications|focus
+🔊	sound|audio|loud|volume|speaker|music|voice|play|unmute
+🔇	mute|muted|silent|silence|quiet|off|no sound|volume off
+👑	king|queen|royalty|royal|boss|leader|best|champion|win|winner|top|legend|slay|goat|crown|vip|premium
+💍	ring|engagement|engaged|wedding|marriage|marry|propose|proposal|diamond|love|commitment|fancy
+🎓	graduate|graduation|degree|school|university|college|learn|learning|study|education|smart|congrats|academic
+🧢	cap|lie|lying|fake|bullshit|no cap|hat|casual
+🕶️	cool|shades|sunglasses|incognito|secret|undercover|spy|stylish|smooth
+👓	glasses|read|reading|nerd|geek|smart|study|look|vision|focus
+🕊️	peace|peaceful|calm|hope|freedom|truce|gentle|pure|innocent|bird|dove|rest in peace|rip
+🗿	moai|stone|deadpan|bruh|stoic|serious|unbothered|meme|statue|solid
+🏗️	wip|work in progress|building|under construction|refactor|architecture|infra|infrastructure|progress|setup
+🚧	wip|work in progress|construction|blocked|blocker|warning|caution|under construction|maintenance|pending|incomplete|draft
+🧵	thread|discussion|reply|story|series|sew|string|yarn|tweet
+

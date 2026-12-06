@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report cold-start, ping, RSS, and thread counts for official plugins."""
+"""Report cold-start, ping, RSS, and thread counts for standalone Protocol v1 plugins."""
 
 from __future__ import annotations
 
@@ -7,16 +7,29 @@ import argparse
 import json
 import os
 import queue
+import socket
 import statistics
+import struct
 import subprocess
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS = ROOT / "Plugins"
+PROTOCOL_VERSION = 1
+HEADER_STRUCT = struct.Struct("<IHBBQ")
+FRAME_CALL = 1
+FRAME_REPLY_OK = 2
+FRAME_REPLY_UNHANDLED = 3
+FRAME_REPLY_ERROR = 4
+METHOD_PLUGIN_MOUNT = 1
+METHOD_PING = 2
+MAX_FRAME_BYTES = 10 * 1024 * 1024
 ENV_ALLOWLIST = (
     "HOME",
     "LANG",
@@ -32,13 +45,24 @@ ENV_ALLOWLIST = (
 )
 
 
+@dataclass(frozen=True)
+class Target:
+    label: str
+    binary: Path
+
+
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plugin", action="append", default=[], help="plugin id (repeatable)")
-    parser.add_argument("--samples", type=int, default=3, help="cold launches per plugin")
+    parser.add_argument(
+        "--plugin",
+        action="append",
+        default=[],
+        help="plugin id (repeatable)",
+    )
+    parser.add_argument("--samples", type=int, default=3, help="cold launches per target")
     parser.add_argument("--timeout", type=float, default=5.0, help="reply deadline in seconds")
     parser.add_argument("--settle-ms", type=int, default=25, help="delay before memory sampling")
-    parser.add_argument("--build", action="store_true", help="build selected plugins first")
+    parser.add_argument("--build", action="store_true", help="build selected targets first")
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     args = parser.parse_args()
     if args.samples < 1:
@@ -46,84 +70,146 @@ def arguments() -> argparse.Namespace:
     return args
 
 
-def executable_plugins(selected: list[str]) -> list[tuple[str, Path]]:
-    wanted = set(selected)
-    found: list[tuple[str, Path]] = []
+def discover_targets(selected: list[str]) -> list[Target]:
+    discovered: dict[str, Path] = {}
     for manifest_path in sorted(PLUGINS.glob("*/manifest.json")):
         manifest = json.loads(manifest_path.read_text())
         plugin_id = manifest["id"]
-        if wanted and plugin_id not in wanted:
-            continue
-        if "exec" not in manifest:
-            continue
-        binary = manifest_path.parent / f"flash-plugin-{plugin_id}"
-        found.append((plugin_id, binary))
-    missing_ids = wanted - {plugin_id for plugin_id, _ in found}
-    if missing_ids:
-        raise SystemExit(f"unknown executable plugin(s): {', '.join(sorted(missing_ids))}")
-    return found
+        binary = manifest.get("binary")
+        if binary:
+            discovered[plugin_id] = manifest_path.parent / binary
+
+    if not selected:
+        return [Target(label=pid, binary=path) for pid, path in sorted(discovered.items())]
+
+    targets = []
+    seen: set[str] = set()
+    unknown: list[str] = []
+    for raw in selected:
+        if raw in discovered:
+            if raw not in seen:
+                seen.add(raw)
+                targets.append(Target(label=raw, binary=discovered[raw]))
+        else:
+            unknown.append(raw)
+    if unknown:
+        raise SystemExit(f"unknown plugin(s): {', '.join(sorted(unknown))}")
+    return targets
 
 
-def plugin_environment(plugin_id: str, data_dir: Path) -> dict[str, str]:
+def encode_call_frame(request_id: int, method_tag: int, params: bytes) -> bytes:
+    # CallPayload: deadline_ms=None (0x00), trace=None (0x00), params=[u32 len][bytes]
+    body = b"\x00\x00" + struct.pack("<I", len(params)) + params
+    header = HEADER_STRUCT.pack(len(body), 0, FRAME_CALL, method_tag, request_id)
+    return header + body
+
+
+def encode_mount_params(protocol_version: int = PROTOCOL_VERSION, log_level: int = 2) -> bytes:
+    # PluginMountParams: protocol_version(u32 LE), log_level(u8; 2=warn),
+    # config=None(0x00), snapshot=None(0x00), host_context=None(0x00)
+    return struct.pack("<IBBBB", protocol_version, log_level, 0, 0, 0)
+
+
+def recv_exact(sock: socket.socket, count: int) -> bytes | None:
+    chunks = bytearray()
+    while len(chunks) < count:
+        chunk = sock.recv(count - len(chunks))
+        if not chunk:
+            return None
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def plugin_environment(target: Target, data_dir: Path, sock_path: str) -> dict[str, str]:
     env = {key: os.environ[key] for key in ENV_ALLOWLIST if key in os.environ}
     env.update(
         {
-            "FLASH_PLUGIN_ID": plugin_id,
+            "FLASH_PLUGIN_SOCK": sock_path,
+            "FLASH_PLUGIN_ID": target.label,
             "FLASH_PLUGIN_VERSION": "benchmark",
             "FLASH_PLUGIN_DATA_DIR": str(data_dir),
-            "FLASH_PLUGIN_CONFIG": "{}",
         }
     )
     return env
 
 
 class Child:
-    def __init__(self, plugin_id: str, binary: Path, data_dir: Path):
-        self.frames: queue.Queue[dict] = queue.Queue()
-        self.process = subprocess.Popen(
-            [str(binary)],
-            cwd=binary.parent,
-            env=plugin_environment(plugin_id, data_dir),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-        )
+    def __init__(self, target: Target, data_dir: Path, timeout: float):
+        self.frames: queue.Queue[tuple[int, int, int, bytes]] = queue.Queue()
+        self._closed = False
+        sock_path = f"/tmp/flp-bench-{os.getpid()}-{time.monotonic_ns()}.sock"
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(sock_path)
+        os.chmod(sock_path, 0o600)
+        listener.listen(1)
+        listener.settimeout(timeout)
+        try:
+            self.process = subprocess.Popen(
+                [str(target.binary)],
+                cwd=target.binary.parent,
+                env=plugin_environment(target, data_dir, sock_path),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.sock, _ = listener.accept()
+        finally:
+            listener.close()
+            try:
+                os.unlink(sock_path)
+            except OSError:
+                pass
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self) -> None:
-        assert self.process.stdout is not None
-        for line in self.process.stdout:
+        while True:
             try:
-                frame = json.loads(line)
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                continue
-            if isinstance(frame, dict):
-                self.frames.put(frame)
+                header = recv_exact(self.sock, HEADER_STRUCT.size)
+                if header is None:
+                    return
+                length, flags, kind, method_tag, call_id = HEADER_STRUCT.unpack(header)
+                if flags != 0 or length > MAX_FRAME_BYTES:
+                    return
+                payload = b"" if length == 0 else recv_exact(self.sock, length)
+                if payload is None:
+                    return
+            except OSError:
+                return
+            self.frames.put((kind, method_tag, call_id, payload))
 
-    def request(self, request_id: int, method: str, params: dict, timeout: float) -> float:
-        assert self.process.stdin is not None
+    def call(self, request_id: int, method_tag: int, params: bytes, timeout: float) -> float:
         started = time.perf_counter_ns()
-        wire = json.dumps(
-            {"id": request_id, "method": method, "params": params},
-            separators=(",", ":"),
-        ).encode() + b"\n"
-        self.process.stdin.write(wire)
-        self.process.stdin.flush()
+        self.sock.sendall(encode_call_frame(request_id, method_tag, params))
         deadline = time.monotonic() + timeout
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError(f"{method} timed out")
-            frame = self.frames.get(timeout=remaining)
-            if frame.get("id") == request_id and "method" not in frame:
-                result = frame.get("result")
-                if not isinstance(result, dict) or result.get("ok") is not True:
-                    raise RuntimeError(f"{method} failed: {result!r}")
+                raise TimeoutError(f"method tag {method_tag} timed out")
+            try:
+                kind, _, call_id, payload = self.frames.get(timeout=remaining)
+            except queue.Empty as error:
+                raise TimeoutError(f"method tag {method_tag} timed out") from error
+            if call_id != request_id:
+                continue
+            if kind == FRAME_REPLY_OK:
+                if not payload or payload[0] != 1:
+                    raise RuntimeError(f"method tag {method_tag} returned ok=false: {payload!r}")
                 return (time.perf_counter_ns() - started) / 1_000_000
+            if kind == FRAME_REPLY_ERROR:
+                msg_len = struct.unpack_from("<I", payload, 0)[0] if len(payload) >= 4 else 0
+                msg = payload[4 : 4 + msg_len].decode("utf-8", errors="replace")
+                raise RuntimeError(f"method tag {method_tag} failed: {msg}")
+            if kind == FRAME_REPLY_UNHANDLED:
+                raise RuntimeError(f"method tag {method_tag} returned unhandled")
 
     def close(self) -> None:
-        if self.process.stdin is not None:
-            self.process.stdin.close()
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self.sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
         try:
             self.process.wait(timeout=1.5)
         except subprocess.TimeoutExpired:
@@ -133,6 +219,11 @@ class Child:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        finally:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
 
 
 def process_footprint(pid: int) -> tuple[int, int | None]:
@@ -167,7 +258,7 @@ def percentile(values: list[float], fraction: float) -> float:
     return ordered[index]
 
 
-def summarize(samples: list[dict]) -> dict:
+def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
     startup = [sample["startup_ms"] for sample in samples]
     ping = [sample["ping_ms"] for sample in samples]
     rss = [sample["rss_kib"] for sample in samples]
@@ -181,23 +272,22 @@ def summarize(samples: list[dict]) -> dict:
     }
 
 
-def measure(plugin_id: str, binary: Path, args: argparse.Namespace) -> dict:
-    if not os.access(binary, os.X_OK):
-        raise SystemExit(f"missing executable {binary}; rerun with --build")
-    samples = []
-    with tempfile.TemporaryDirectory(prefix=f"flash-bench-{plugin_id}-") as temporary:
+def measure(target: Target, args: argparse.Namespace) -> dict[str, Any]:
+    if not os.access(target.binary, os.X_OK):
+        raise SystemExit(f"missing executable {target.binary}; rerun with --build")
+    samples: list[dict[str, Any]] = []
+    mount_params = encode_mount_params()
+    with tempfile.TemporaryDirectory(prefix=f"flash-bench-{target.label}-") as temporary:
         for sample_number in range(args.samples):
             data_dir = Path(temporary) / str(sample_number)
             data_dir.mkdir()
-            child = Child(plugin_id, binary, data_dir)
+            started = time.perf_counter_ns()
+            child = Child(target, data_dir, args.timeout)
             try:
-                startup_ms = child.request(
-                    1, "initialize", {"protocol_version": 1}, args.timeout
-                )
-                # `initialize` deliberately replies before `on_start`; let
-                # warm-catalog work settle so this measures an idle ping.
+                child.call(1, METHOD_PLUGIN_MOUNT, mount_params, args.timeout)
+                startup_ms = (time.perf_counter_ns() - started) / 1_000_000
                 time.sleep(args.settle_ms / 1000)
-                ping_ms = child.request(2, "ping", {}, args.timeout)
+                ping_ms = child.call(2, METHOD_PING, b"", args.timeout)
                 rss_kib, threads = process_footprint(child.process.pid)
                 samples.append(
                     {
@@ -209,11 +299,15 @@ def measure(plugin_id: str, binary: Path, args: argparse.Namespace) -> dict:
                 )
             finally:
                 child.close()
-    return {"id": plugin_id, "summary": summarize(samples), "raw": samples}
+    return {
+        "id": target.label,
+        "summary": summarize(samples),
+        "raw": samples,
+    }
 
 
-def print_table(results: list[dict]) -> None:
-    print("plugin\tstart p50/p95 ms\tping p50/p95 ms\tRSS p50 KiB\tthreads")
+def print_table(results: list[dict[str, Any]]) -> None:
+    print("target\tstart p50/p95 ms\tping p50/p95 ms\tRSS p50 KiB\tthreads")
     for result in results:
         summary = result["summary"]
         threads = summary["threads_p50"]
@@ -230,16 +324,18 @@ def print_table(results: list[dict]) -> None:
 
 def main() -> None:
     args = arguments()
-    plugins = executable_plugins(args.plugin)
+    targets = discover_targets(args.plugin)
     if args.build:
+        build_args = [target.label for target in targets]
         subprocess.run(
-            [str(ROOT / "Scripts/build-plugins.sh"), "dev", *[item[0] for item in plugins]],
+            [str(ROOT / "Scripts/build-plugins.sh"), "dev", *build_args],
             cwd=ROOT,
             check=True,
         )
-    results = [measure(plugin_id, binary, args) for plugin_id, binary in plugins]
+    results = [measure(target, args) for target in targets]
     report = {
         "schema_version": 1,
+        "protocol_version": PROTOCOL_VERSION,
         "generated_at_unix": int(time.time()),
         "results": results,
     }

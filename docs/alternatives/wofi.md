@@ -1,23 +1,25 @@
 # Flash and wofi
 
 [wofi](https://hg.sr.ht/~scoopta/wofi) "is a rofi inspired menu program for
-wlroots compositors such as sway. It is intended to be highly customizable
-and flexible with the help of CSS styling and a dmenu mode that allows for
-endless scriptability." It draws through GTK 3 on the wlr-layer-shell
-protocol, with `run`, `drun` and `dmenu` modes, images and Pango markup in
-entries, and a key-value config beside a `style.css`. It is GPL-3.0 C,
-v1.5.3 in early 2026, on SourceHut, whose page now says "This project is
-not being actively maintained. It does still receive some updates from time
-to time"; the last commits are from October 2026. It runs on Wayland only.
-For a [sway](sway.md) user moving to a Mac, Flash's [flashlight](../flashlight.md)
-is the launcher and `flash menu choose` is `wofi --dmenu`.
+wlroots compositors such as sway. It is intended to be highly customizable and
+flexible with the help of CSS styling and a dmenu mode that allows for endless
+scriptability." It draws through GTK 3 on the wlr-layer-shell protocol, with
+`run`, `drun` and `dmenu` modes, images and Pango markup in entries, and a
+key-value config beside a `style.css`.
+
+It is GPL-3.0 C, v1.5.3 in early 2026, on SourceHut, whose page now says "This
+project is not being actively maintained. It does still receive some updates
+from time to time"; the last commits are from October 2026. It runs on Wayland
+only. For a [sway](sway.md) user moving to a Mac, Flash's
+[flashlight](../flashlight.md) is the launcher and `flash menu choose` is
+`wofi --dmenu`.
 
 | | wofi | Flash |
 | --- | --- | --- |
 | License, price | GPL-3.0, free | MIT, free |
 | Platforms | wlroots Wayland compositors | macOS 13+ |
 | Modes | `run`, `drun`, `dmenu` | Apps, tabs, windows, tmux windows, files, processes, menus, emoji, clipboard, plugin sources |
-| Picker for scripts | `--dmenu` with prompt, images, markup, password mode | `flash menu choose`: lines in, one line out |
+| Picker for scripts | `--dmenu` with prompt, images, markup, password mode | `flash menu choose` (`--prompt=<label>`): lines in, one line out |
 | Looks | CSS on every widget, a colours file | One design |
 | Configuration | `~/.config/wofi/config`, `style.css`, flags | `flash.toml`, live reload |
 | Maintenance | v1.5.3, early 2026; not actively maintained, by its own account | 2.0.0, November 2026 |
@@ -27,10 +29,10 @@ is the launcher and `flash menu choose` is `wofi --dmenu`.
 - **CSS.** Every window, entry and image is a styleable GTK widget, and a
   theme is a stylesheet you already know how to write. The flashlight has
   one look.
-- **A richer dmenu mode.** `--prompt`, `--allow-images`, `--allow-markup`,
-  `--password` to hide what you type, `--matching` and `--sort-order` to
-  choose the matcher, `--define` for any config key on the command line.
-  `menu choose` has none of these.
+- **A richer dmenu mode.** `--allow-images`, `--allow-markup`, `--password` to
+  hide what you type, `--matching` and `--sort-order` to choose the matcher,
+  and `--define` for any config key on the command line. `menu choose`
+  supports `--prompt=<label>`, not the rest.
 - **Entry actions.** A desktop entry's extra actions (a new private
   window) show under it.
 - **A dmenu by another name.** Invoked through a symlink called `dmenu`,
@@ -65,7 +67,7 @@ is the launcher and `flash menu choose` is `wofi --dmenu`.
 | `wofi --show drun` | `["flash", "mode", "flashlight"]` |
 | `wofi --show run` | `:!cmd`, or `:open -a App` |
 | `… \| wofi --dmenu` | `… \| flash menu choose` |
-| `--prompt`, `--lines`, `--width`, `--location` | Not available; `[flashlight] suggestion_count` sets the rows |
+| `--prompt`, `--lines`, `--width`, `--location` | `--prompt=<label>` sets the prompt; `[flashlight] suggestion_count` sets the rows; width and location are fixed |
 | `--password` | Not available: `menu choose` shows what you type |
 | `--allow-images`, `--allow-markup` | Not available: rows are text |
 | `--insensitive`, `--matching=fuzzy` | The flashlight's typo-tolerant scorer, always |

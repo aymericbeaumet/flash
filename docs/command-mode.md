@@ -51,25 +51,27 @@ spaces, and a character that names no register inserts nothing. Flash keeps the 
 The line takes every command, cut to a unique prefix
 ([abbreviations](commands.md#command-line-abbreviations)), Vim's ex commands
 ([aliases](commands.md#vim-command-line-aliases)), `:!<shell command>`,
-`:open <args>` and `:flashlight <query>`. `:42` and `:$` go to line 42 and
-the last line of the field you engaged in NORMAL, which the command line
-keeps engaged. A topic alone runs its only action when that action just
-shows something (`:logs`), never one that changes something (`:hints`
-waits for `dismiss`), and `:display` is Vim's `:di`, the registers. A one-line
-answer shows on a banner and a longer one in the pager; `#` before a command
-also copies its output (`:#aws whoami`). `@:` in NORMAL runs the last line
-again.
+`:open <args>` and `:flashlight <query>`. `:42` and `:$` go to line 42 and the
+last line of the field you engaged in NORMAL, which the command line keeps
+engaged.
 
-Past a command's two words the list under the line is its arguments:
-each `--name=` it has not been given yet, each `--flag`, and after
-`--name=` the values that argument enumerates (`:mouse warp --area=` lists
-`window` and `screen`). Flash's own commands list theirs from the command
+A topic alone runs its only action when that action just shows something
+(`:logs`), never one that changes something (`:hints` waits for `dismiss`),
+and `:display` is Vim's `:di`, the registers. A one-line answer shows on a
+banner and a longer one in the pager; `#` before a command also copies its
+output (`:#aws whoami`). `@:` in NORMAL runs the last line again.
+
+Past a command's two words the list under the line is its arguments: each
+`--name=` it has not been given yet, each `--flag`, and after `--name=` the
+values that argument enumerates (`:mouse target --scope=` lists `app`,
+`screen`, and `system`). Flash's own commands list theirs from the command
 table and a plugin's command the ones its manifest declares, with their
-descriptions (`:process kill ` lists `--pid=`, `The process to terminate`).
+descriptions (`:process kill` followed by a space lists `--pid=`, `The process to terminate`).
+
 A value nothing enumerates, a name, a number or a path, lists nothing.
-Completing an action that requires an argument (`:process kill`, `:app
-open`) leaves the line open for it. With nothing typed after the last
-space no row is highlighted and Return runs the line as it stands.
+Completing an action that requires an argument (`:process kill`, `:app open`)
+leaves the line open for it. With nothing typed after the last space no row is
+highlighted and Return runs the line as it stands.
 
 ## Keys while it is open
 
