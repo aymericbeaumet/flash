@@ -118,8 +118,8 @@ final class TextStepTests: XCTestCase {
     XCTAssertNil(parse("mouse", "step", ["direction": "up", "to": "word_end"]), "one or the other")
     XCTAssertNil(parse("mouse", "step", [:]))
     XCTAssertNil(parse("mouse", "step", ["to": "paragraph"]))
-    XCTAssertNil(parse("selection", "cut", [:]), "Flash cuts nothing")
-    XCTAssertNil(parse("selection", "change", [:]), "no change operator")
+    XCTAssertNil(parse("selection", "cut", [:]), "cut is not a selection verb; use delete")
+    XCTAssertEqual(parse("selection", "change", [:]), .selection(.change))
     XCTAssertEqual(
       parse("selection", "copy", ["register": "a"]),
       .selection(.copy, register: "a"))
@@ -130,7 +130,7 @@ final class TextStepTests: XCTestCase {
     XCTAssertNil(parse("register", "yank", ["register": "ab"]))
     XCTAssertNil(parse("register", "paste", ["register": "é"]))
     XCTAssertEqual(parse("register", "yank", ["register": "_"]), .yankSelection(register: "_"))
-    XCTAssertNil(parse("selection", "delete", [:]))
+    XCTAssertEqual(parse("selection", "delete", [:]), .selection(.delete))
     XCTAssertEqual(
       URLCommand.mouseJump(.lineEnd).diagnosticDescription, "flash mouse step --to=line_end")
     XCTAssertEqual(

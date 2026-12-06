@@ -885,8 +885,12 @@ test("the published site builds, and its pages link only within it", async () =>
     const llmsB = await readFile(join(other, "llms.txt"), "utf8");
     assert.equal(llmsA, llmsB, "llms.txt is deterministic across builds");
     assert.ok(llmsA.startsWith("# Flash\n"));
-    assert.ok(llmsA.includes("https://aymericbeaumet.github.io/flash/alternatives/neru/"));
-    assert.ok(!llmsA.includes("https://aymericbeaumet.github.io/flash/assets/"));
+    const llmsUrls = Array.from(llmsA.matchAll(/\]\((https:\/\/[^)\s]+)\)/g), (m) => m[1]);
+    assert.ok(llmsUrls.includes("https://aymericbeaumet.github.io/flash/alternatives/neru/"));
+    assert.ok(
+      !llmsUrls.some((url) => new URL(url).pathname.startsWith("/flash/assets/")),
+      "llms.txt excludes assets",
+    );
 
     const preload =
       /<link rel="preload" as="fetch"[^>]* href="\/flash\/(_app\/nav-[\w-]{8}\.json)"/;

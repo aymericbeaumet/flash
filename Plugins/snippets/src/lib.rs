@@ -582,21 +582,21 @@ bad = 123
         let b = next_uuid_v4();
         assert_ne!(a, b);
         for u in [&a, &b] {
-            assert_eq!(u.len(), 36, "{u}");
+            assert_eq!(u.len(), 36, "expected 36-char UUID");
             let bytes = u.as_bytes();
             assert_eq!(bytes[8], b'-');
             assert_eq!(bytes[13], b'-');
-            assert_eq!(bytes[14], b'4', "version 4: {u}");
+            assert_eq!(bytes[14], b'4', "expected UUID version 4");
             assert_eq!(bytes[18], b'-');
             assert!(
                 matches!(bytes[19], b'8' | b'9' | b'a' | b'b'),
-                "RFC 4122 variant 1: {u}"
+                "expected RFC 4122 variant 1"
             );
             assert_eq!(bytes[23], b'-');
             assert!(
                 u.bytes()
                     .all(|c| c == b'-' || c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
-                "lowercase hex only: {u}"
+                "expected lowercase hex UUID"
             );
         }
     }

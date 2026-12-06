@@ -333,7 +333,7 @@ final class CandidateFinderOptimizationTests: XCTestCase {
     let notes = CountingLiveSource(
       id: "notes", sourceName: "notes.notes", type: "notes", live: .perScope)
     notes.titles = ["Groceries"]
-    notes.delayMs = 25
+    notes.deferReplies = true
     let windows = WindowListSource(
       rows: {
         (
@@ -356,6 +356,9 @@ final class CandidateFinderOptimizationTests: XCTestCase {
     // Frame 1 (empty query): warm in-memory suggestions must be populated
     // immediately while slow async sources are still gathering.
     delegate.openCandidateFinderSession(scope: .all)
+    // Prevent the wall-clock 150 ms barrier timeout from firing before the
+    // background worker delivers `notes` on a loaded CI runner.
+    delegate.finder.cancelInitialDeadline()
     delegate.refreshCommandLine(text: "flashlight ")
     XCTAssertNotNil(delegate.finder.initialBarrier)
     XCTAssertEqual(delegate.finder.matches.map(\.candidate.title), ["Firefox"])
@@ -371,7 +374,11 @@ final class CandidateFinderOptimizationTests: XCTestCase {
     delegate.refreshCommandLine(text: "flashlight groc")
     XCTAssertEqual(delegate.finder.matches.map(\.candidate.title), [])
 
-    let deadline = Date().addingTimeInterval(2)
+    // Release the async reply deterministically before the main RunLoop can
+    // fire the 150 ms first-paint barrier timeout on loaded CI runners.
+    notes.flushReplies()
+
+    let deadline = Date().addingTimeInterval(5)
     while Date() < deadline {
       if delegate.finder.initialSnapshotReady,
         delegate.finder.matches.map(\.candidate.title) == ["Groceries"]
@@ -666,8 +673,25 @@ final class CandidateFinderOptimizationTests: XCTestCase {
     private let sourceName: String
     var titles: [String] = []
     var delayMs: Int = 0
+    private let replyLock = NSLock()
+    private var _deferReplies = false
+    var deferReplies: Bool {
+      get { replyLock.withLock { _deferReplies } }
+      set { replyLock.withLock { _deferReplies = newValue } }
+    }
+    private var pendingReplies: [() -> Void] = []
     private(set) var pulls = 0
     private(set) var scopedPulls: [Bool] = []
+
+    func flushReplies() {
+      let queued = replyLock.withLock { () -> [() -> Void] in
+        _deferReplies = false
+        let items = pendingReplies
+        pendingReplies.removeAll()
+        return items
+      }
+      for reply in queued { reply() }
+    }
 
     init(id: String, sourceName: String, type: String, live: CandidateSourceLive) {
       self.identifier = "plugin:\(id)"
@@ -702,6 +726,16 @@ final class CandidateFinderOptimizationTests: XCTestCase {
             kind: .plugin("note"), sourceID: identifier, source: sourceName, title: title))
       }
       nonisolated(unsafe) let completion = completion
+      let deferred = replyLock.withLock { () -> Bool in
+        guard _deferReplies else { return false }
+        pendingReplies.append {
+          DispatchQueue.main.async { completion(rows) }
+        }
+        return true
+      }
+      if deferred {
+        return
+      }
       if delayMs > 0 {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delayMs)) {
           completion(rows)

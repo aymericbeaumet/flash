@@ -336,7 +336,18 @@ enum HintSearchInterpreter {
           bestScore = max(bestScore ?? score, score)
         }
       }
-      if bestScore == nil {
+      if bestScore == nil, let role = hint.target.role, !role.isEmpty {
+        let shortRole = role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
+        for candidate in [shortRole, role] {
+          let normalizedRole = NormalModeDispatcher.normalizedSearchText(candidate)
+          if let score = NormalModeDispatcher.fuzzyScore(
+            prepared: prepared, normalizedCandidate: normalizedRole)
+          {
+            bestScore = max(bestScore ?? (score - 10), score - 10)
+          }
+        }
+      }
+      if bestScore == nil, normalizedQuery.contains(" ") {
         let combined = NormalModeDispatcher.normalizedSearchText(searchText(hint))
         if let score = NormalModeDispatcher.fuzzyScore(
           prepared: prepared, normalizedCandidate: combined)

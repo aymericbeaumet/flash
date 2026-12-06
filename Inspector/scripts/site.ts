@@ -115,15 +115,40 @@ const scriptJSON = (value: unknown) =>
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
 
+const blockCloseTags = new Set([
+  "p",
+  "div",
+  "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "tr",
+  "dt",
+  "dd",
+  "blockquote",
+]);
+
 function plainText(html: string): string {
-  return decodeEntities(
-    html
-      .replace(/<br\s*\/?>/gi, " ")
-      .replace(/<\/(?:p|div|li|h[1-6]|tr|dt|dd|blockquote)>/gi, " ")
-      .replace(/<[^>]+>/g, ""),
-  )
-    .replace(/\s+/g, " ")
-    .trim();
+  let out = "";
+  let i = 0;
+  while (i < html.length) {
+    if (html[i] === "<") {
+      const end = html.indexOf(">", i + 1);
+      if (end < 0) break;
+      const raw = html.slice(i + 1, end).trim();
+      const closing = raw.startsWith("/");
+      const name = (closing ? raw.slice(1) : raw).split(/[\s/]/, 1)[0].toLowerCase();
+      if ((!closing && name === "br") || (closing && blockCloseTags.has(name))) out += " ";
+      i = end + 1;
+      continue;
+    }
+    out += html[i];
+    i += 1;
+  }
+  return decodeEntities(out).replace(/\s+/g, " ").trim();
 }
 
 /** Truncates prose at a sentence or word boundary to at most `max` characters. */

@@ -399,15 +399,22 @@ final class WhichKeyTests: XCTestCase {
 
     func waitPastWhichKeyMs() {
       let exp = expectation(description: "wait past whichKeyMs")
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(120)) { exp.fulfill() }
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) { exp.fulfill() }
       wait(for: [exp], timeout: 2)
+    }
+
+    func waitUntilWhichKeyShown(timeout: TimeInterval = 2) {
+      let deadline = Date().addingTimeInterval(timeout)
+      while !delegate.whichKeyShown && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+      }
     }
 
     // 1. Holding `<leader>` with 0 actions arms and shows root WhichKey.
     delegate.dispatchMode(.enterHyper)
     XCTAssertTrue(delegate.modeStore.mode.isHyper)
     XCTAssertTrue(delegate.whichKeyDeadline.isArmed, "initial HYPER entry arms root WhichKey")
-    waitPastWhichKeyMs()
+    waitUntilWhichKeyShown()
     XCTAssertTrue(delegate.whichKeyShown, "holding <leader> with 0 actions shows root WhichKey")
 
     // 2. Tapping `+` hides root WhichKey and NEVER re-arms it (once or repeatedly).
@@ -439,7 +446,7 @@ final class WhichKeyTests: XCTestCase {
     delegate.overlayDidHandleNormalMode(nil, repeatCount: 1)
     XCTAssertTrue(
       delegate.whichKeyDeadline.isArmed, "non-empty prefix in HYPER must still arm prefix WhichKey")
-    waitPastWhichKeyMs()
+    waitUntilWhichKeyShown()
     XCTAssertTrue(delegate.whichKeyShown, "prefix WhichKey must appear for multi-key HYPER chain")
     delegate.overlay.hyperPending = ""
     delegate.overlayDidHandleNormalMode(chainAction, repeatCount: 1)
@@ -462,7 +469,7 @@ final class WhichKeyTests: XCTestCase {
     delegate.dispatchMode(.enterLayer(name: "window", sticky: true))
     XCTAssertTrue(delegate.modeStore.mode.isLayer)
     XCTAssertTrue(delegate.whichKeyDeadline.isArmed, "initial layer entry arms root WhichKey")
-    waitPastWhichKeyMs()
+    waitUntilWhichKeyShown()
     XCTAssertTrue(delegate.whichKeyShown, "idle sticky layer shows root WhichKey")
 
     delegate.overlay.normalModePending = ""

@@ -45,7 +45,7 @@ extension AppDelegate {
           }
           if placement.requiresMultiLine, read.text.kind != .multiLine {
             FlashLog.debug(
-              "[edit] open_refused_single_line", fields: ["placement": placement.rawValue])
+              "[text] open_refused_single_line", fields: ["placement": placement.rawValue])
             completion(.unavailable)
             return done()
           }
