@@ -1,24 +1,21 @@
 [package]
 name = "flash-plugin-screenshot"
-version = "0.1.0"
-edition = "2024"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "flash_plugin_screenshot"
 
 [[bin]]
 name = "flash-plugin-screenshot"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
-flash_plugin = { path = "../_flash_plugin_rust" }
+flash_plugin = { path = "../sdk/flash-plugin" }
 
-[profile.plugin-dev]
-inherits = "dev"
-opt-level = 1
-debug = "line-tables-only"
-
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1
-strip = true
-panic = "abort"
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

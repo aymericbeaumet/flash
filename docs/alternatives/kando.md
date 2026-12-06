@@ -2,12 +2,14 @@
 
 [Kando](https://github.com/kando-menu/kando) is a pie menu for the desktop,
 "Do things with utmost efficiency." in its own words: press a shortcut and a
-radial menu opens under the pointer, and a click, a flick or a held
-modifier picks an item. It is Simon Schneegans' project, MIT-licensed source
-code (its documentation and assets carry their own licences), about 6,500
-GitHub stars, and it runs on Windows, macOS 11+ and Linux from the same
-configuration. Version 3.0.0 shipped on 23 September 2026 with workflows:
-each item now runs a sequence of actions instead of a single fixed type.
+radial menu opens under the pointer, and a click, a flick or a held modifier
+picks an item.
+
+It is Simon Schneegans' project, MIT-licensed source code (its documentation
+and assets carry their own licences), about 6,500 GitHub stars, and it runs on
+Windows, macOS 11+ and Linux from the same configuration. Version 3.0.0
+shipped on 23 September 2026 with workflows: each item now runs a sequence of
+actions instead of a single fixed type.
 
 Kando is made for the pointer, a pen, a touch screen or a game controller;
 Flash is made for the keyboard. They overlap where a Kando user reaches for
@@ -17,8 +19,8 @@ a menu from the keyboard, and that is where this page compares them.
 | --- | --- | --- |
 | License, price | MIT source, free | MIT, free |
 | Platforms | macOS 11+, Windows, Linux (most desktops, some with an extension or plugin) | macOS 13+ |
-| Permissions | Accessibility to simulate keys and move the pointer; Screen Recording to read the focused window's name | Accessibility; Automation per browser to list tabs; Screen Recording only for `:screenshot screen` |
-| Picking | Point and click, Marking Mode strokes, Turbo Mode on a held modifier, Hover Mode, arrow keys and quick-select keys | Keys only: one-shot layers, NORMAL sequences with a which-key palette, the flashlight's search |
+| Permissions | Accessibility to simulate keys and move the pointer; Screen Recording to read the focused window's name | Accessibility; Automation per browser to list tabs; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
+| Picking | Point and click, Marking Mode strokes, Turbo Mode on a held modifier, Hover Mode, arrow keys and quick-select keys | Keys only: one-shot layers, HYPER and NORMAL sequences (all with a which-key palette), plus the flashlight's search |
 | Actions | Workflows of: execute a command, open a URI or file, simulate a hotkey, run a macro, set the clipboard, focus a window, send a WebSocket message, open another menu | Every Flash command, and any program's argv; app-aware actions such as `tab next` or `window move` |
 | Per context | Menu conditions on the app name, the window name and a screen area | `[mode.apps."<bundle id>"]` tables by exact bundle ID |
 | Look | Menu themes, icon sets, sound themes, a graphical menu editor | A pill label and an orange window border while a layer is on |
@@ -27,11 +29,11 @@ a menu from the keyboard, and that is where this page compares them.
 
 ## Where Kando is stronger
 
-- **It is a menu you see.** Icons and labels around the pointer, in a theme
-  you choose, with sounds if you like; you do not have to remember anything.
-  A Flash layer shows its name in the pill and nothing else: the keys live
-  in your head and in `flash.toml`. The which-key palette, which lists the
-  keys that can follow a prefix, appears only for NORMAL prefixes.
+- **A radial menu with icons and themes.** Icons and labels sit around the
+  pointer in a theme you choose, with sounds if you like. Flash's which-key
+  palette lists available keys when you pause after entering a layer, holding
+  HYPER or typing a NORMAL prefix (`[mode] which_key_ms`), though it is a
+  plain text overlay rather than a themed pie menu.
 - **Pointer, pen, touch and controller.** Marking Mode lets a practised hand
   flick through nested submenus without looking, Hover Mode selects by
   dwelling, and the menu works on a drawing tablet or a gamepad. Flash
@@ -47,9 +49,11 @@ a menu from the keyboard, and that is where this page compares them.
 
 ## Where Flash is stronger
 
-- **No Screen Recording.** Kando asks for it on macOS to read the focused
-  window's name; Flash reads window titles through Accessibility and asks
-  for Screen Recording only if you run `:screenshot screen`.
+- **No Screen Recording required for menus or window names.** Kando asks for
+  it on macOS to read the focused window's name; Flash reads window titles
+  through Accessibility and requests Screen Recording only if you run
+  `:screenshot screen` or opt into the local Apple Vision OCR fallback
+  (`[hints] ocr_fallback`, where zero pixels leave your Mac).
 - **Actions that know the app.** A Kando item simulates the chord you
   recorded, in whichever app is in front. Flash's `tab next`,
   `window move --position=lefthalf` or `app find` resolve per app, so one key
@@ -128,14 +132,15 @@ sticky = false
 
 ## Using both
 
-Give each its own trigger: Kando's default Ctrl+Space and a Flash chord
-cannot share a key, and Ctrl+Space is also macOS's shortcut for the
-previous input source when that is turned on. A natural split keeps Kando
-on a mouse button or the pen, through the tool you already use to open it
-there, and Flash on the keyboard. Kando items can drive Flash: an Execute
-Command action running `/Applications/Flash.app/Contents/MacOS/flash window
-move --position=lefthalf` gets the same app-aware command as a Flash key,
-without simulating a chord.
+Give each its own trigger: Kando's default Ctrl+Space and a Flash chord cannot
+share a key, and Ctrl+Space is also macOS's shortcut for the previous input
+source when that is turned on.
+
+A natural split keeps Kando on a mouse button or the pen, through the tool you
+already use to open it there, and Flash on the keyboard. Kando items can drive
+Flash: an Execute Command action running
+`/Applications/Flash.app/Contents/MacOS/flash window move --position=lefthalf`
+gets the same app-aware command as a Flash key, without simulating a chord.
 
 *Checked 2026-10-23 against Kando's
 [repository](https://github.com/kando-menu/kando) and

@@ -2,15 +2,15 @@
 
 [Hidden Bar](https://github.com/dwarvesf/hidden) is "an ultra-light MacOS
 utility that helps hide menu bar icons": an arrow in the menu bar, and the
-icons you Command-drag to its left disappear when you click it. That is
-nearly the whole app, which is the point. It comes from the Dwarves
-Foundation, is MIT-licensed and free, about 15,000 GitHub stars, and installs
-from its releases, `brew install --cask hiddenbar`, or the Mac App Store.
+icons you Command-drag to its left disappear when you click it. That is nearly
+the whole app, which is the point. It comes from the Dwarves Foundation, is
+MIT-licensed and free, about 15,000 GitHub stars, and installs from its
+releases, `brew install --cask hiddenbar`, or the Mac App Store.
+
 After a quiet spell from 2022, version 1.10 (March 2026) and 1.11 and 1.11.1
-(18 September 2026) brought it back: 1.11 needs macOS 13 or later (1.10
-stays available for 10.13 to 12) and hides icons on macOS 27 again in the
-direct download. The App Store copy is still 1.8 from 2021 and cannot hide
-on macOS 27.
+(18 September 2026) brought it back: 1.11 needs macOS 13 or later (1.10 stays
+available for 10.13 to 12) and hides icons on macOS 27 again in the direct
+download. The App Store copy is still 1.8 from 2021 and cannot hide on macOS 27.
 
 Flash has no arrow and hides no single icon. Its
 [status bar](../statusbar.md) takes the whole band and lets the native menu
@@ -24,7 +24,7 @@ edge.
 | Permissions | None for its classic hiding; Accessibility for the macOS 27 hiding | Accessibility |
 | What it hides | The icons left of its arrow, plus an optional always-hidden section; on macOS 27, per app, and never the clock, Wi-Fi, Sound or Control Center | The whole native menu bar while Flash's bar is on |
 | Showing them again | Click the arrow, a global shortcut, or hover with a Terminal-only setting; auto-collapse after a delay | Reach the top edge; macOS slides the native bar back |
-| Keyboard | One global shortcut to expand or collapse | `mouse menubar` labels app menus and status items; hints on Flash's bar; NORMAL mode |
+| Keyboard | One global shortcut to expand or collapse | `mouse target --scope=system` labels app menus and status items; hints on Flash's bar; NORMAL mode |
 | Configuration | A small Preferences window and a few `defaults` keys | One TOML file, live reload, `flash config check` |
 | Maintenance | 1.11.1, September 2026 | 2.0.0, November 2026 |
 
@@ -38,8 +38,9 @@ edge.
 - **Light and sandboxable.** Its classic hiding, a separator that widens to
   push icons off screen, asks for no permission and ships sandboxed in the
   App Store; Flash needs Accessibility for everything it does.
-- **Older Macs.** 1.10 runs on macOS 10.13 to 12 and 1.11 on 13; Flash needs
-  14.
+- **Older Macs.** 1.10 runs on macOS 10.13 to 12; both Hidden Bar 1.11 and
+  Flash need macOS 13+ (Flash needs 14+ only for local Vision OCR and
+  dictation).
 - **Notch help is on the way**: a Notch Overflow menu for icons the camera
   housing covers is merged on its development branch, not yet released.
 
@@ -52,7 +53,7 @@ edge.
   left, which Hidden Bar's manual notes can land it in the hidden zone until
   you drag it out. Flash hides the native bar whole, so every icon is where
   macOS left it when the bar slides in.
-- **The keyboard reaches the menu bar.** `mouse menubar` labels the focused
+- **The keyboard reaches the menu bar.** `mouse target --scope=system` labels the focused
   app's menus and the status items on screen, so opening one is two keys
   rather than an expand and a click.
 - **One file for the rest.** Popups under bar labels, hints in every app,
@@ -87,21 +88,23 @@ edge.
 [statusbar]
 enabled = true
 monitor = "primary"
-template = "#[align=left]#{flash.focused_app_name}#[align=right]#{flash.plugin.sysinfo.power_label} · %a %d %b %H:%M"
+template = "#[align=left]#{flash.focused_app_name}#[align=right]#{flash.sysinfo.power_label} · %a %d %b %H:%M"
 
 [mode.all.mappings]
-"cmd+ctrl+m" = ["flash", "mouse", "menubar"]
+"cmd+ctrl+m" = ["flash", "mouse", "target", "--scope=system"]
 ```
 
 ## Using both
 
 They coexist without conflict. With Flash's bar off, Hidden Bar keeps the
-native bar trim and Flash adds hints and `mouse menubar`; Flash clicks an
-icon where it sits, so expand Hidden Bar first if the icon is in its hidden
-zone. With Flash's bar on, Hidden Bar still works on the native bar that
-slides in at the top edge, and its arrow is there when it does; you will
-just need it less, since the native bar is out of sight the rest of the
-time. Pick different chords for Hidden Bar's shortcut and Flash's mappings.
+native bar trim and Flash adds hints and `mouse target --scope=system`; Flash
+clicks an icon where it sits, so expand Hidden Bar first if the icon is in its
+hidden zone.
+
+With Flash's bar on, Hidden Bar still works on the native bar that slides in
+at the top edge, and its arrow is there when it does; you will just need it
+less, since the native bar is out of sight the rest of the time. Pick
+different chords for Hidden Bar's shortcut and Flash's mappings.
 
 *Checked 2026-10-23 against Hidden Bar's
 [README](https://github.com/dwarvesf/hidden),

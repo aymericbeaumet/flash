@@ -40,7 +40,6 @@ const keyboard: KeyboardState = {
   label_order: "zones",
   zone_rows: ["qwertyuiop", "asdfghjkl"],
   navigation: { left: "h", down: "j", up: "k", right: "l", quadrants: ["yu", "bn"] },
-  adjust_digits: "width",
   held_button: null,
 };
 
@@ -99,7 +98,7 @@ test("each layer is a mode button of its own, reading its keys and all", () => {
     row("layers.resize", "h", "flash window move --position=lefthalf"),
     row("layers.resize", "<escape>", "flash mode leave"),
     row("layers.media", "p", "flash key system --key=media_play"),
-    row("all", "cmd+space", "flash app switch"),
+    row("all", "cmd+space", "flash window switch"),
     row("normal", "f", "flash mouse target"),
   ];
   assert.deepEqual(
@@ -127,7 +126,7 @@ test("the mode buttons pick what the keyboard lights and the list shows", () => 
   const rows: MappingRow[] = [
     row("normal", "f", "flash mouse target"),
     row("hold", "j", "flash mouse nudge --direction=down --distance=16"),
-    row("all", "cmd+space", "flash app switch"),
+    row("all", "cmd+space", "flash window switch"),
     row("insert", "ctrl+[", "flash mode normal"),
     row("hyper", "1", "flash key system --key=brightness_down"),
   ];
@@ -205,15 +204,17 @@ test("the list keeps the bindings under a prefix and a picked key", () => {
 
 test("an action falls in a category by what it does", () => {
   assert.equal(categoryOf("flash mouse target --secondary"), "pointer");
-  assert.equal(categoryOf("flash mouse bigram --move"), "pointer");
+  assert.equal(categoryOf("flash mouse text --move"), "pointer");
   assert.equal(categoryOf("flash scroll top"), "scroll");
   assert.equal(categoryOf("flash tab next"), "tabs");
   assert.equal(categoryOf("flash app previous"), "tabs");
-  assert.equal(categoryOf("flash mark jump --letter=a"), "tabs");
+  assert.equal(categoryOf("flash pane next"), "tabs");
   assert.equal(categoryOf("flash window focus --direction=left"), "windows");
   assert.equal(categoryOf("flash key system --key=mute"), "system");
   assert.equal(categoryOf("flash mode insert"), "modes");
   assert.equal(categoryOf("flash clipboard paste"), "other");
+  assert.equal(categoryOf("flash mark jump --letter=a"), "plugins");
+  assert.equal(categoryOf("flash workspace switch --name=2"), "plugins");
   assert.equal(categoryOf("flash screenshot window"), "plugins");
   assert.equal(categoryOf("flash tmux session main"), "plugins");
   assert.equal(categoryOf("open -a Safari"), "programs");

@@ -2,17 +2,20 @@
 
 [Macs Fan Control](https://crystalidea.com/macs-fan-control) does what its
 tagline says: "Control fans on Apple computers". Each fan runs on Auto, as
-macOS sets it, or on a custom rule: a constant speed, or a speed that
-follows a temperature sensor you pick. It shows fan speeds and the
-temperature sensors in real time, reads S.M.A.R.T. temperatures from
-third-party drives, puts a configurable display in the menu bar, and sets
-every fan back to Auto when it quits. It is closed-source freeware from
-CrystalIDEA, with a one-time Pro licence per computer that adds custom fan
-presets. Version 1.5.22 shipped on 13 October 2026 with support for the
-newest Mac mini and Mac Studio models; the main build needs macOS 10.13 or
-later (a legacy build covers 10.7 to 10.12), runs on Intel and Apple
-silicon, and a Windows edition serves Intel Macs under Boot Camp. Fan writes
-go through a privileged helper installed as a LaunchDaemon.
+macOS sets it, or on a custom rule: a constant speed, or a speed that follows
+a temperature sensor you pick.
+
+It shows fan speeds and the temperature sensors in real time, reads S.M.A.R.T.
+temperatures from third-party drives, puts a configurable display in the menu
+bar, and sets every fan back to Auto when it quits. It is closed-source
+freeware from CrystalIDEA, with a one-time Pro licence per computer that adds
+custom fan presets.
+
+Version 1.5.22 shipped on 13 October 2026 with support for the newest Mac mini
+and Mac Studio models; the main build needs macOS 10.13 or later (a legacy
+build covers 10.7 to 10.12), runs on Intel and Apple silicon, and a Windows
+edition serves Intel Macs under Boot Camp. Fan writes go through a privileged
+helper installed as a LaunchDaemon.
 
 Flash reads no fan and no SMC sensor, and its `sysinfo` plugin keeps fan
 control out of scope on purpose. If you came here to replace Macs Fan
@@ -47,8 +50,8 @@ Control, keep it. This page covers what Flash adds next to it.
 ## Where Flash is stronger
 
 - **Why the fans are loud.** Fans spin because something works.
-  `#{flash.plugin.processes.top_cpu}` lists the busiest processes,
-  `#{flash.plugin.processes.focused_app_details}` sums the focused app's
+  `#{flash.processes.top_cpu}` lists the busiest processes,
+  `#{flash.processes.focused_app_details}` sums the focused app's
   helpers, and `@processes` stops a runaway after a confirmation
   ([process values](../status-format.md#process-values)).
 - **The rest of the machine** in the same bar: CPU, memory, disks,
@@ -62,11 +65,11 @@ Control, keep it. This page covers what Flash adds next to it.
 - A named source running [macmon](https://github.com/vladkens/macmon), a
   sudoless monitor for Apple silicon, puts fan RPM or CPU temperature in the
   bar: its `pipe` output carries `fans[].rpm` and `temp.cpu_temp_avg`.
-- A desktop widget of `#{flash.plugin.processes.top_cpu}`, so the culprit is
+- A desktop widget of `#{flash.processes.top_cpu}`, so the culprit is
   on the desktop before you open anything.
-- `[monitors.<name>]` on `#{flash.plugin.sysinfo.cpu_percent}` warns when the
+- `[monitors.<name>]` on `#{flash.sysinfo.cpu_percent}` warns when the
   CPU load crosses your threshold, the usual cause of a fan ramp.
-- `mouse menubar` labels Macs Fan Control's menu-bar display, so switching a
+- `mouse target --scope=system` labels Macs Fan Control's menu-bar display, so switching a
   preset needs no pointer.
 
 ## Moving from Macs Fan Control
@@ -77,7 +80,7 @@ Control, keep it. This page covers what Flash adds next to it.
 | Fan speed in the menu bar | A named source over `macmon pipe` (Apple silicon), shown as `#{flash.source.fan}` |
 | Temperatures in the menu bar | The same source reading `.temp.cpu_temp_avg`; [TG Pro's page](tg-pro.md#moving-from-tg-pro) adds a temperature monitor |
 | Drive S.M.A.R.T. temperatures | Keep Macs Fan Control |
-| Finding what heats the Mac | `#{flash.plugin.processes.top_cpu}` in a widget or popup, `@processes` |
+| Finding what heats the Mac | `#{flash.processes.top_cpu}` in a widget or popup, `@processes` |
 | Opening its window | `["flash", "app", "open", "--name=Macs Fan Control"]` on a key |
 
 ```toml
@@ -89,13 +92,13 @@ interval = 10
 
 [statusbar]
 enabled = true
-template = "#[align=right]#[label]FAN#[default] #{flash.source.fan} #[label]CPU#[default] #{p-3:flash.plugin.sysinfo.cpu_label} %H:%M"
+template = "#[align=right]#[label]FAN#[default] #{flash.source.fan} #[label]CPU#[default] #{p-3:flash.sysinfo.cpu_label} %H:%M"
 
 [widgets.heat]
 anchor = "bottom_right"
 template = """
 Busiest now
-#{flash.plugin.processes.top_cpu}
+#{flash.processes.top_cpu}
 """
 
 [mode.all.mappings]
@@ -111,7 +114,7 @@ Busiest now
 Run both: Macs Fan Control owns the fans, Flash and macmon only read. They
 share no keys. Macs Fan Control's display sits in the native menu bar, which
 Flash auto-hides while its own bar is on; reach it at the top edge or with
-`mouse menubar`, or keep Flash's bar off and use Flash for hints, widgets
+`mouse target --scope=system`, or keep Flash's bar off and use Flash for hints, widgets
 and alerts alone.
 
 *Checked 2026-10-23 against the

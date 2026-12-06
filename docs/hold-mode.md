@@ -9,7 +9,9 @@ mouse.
 
 HOLD drags something with a mouse button held down. `mode hold` grabs
 what is under the pointer with the left button (`--secondary` or `--middle`
-for another). ⌘⌃H toggles HOLD from NORMAL, INSERT or a [layer](layers.md). Then:
+for another). Outside engaged text in NORMAL, `v` enters HOLD (inside engaged
+text, `v` enters [VISUAL](visual-mode.md)). You can also bind `mode hold` to an
+all-mode chord to toggle HOLD from INSERT or a [layer](layers.md). Then:
 
 - `h` `j` `k` `l` nudge it 16 points, `H` `J` `K` `L` 96 points.
 - `w` / `b` jump to the next or previous word; `e` reaches a word's end;
@@ -25,8 +27,8 @@ for another). ⌘⌃H toggles HOLD from NORMAL, INSERT or a [layer](layers.md). 
   the first / last line.
 - `y` releases the button, copies selected text and clears the highlight after
   the copy succeeds. `p` pastes over the selected text. These operators end
-  HOLD and keep NORMAL. HOLD has no cut and no change, since Flash never
-  edits text ([what Flash does not do with text](vim.md#what-flash-does-not-do-with-text)):
+  HOLD and keep NORMAL. HOLD itself never cuts or deletes during a mouse drag
+  (text editing lives in engaged text and [VISUAL](visual-mode.md)):
   `d` and `c` keep their NORMAL meanings, as every key HOLD leaves alone,
   so they start a double-click and a right-click, and `x` does nothing
   (`"x" = false` in the HOLD table), so a drag never closes its tab.
@@ -36,8 +38,9 @@ for another). ⌘⌃H toggles HOLD from NORMAL, INSERT or a [layer](layers.md). 
 
 The badge is yellow and shows `mode.labels.hold` (default `HOLD`). The keys
 live in [`[mode.hold.mappings]`](config:mode.hold.mappings), read before NORMAL's. An
-all-mode chord enters HOLD from INSERT as well, and the drop returns to
-NORMAL.
+all-mode chord enters HOLD from INSERT as well; `Mode.hold` records the base
+mode it started from (`restoreTo`), so releasing the button returns to INSERT
+when entered from INSERT and to NORMAL otherwise.
 
 ```toml
 [mode.all.mappings]
@@ -46,17 +49,19 @@ NORMAL.
 
 ## How Flash does it
 
-HOLD is a mouse button Flash holds down (`mouse button`;
-`mode hold` is its toggle). Every pointer move Flash makes while a
-button is held is a drag of it. The press, drag and release do not inherit modifiers
-from the shortcut that started the hold, so a Control shortcut does not turn
-the press into a context click. The mode follows the hold exactly: whichever
-path presses the button from NORMAL, a layer or INSERT enters HOLD,
-whichever releases it leaves, and leaving the mode any other way
-(`mode normal`, INSERT, the command line, `mode leave`, quitting
-Flash, a committed click) releases the button. `mouse pointer`'s `v` holds a
-drag the same way. A half-typed NORMAL sequence is dropped when the button
-goes down or up, since the tables differ. After a scroll Flash re-posts the
-held button's drag where the pointer is, once after the scroll and once after
-the app's own smooth scroll settles, so the app sees the pointer over what
-scrolled under it.
+HOLD is a mouse button Flash holds down (`mouse button`; `mode hold` is its
+toggle). Every pointer move Flash makes while a button is held is a drag of
+it. The press, drag and release do not inherit modifiers from the shortcut
+that started the hold, so a Control shortcut does not turn the press into a
+context click.
+
+The mode follows the hold exactly: whichever path presses the button from
+NORMAL, a layer or INSERT enters HOLD, whichever releases it leaves, and
+leaving the mode any other way (`mode normal`, INSERT, the command line,
+`mode leave`, quitting Flash, a committed click) releases the button.
+`mouse pointer`'s `v` holds a drag the same way.
+
+A half-typed NORMAL sequence is dropped when the button goes down or up, since
+the tables differ. After a scroll Flash re-posts the held button's drag where
+the pointer is, once after the scroll and once after the app's own smooth
+scroll settles, so the app sees the pointer over what scrolled under it.

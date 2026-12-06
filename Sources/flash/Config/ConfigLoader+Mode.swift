@@ -4,36 +4,28 @@ import TOMLKit
 
 /// `[mode]`, its per-mode tables and `[mode.layers.<name>]`.
 extension ConfigLoader {
-  /// Precedence values are user-tunable ranking weights, not magnitudes —
-  /// ±10k spans every sensible tier while keeping additions overflow-proof.
   static let precedenceBound = 10_000
 
   static func applyMode(
-    _ table: TOMLTable?,
-    locations: ConfigSourceLocationIndex,
-    sourceURL: URL?,
-    pendingModeMappings: inout [PendingModeMapping],
-    into config: inout Config
+    _ table: TOMLTable?, locations: ConfigSourceLocationIndex, sourceURL: URL?,
+    pendingModeMappings: inout [PendingModeMapping], into config: inout Config
   ) {
     guard let table else { return }
 
-    let labelsPath = ["mode", "labels"]
     if let value = table["labels"] {
-      let location = locations.location(for: labelsPath)
-      // Labels drive status-bar width math (`longestCount`), so bound their
-      // length; unknown sub-keys are typos worth naming.
+      let location = locations.location(for: ["mode", "labels"])
+      let current = config.mode.labels
       if let parsed = stringTableValue(value),
-        let normal = parsed["normal"],
-        let insert = parsed["insert"],
+        let normal = parsed["normal"], let insert = parsed["insert"],
         let command = parsed["command"],
-        (1...32).contains(normal.count),
-        (1...32).contains(insert.count),
-        (1...32).contains(command.count),
-        (1...32).contains((parsed["terminal"] ?? config.mode.labels.terminal).count),
-        (1...32).contains((parsed["hyper"] ?? config.mode.labels.hyper).count),
-        (1...32).contains((parsed["hold"] ?? config.mode.labels.hold).count),
-        (1...32).contains((parsed["visual"] ?? config.mode.labels.visual).count),
-        (1...32).contains((parsed["visual_line"] ?? config.mode.labels.visualLine).count)
+        let terminal = parsed["terminal"] ?? current.terminal as String?,
+        let hyper = parsed["hyper"] ?? current.hyper as String?,
+        let hold = parsed["hold"] ?? current.hold as String?,
+        let visual = parsed["visual"] ?? current.visual as String?,
+        let visualLine = parsed["visual_line"] ?? current.visualLine as String?,
+        [normal, insert, command, terminal, hyper, hold, visual, visualLine].allSatisfy({
+          (1...32).contains($0.count)
+        })
       {
         for key in parsed.keys where !modeLabelKeys.contains(key) {
           config.addDiagnostic(
@@ -41,14 +33,8 @@ extension ConfigLoader {
             location: location)
         }
         config.mode.labels = Config.Mode.Labels(
-          normal: normal,
-          insert: insert,
-          command: command,
-          terminal: parsed["terminal"] ?? config.mode.labels.terminal,
-          hyper: parsed["hyper"] ?? config.mode.labels.hyper,
-          hold: parsed["hold"] ?? config.mode.labels.hold,
-          visual: parsed["visual"] ?? config.mode.labels.visual,
-          visualLine: parsed["visual_line"] ?? config.mode.labels.visualLine)
+          normal: normal, insert: insert, command: command, terminal: terminal, hyper: hyper,
+          hold: hold, visual: visual, visualLine: visualLine)
         config.recordLocation(path: "mode.labels", location: location)
       } else {
         config.addDiagnostic(
@@ -58,71 +44,28 @@ extension ConfigLoader {
       }
     }
 
-    applyInt(
-      table["sequence_timeout_ms"], path: ["mode", "sequence_timeout_ms"],
-      message: "mode.sequence_timeout_ms must be an integer between 0 and 10000 (ms)",
-      locations: locations,
-      into: &config, validate: { (0...10_000).contains($0) },
-      assign: { value, config in
-        config.mode.sequenceTimeoutMs = value
-      })
-    applyInt(
-      table["which_key_ms"], path: ["mode", "which_key_ms"],
-      message: "mode.which_key_ms must be an integer between 0 and 10000 (ms; 0 turns it off)",
-      locations: locations,
-      into: &config, validate: { (0...10_000).contains($0) },
-      assign: { value, config in config.mode.whichKeyMs = value })
-    applyInt(
-      table["scroll_step"], path: ["mode", "scroll_step"],
-      message: "mode.scroll_step must be an integer between 10 and 500 (pixels)",
-      locations: locations, into: &config, validate: { (10...500).contains($0) },
-      assign: { value, config in
-        config.mode.scrollStep = value
-      })
-    applyInt(
-      table["scroll_step_lines"], path: ["mode", "scroll_step_lines"],
-      message: "mode.scroll_step_lines must be an integer between 1 and 1000 (lines)",
-      locations: locations, into: &config, validate: { (1...1000).contains($0) },
-      assign: { value, config in
-        config.mode.scrollStepLines = value
-      })
-    applyInt(
-      table["scroll_page_lines"], path: ["mode", "scroll_page_lines"],
-      message: "mode.scroll_page_lines must be an integer between 1 and 1000 (lines)",
-      locations: locations, into: &config, validate: { (1...1000).contains($0) },
-      assign: { value, config in
-        config.mode.scrollPageLines = value
-      })
-    applyInt(
-      table["move_page_lines"], path: ["mode", "move_page_lines"],
-      message: "mode.move_page_lines must be an integer between 1 and 200 (arrows)",
-      locations: locations, into: &config, validate: { (1...200).contains($0) },
-      assign: { value, config in
-        config.mode.movePageLines = value
-      })
-    applyInt(
-      table["scroll_smooth_ms"], path: ["mode", "scroll_smooth_ms"],
-      message:
-        "mode.scroll_smooth_ms must be an integer between 0 and \(SmoothScroll.maxDurationMs) (ms; 0 scrolls at once)",
-      locations: locations, into: &config,
-      validate: { (0...SmoothScroll.maxDurationMs).contains($0) },
-      assign: { value, config in
-        config.mode.scrollSmoothMs = value
-      })
-    applyInt(
-      table["click_hold_ms"], path: ["mode", "click_hold_ms"],
-      message: "mode.click_hold_ms must be an integer between 0 and 200 (ms)",
-      locations: locations, into: &config, validate: { (0...200).contains($0) },
-      assign: { value, config in
-        config.mode.clickHoldMs = value
-      })
-    applyInt(
-      table["send_key_interval_ms"], path: ["mode", "send_key_interval_ms"],
-      message: "mode.send_key_interval_ms must be an integer between 0 and 500 (ms)",
-      locations: locations, into: &config, validate: { (0...500).contains($0) },
-      assign: { value, config in
-        config.mode.sendKeyIntervalMs = value
-      })
+    applyFields(
+      modeScalarFields, from: table, path: ["mode"], locations: locations, into: &config,
+      section: \.mode)
+
+    func applyScopeSection(
+      _ scoped: TOMLTable, scope: ModeScope, bundleID: String? = nil, path: [String],
+      known: Set<String> = ["mappings"], extraHint: String = ""
+    ) {
+      let dotted = path.joined(separator: ".")
+      applyModeMappingTable(
+        sectionTable(
+          scoped["mappings"], name: "\(dotted).mappings", locations: locations, into: &config),
+        scope: scope, bundleID: bundleID, path: path + ["mappings"], locations: locations,
+        sourceURL: sourceURL, pendingModeMappings: &pendingModeMappings, into: &config)
+      let displayPath =
+        bundleID.map { "mode.apps.\"\($0)\".\(scope.rawValue).mappings" } ?? "\(dotted).mappings"
+      for (key, _) in scoped where !known.contains(key) {
+        config.addDiagnostic(
+          "\(dotted): unknown key '\(key)' — mappings belong under [\(displayPath)]\(extraHint)",
+          location: locations.location(for: path + [key]))
+      }
+    }
 
     if let normal = sectionTable(
       table["normal"], name: "mode.normal", locations: locations, into: &config)
@@ -133,142 +76,55 @@ extension ConfigLoader {
           path: "mode.normal.leader",
           location: locations.location(for: ["mode", "normal", "leader"]))
       } else {
-        applyString(
+        applyValue(
           normal["leader"], path: ["mode", "normal", "leader"],
           message:
             "mode.normal.leader must be a single key (e.g. \"\\\\\" or \",\"), or false to clear it",
-          locations: locations,
-          into: &config,
-          validate: {
-            // Reject multi-atom strings here — otherwise every <leader>
-            // mapping later fails with a misleading "leader is not set".
-            NormalModeInterpreter.translateLeader(canonicalNormalModeKeyToken($0)) != nil
-          },
-          assign: { value, config in
-            config.mode.normalLeader = canonicalNormalModeKeyToken(value)
-          })
+          locations: locations, into: &config,
+          parse: {
+            guard let raw = $0.string else { return nil }
+            let token = canonicalNormalModeKeyToken(raw)
+            return NormalModeInterpreter.translateLeader(token) != nil ? token : nil
+          }, assign: { $1.mode.normalLeader = $0 })
       }
-      applyString(
+      applyValue(
         normal["hyper"], path: ["mode", "normal", "hyper"],
         message:
           "mode.normal.hyper must be one key (\"<leader>\", \"a\", \"<space>\", \"cmd+space\")",
-        locations: locations,
-        into: &config,
-        validate: { Config.Mode.resolveHyperKey($0, leader: "\\") != nil },
-        assign: { value, config in
-          config.mode.hyperKey = value
-        })
-      applyModeMappingTable(
-        sectionTable(
-          normal["mappings"], name: "mode.normal.mappings", locations: locations, into: &config),
-        scope: .normal,
-        path: ["mode", "normal", "mappings"],
-        locations: locations,
-        sourceURL: sourceURL,
-        pendingModeMappings: &pendingModeMappings,
-        into: &config)
-
-      for (key, _) in normal where !modeNormalKeys.contains(key) {
-        config.addDiagnostic(
-          "mode.normal: unknown key '\(key)' — mappings belong under "
-            + "[mode.normal.mappings]; valid keys are leader, hyper, mappings",
-          location: locations.location(for: ["mode", "normal", key]))
-      }
+        locations: locations, into: &config,
+        parse: { raw in
+          raw.string.flatMap { Config.Mode.resolveHyperKey($0, leader: "\\") != nil ? $0 : nil }
+        },
+        assign: { $1.mode.hyperKey = $0 })
+      applyScopeSection(
+        normal, scope: .normal, path: ["mode", "normal"], known: modeNormalKeys,
+        extraHint: "; valid keys are leader, hyper, mappings")
     }
 
-    if let all = sectionTable(table["all"], name: "mode.all", locations: locations, into: &config) {
-      applyModeMappingTable(
-        sectionTable(
-          all["mappings"], name: "mode.all.mappings", locations: locations, into: &config),
-        scope: .all,
-        path: ["mode", "all", "mappings"],
-        locations: locations,
-        sourceURL: sourceURL,
-        pendingModeMappings: &pendingModeMappings,
-        into: &config)
-
-      for (key, _) in all where key != "mappings" {
-        config.addDiagnostic(
-          "mode.all: unknown key '\(key)' — mappings belong under [mode.all.mappings]",
-          location: locations.location(for: ["mode", "all", key]))
-      }
-    }
-
-    // `[mode.text]` carries the engagement switch beside its table.
     if let text = sectionTable(
       table["text"], name: "mode.text", locations: locations, into: &config)
     {
-      applyBool(
+      applyValue(
         text["enabled"], path: ["mode", "text", "enabled"],
-        message: "mode.text.enabled must be true or false",
-        locations: locations, into: &config,
-        assign: { value, config in
-          config.mode.textEnabled = value
-        })
-      applyModeMappingTable(
-        sectionTable(
-          text["mappings"], name: "mode.text.mappings", locations: locations, into: &config),
-        scope: .text,
-        path: ["mode", "text", "mappings"],
-        locations: locations,
-        sourceURL: sourceURL,
-        pendingModeMappings: &pendingModeMappings,
-        into: &config)
-      for (key, _) in text where !modeTextKeys.contains(key) {
-        config.addDiagnostic(
-          "mode.text: unknown key '\(key)' — mappings belong under [mode.text.mappings]; "
-            + "valid keys are enabled, mappings",
-          location: locations.location(for: ["mode", "text", key]))
-      }
+        message: "mode.text.enabled must be true or false", locations: locations, into: &config,
+        parse: { $0.bool }, assign: { $1.mode.textEnabled = $0 })
+      applyScopeSection(
+        text, scope: .text, path: ["mode", "text"], known: modeTextKeys,
+        extraHint: "; valid keys are enabled, mappings")
     }
 
-    for scope in [ModeScope.insert, .terminal, .hyper, .hold, .visual] {
+    for scope in [ModeScope.all, .insert, .command, .terminal, .hyper, .hold, .visual] {
       let name = scope.rawValue
       guard
         let scoped = sectionTable(
           table[name], name: "mode.\(name)", locations: locations, into: &config)
       else { continue }
-      applyModeMappingTable(
-        sectionTable(
-          scoped["mappings"], name: "mode.\(name).mappings", locations: locations, into: &config),
-        scope: scope,
-        path: ["mode", name, "mappings"],
-        locations: locations,
-        sourceURL: sourceURL,
-        pendingModeMappings: &pendingModeMappings,
-        into: &config)
-      for (key, _) in scoped where key != "mappings" {
-        config.addDiagnostic(
-          "mode.\(name): unknown key '\(key)' — mappings belong under [mode.\(name).mappings]",
-          location: locations.location(for: ["mode", name, key]))
-      }
-    }
-
-    if let command = sectionTable(
-      table["command"], name: "mode.command", locations: locations, into: &config)
-    {
-      applyModeMappingTable(
-        sectionTable(
-          command["mappings"], name: "mode.command.mappings", locations: locations, into: &config),
-        scope: .command,
-        path: ["mode", "command", "mappings"],
-        locations: locations,
-        sourceURL: sourceURL,
-        pendingModeMappings: &pendingModeMappings,
-        into: &config)
-
-      for (key, _) in command where key != "mappings" {
-        config.addDiagnostic(
-          "mode.command: unknown key '\(key)' — mappings belong under [mode.command.mappings]",
-          location: locations.location(for: ["mode", "command", key]))
-      }
+      applyScopeSection(scoped, scope: scope, path: ["mode", name])
     }
 
     applyLayers(
       sectionTable(table["layers"], name: "mode.layers", locations: locations, into: &config),
-      locations: locations,
-      sourceURL: sourceURL,
-      pendingModeMappings: &pendingModeMappings,
+      locations: locations, sourceURL: sourceURL, pendingModeMappings: &pendingModeMappings,
       into: &config)
 
     if let apps = sectionTable(
@@ -296,51 +152,27 @@ extension ConfigLoader {
           }
           guard
             let scoped = sectionTable(
-              scopeValue, name: "mode.apps.\(bundleID).\(scopeName)",
-              locations: locations, into: &config)
+              scopeValue, name: "mode.apps.\(bundleID).\(scopeName)", locations: locations,
+              into: &config)
           else { continue }
           if scope == .text {
-            applyBool(
+            applyValue(
               scoped["enabled"], path: scopePath + ["enabled"],
               message: "mode.apps.\(bundleID).text.enabled must be true or false",
-              locations: locations, into: &config,
-              assign: { value, config in
-                config.mode.appMappings[bundleID, default: .init()].engagesText = value
-              })
+              locations: locations, into: &config, parse: { $0.bool },
+              assign: { $1.mode.appMappings[bundleID, default: .init()].engagesText = $0 })
           }
-          let mappingsPath = scopePath + ["mappings"]
-          applyModeMappingTable(
-            sectionTable(
-              scoped["mappings"], name: "mode.apps.\(bundleID).\(scopeName).mappings",
-              locations: locations, into: &config),
-            scope: scope,
-            bundleID: bundleID,
-            path: mappingsPath,
-            locations: locations,
-            sourceURL: sourceURL,
-            pendingModeMappings: &pendingModeMappings,
-            into: &config)
-          let knownKeys: Set<String> = scope == .text ? modeTextKeys : ["mappings"]
-          for (key, _) in scoped where !knownKeys.contains(key) {
-            config.addDiagnostic(
-              "mode.apps.\(bundleID).\(scopeName): unknown key '\(key)' — mappings belong under [mode.apps.\"\(bundleID)\".\(scopeName).mappings]",
-              location: locations.location(for: scopePath + [key]))
-          }
+          applyScopeSection(
+            scoped, scope: scope, bundleID: bundleID, path: scopePath,
+            known: scope == .text ? modeTextKeys : ["mappings"])
         }
       }
     }
   }
 
-  /// `[mode.layers.<name>]`: each table declares a layer, with an optional
-  /// `label`, `sticky` and its `mappings`. Declaring it is what lets
-  /// `mode layer --name=<name>` enter it, so a table with no mappings is
-  /// still a layer (one that only Escape and `[mode.all]` act in).
   private static func applyLayers(
-    _ table: TOMLTable?,
-    locations: ConfigSourceLocationIndex,
-    sourceURL: URL?,
-    pendingModeMappings: inout [PendingModeMapping],
-    into config: inout Config
+    _ table: TOMLTable?, locations: ConfigSourceLocationIndex, sourceURL: URL?,
+    pendingModeMappings: inout [PendingModeMapping], into config: inout Config
   ) {
     guard let table else { return }
     for (name, value) in table {
@@ -361,27 +193,21 @@ extension ConfigLoader {
       guard let layer = sectionTable(value, name: dotted, locations: locations, into: &config)
       else { continue }
       if config.mode.layers[name] == nil { config.mode.layers[name] = .init() }
-      applyString(
+      applyValue(
         layer["label"], path: path + ["label"],
         message: "\(dotted).label must be a string of 1-32 characters", locations: locations,
-        into: &config, validate: { (1...32).contains($0.count) },
-        assign: { value, config in config.mode.layers[name]?.label = value })
-      applyBool(
+        into: &config, parse: { $0.string.flatMap { (1...32).contains($0.count) ? $0 : nil } },
+        assign: { $1.mode.layers[name]?.label = $0 })
+      applyValue(
         layer["sticky"], path: path + ["sticky"],
-        message:
-          "\(dotted).sticky must be true (stay after a mapping) or false (leave after one)",
-        locations: locations, into: &config,
-        assign: { value, config in config.mode.layers[name]?.sticky = value })
+        message: "\(dotted).sticky must be true (stay after a mapping) or false (leave after one)",
+        locations: locations, into: &config, parse: { $0.bool },
+        assign: { $1.mode.layers[name]?.sticky = $0 })
       applyModeMappingTable(
         sectionTable(
           layer["mappings"], name: "\(dotted).mappings", locations: locations, into: &config),
-        scope: .normal,
-        layer: name,
-        path: path + ["mappings"],
-        locations: locations,
-        sourceURL: sourceURL,
-        pendingModeMappings: &pendingModeMappings,
-        into: &config)
+        scope: .normal, layer: name, path: path + ["mappings"], locations: locations,
+        sourceURL: sourceURL, pendingModeMappings: &pendingModeMappings, into: &config)
       for (key, _) in layer where !layerKeys.contains(key) {
         config.addDiagnostic(
           "\(dotted): unknown key '\(key)' — valid keys are label, sticky and mappings",
@@ -391,15 +217,9 @@ extension ConfigLoader {
   }
 
   private static func applyModeMappingTable(
-    _ table: TOMLTable?,
-    scope: ModeScope,
-    bundleID: String? = nil,
-    layer: String? = nil,
-    path: [String],
-    locations: ConfigSourceLocationIndex,
-    sourceURL: URL?,
-    pendingModeMappings: inout [PendingModeMapping],
-    into config: inout Config
+    _ table: TOMLTable?, scope: ModeScope, bundleID: String? = nil, layer: String? = nil,
+    path: [String], locations: ConfigSourceLocationIndex, sourceURL: URL?,
+    pendingModeMappings: inout [PendingModeMapping], into config: inout Config
   ) {
     guard let table else { return }
     for (key, value) in table where !key.isEmpty {
@@ -410,8 +230,6 @@ extension ConfigLoader {
           location: location)
         continue
       }
-      // `f12` is valid grammar, the keys f, 1, 2, but almost always meant
-      // the function key; the spaced-out spelling keeps the sequence.
       if let name = NormalModeInterpreter.bareFunctionKeyName(key) {
         let keys = key.map(String.init)
         config.addDiagnostic(
@@ -425,18 +243,11 @@ extension ConfigLoader {
       case .success(let parsed):
         pendingModeMappings.append(
           PendingModeMapping(
-            scope: scope,
-            bundleID: bundleID,
-            layer: layer,
-            rawKey: key,
-            key: canonical,
-            value: parsed,
-            location: location ?? ConfigLocation(line: 1, column: 1),
+            scope: scope, bundleID: bundleID, layer: layer, rawKey: key, key: canonical,
+            value: parsed, location: location ?? ConfigLocation(line: 1, column: 1),
             file: sourceURL?.path))
       case .failure(let error):
-        config.addDiagnostic(
-          error.message(mappingKey: key),
-          location: location)
+        config.addDiagnostic(error.message(mappingKey: key), location: location)
       }
     }
   }

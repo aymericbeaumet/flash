@@ -1,10 +1,11 @@
 # Flash and Vimari
 
-[Vimari](https://github.com/televator-apps/vimari) is the "Keyboard
-Shortcuts extension for Safari": "a lightweight port of vimium to Safari,
-taking the best components of vimium and adapting them to Safari." Guy
-Halford-Thompson started it in 2011; it now ships from the televator-apps
-organisation as a free Mac App Store app that installs a Safari extension.
+[Vimari](https://github.com/televator-apps/vimari) is the "Keyboard Shortcuts
+extension for Safari": "a lightweight port of vimium to Safari, taking the
+best components of vimium and adapting them to Safari." Guy Halford-Thompson
+started it in 2011; it now ships from the televator-apps organisation as a
+free Mac App Store app that installs a Safari extension.
+
 It is MIT, about 2,700 stars, and has been for years what a Safari user
 reached for, since [Vimium](vimium.md) does not run in Safari. Version 2.1.1,
 a rebuild for Apple silicon, came out on 27 January 2021, the last commit

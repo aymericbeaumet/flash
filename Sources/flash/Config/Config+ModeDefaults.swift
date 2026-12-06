@@ -7,8 +7,9 @@ extension Config.Mode {
 
   /// Apple function row while HYPER is held: `1`–`9`, `0`, `-`, `=`.
   /// Shift plus the same key sends F1–F12.
-  static let defaultHyperMappings: [ModeMapping] = {
-    let bindings: [(String, URLCommand)] = [
+  static let defaultHyperMappings: [ModeMapping] = makeDefaultMappings(
+    "hyper",
+    [
       ("1", .systemKey(.brightnessDown)),
       ("2", .systemKey(.brightnessUp)),
       ("3", .systemSurface(SystemSurfaceCommand(.missionControl, .toggle))),
@@ -21,34 +22,19 @@ extension Config.Mode {
       ("0", .systemKey(.mute)),
       ("-", .systemKey(.volumeDown)),
       ("=", .systemKey(.volumeUp)),
-      ("shift+1", .functionKey(1)),
-      ("shift+2", .functionKey(2)),
-      ("shift+3", .functionKey(3)),
-      ("shift+4", .functionKey(4)),
-      ("shift+5", .functionKey(5)),
-      ("shift+6", .functionKey(6)),
-      ("shift+7", .functionKey(7)),
-      ("shift+8", .functionKey(8)),
-      ("shift+9", .functionKey(9)),
-      ("shift+0", .functionKey(10)),
-      ("shift+-", .functionKey(11)),
-      ("shift+=", .functionKey(12)),
-    ]
-    return bindings.map { key, command in
-      guard let canonical = NormalModeInterpreter.canonicalizeMappingKey(key) else {
-        preconditionFailure("invalid default hyper mapping: \(key)")
-      }
-      return ModeMapping(key: canonical, action: .flashCommand(command))
-    }
-  }()
+      ("shift+1", .functionKey(1)), ("shift+2", .functionKey(2)), ("shift+3", .functionKey(3)),
+      ("shift+4", .functionKey(4)), ("shift+5", .functionKey(5)), ("shift+6", .functionKey(6)),
+      ("shift+7", .functionKey(7)), ("shift+8", .functionKey(8)), ("shift+9", .functionKey(9)),
+      ("shift+0", .functionKey(10)), ("shift+-", .functionKey(11)), ("shift+=", .functionKey(12)),
+    ])
 
   /// HOLD moves what the held button grabbed: `h` `j` `k` `l` nudge it,
   /// `H` `J` `K` `L` further, a picked target is where it goes, Return
   /// drops it and Escape puts it back. `y` copies a text selection and `p`
-  /// pastes over it; nothing cuts, since Flash never edits text. The page
+  /// pastes over it; HOLD itself never cuts during a pointer drag. The page
   /// keys scroll under the held button, as they always did in HOLD, so the
   /// selection follows them; NORMAL's `move` would send arrows in text.
-  /// `cmd+ctrl+h` enters or leaves it.
+  /// `v` enters or leaves HOLD outside engaged text.
   static let defaultHoldMappings: [ModeMapping] = makeDefaultMappings(
     "hold",
     [
@@ -75,7 +61,7 @@ extension Config.Mode {
       ("G", .scroll(.bottom)),
       ("f", .mouseTarget(.move)),
       ("F", .mouseGrid(.init(.move))),
-      ("s", .mouseBigram(.move)),
+      ("s", .mouseText(.move)),
       ("<return>", .mouseButton(.init(state: .release, button: .primary, hold: .hold))),
       ("<esc>", .mouseButton(.init(state: .cancel, button: .primary, hold: .hold))),
     ])
@@ -129,6 +115,40 @@ extension Config.Mode {
       // Vim's `p` puts after the cursor, `P` at it.
       ("p", .paste(register: nil, after: true)),
       ("P", .paste(register: nil)),
+      // Placed INSERT entries in engaged text (`o` / `O` refuse single-line inputs).
+      ("a", .insertPlaced(.afterCursor)),
+      ("A", .insertPlaced(.lineEnd)),
+      ("I", .insertPlaced(.firstNonBlank)),
+      ("gI", .insertPlaced(.lineStart)),
+      ("o", .insertPlaced(.openBelow)),
+      ("O", .insertPlaced(.openAbove)),
+      // Operator-pending & line-end shortcuts (scoped to engaged text; NORMAL
+      // keeps `d`/`c` mouse prefixes, `y` yank selection, `<<`/`>>` tab moves).
+      ("d", .textOperator(TextOperatorRequest(op: .delete))),
+      ("D", .textOperator(TextOperatorRequest(op: .delete, target: .lineEnd))),
+      ("c", .textOperator(TextOperatorRequest(op: .change))),
+      ("C", .textOperator(TextOperatorRequest(op: .change, target: .lineEnd))),
+      ("y", .textOperator(TextOperatorRequest(op: .yank))),
+      ("Y", .textOperator(TextOperatorRequest(op: .yank, target: .lineEnd))),
+      ("<greater>", .textOperator(TextOperatorRequest(op: .indent))),
+      ("<less>", .textOperator(TextOperatorRequest(op: .outdent))),
+      ("gu", .textOperator(TextOperatorRequest(op: .lowercase))),
+      ("gU", .textOperator(TextOperatorRequest(op: .uppercase))),
+      ("g~", .textOperator(TextOperatorRequest(op: .toggleCase))),
+      // Direct character/line edits (scoped to engaged text; NORMAL keeps `x`/`X`
+      // tab close/reopen, `s` letter jump, `r` reload, `J` prev tab).
+      ("x", .textEdit(.deleteChar)),
+      ("X", .textEdit(.deleteCharBefore)),
+      ("s", .textEdit(.changeChar)),
+      ("S", .textOperator(TextOperatorRequest(op: .change, target: .line))),
+      ("r", .textEdit(.replaceChar(nil))),
+      ("~", .textEdit(.toggleCase)),
+      ("J", .textEdit(.joinLines(raw: false))),
+      ("gJ", .textEdit(.joinLines(raw: true))),
+      ("ctrl+a", .textEdit(.incrementNumber)),
+      ("ctrl+x", .textEdit(.decrementNumber)),
+      // Inside engaged text, `v` enters charwise VISUAL (outside text, `v` enters spatial HOLD).
+      ("v", .visualMode(.charwise)),
       // `gv` selects the last VISUAL range of this field again.
       ("gv", .visualReselect),
       // Escape hands the keys back to NORMAL's own (`TextScope`).
@@ -137,16 +157,66 @@ extension Config.Mode {
 
   /// VISUAL's own keys, read before the text table's motions (`move`,
   /// `cursor`, `scroll`), which grow the selection; every other key is
-  /// swallowed. `y` copies, `p` and `P` paste over it, Command-C and -V
-  /// likewise, `o` swaps its ends, and Escape or `v` / `V` again deselect.
-  /// Nothing cuts, deletes or changes it: Flash never edits text.
+  /// swallowed. `y` copies, `d`/`x` delete, `c`/`s` change into INSERT,
+  /// `p`/`P` paste over, `r` replaces chars, `~`/`u`/`U` change case, `>`/`<`
+  /// indent/outdent, `J` joins lines, `o`/`O` swap ends, `i*`/`a*` select text
+  /// objects, and Escape or `v`/`V` again deselect. Every edit runs through
+  /// native app keys or transient pasteboard loans so native undo stays intact.
   static let defaultVisualMappings: [ModeMapping] = makeDefaultMappings(
     "visual",
     [
       ("y", .selection(.copy)),
+      ("d", .selection(.delete)),
+      ("x", .selection(.delete)),
+      ("c", .selection(.change)),
+      ("s", .selection(.change)),
+      ("r", .selectionReplace(nil)),
+      ("~", .selection(.toggleCase)),
+      ("u", .selection(.lowercase)),
+      ("U", .selection(.uppercase)),
+      ("<greater>", .selection(.indent)),
+      ("<less>", .selection(.outdent)),
+      ("J", .selection(.join)),
       ("p", .selection(.paste)),
       ("P", .selection(.paste)),
       ("o", .selection(.swapEnds)),
+      ("O", .selection(.swapEnds)),
+      ("iw", .selectionObject(TextObject(kind: .word, around: false))),
+      ("aw", .selectionObject(TextObject(kind: .word, around: true))),
+      ("iW", .selectionObject(TextObject(kind: .bigWord, around: false))),
+      ("aW", .selectionObject(TextObject(kind: .bigWord, around: true))),
+      ("i\"", .selectionObject(TextObject(kind: .doubleQuote, around: false))),
+      ("a\"", .selectionObject(TextObject(kind: .doubleQuote, around: true))),
+      ("i'", .selectionObject(TextObject(kind: .singleQuote, around: false))),
+      ("a'", .selectionObject(TextObject(kind: .singleQuote, around: true))),
+      ("i`", .selectionObject(TextObject(kind: .backtick, around: false))),
+      ("a`", .selectionObject(TextObject(kind: .backtick, around: true))),
+      ("i(", .selectionObject(TextObject(kind: .paren, around: false))),
+      ("i)", .selectionObject(TextObject(kind: .paren, around: false))),
+      ("ib", .selectionObject(TextObject(kind: .paren, around: false))),
+      ("a(", .selectionObject(TextObject(kind: .paren, around: true))),
+      ("a)", .selectionObject(TextObject(kind: .paren, around: true))),
+      ("ab", .selectionObject(TextObject(kind: .paren, around: true))),
+      ("i[", .selectionObject(TextObject(kind: .bracket, around: false))),
+      ("i]", .selectionObject(TextObject(kind: .bracket, around: false))),
+      ("a[", .selectionObject(TextObject(kind: .bracket, around: true))),
+      ("a]", .selectionObject(TextObject(kind: .bracket, around: true))),
+      ("i{", .selectionObject(TextObject(kind: .brace, around: false))),
+      ("i}", .selectionObject(TextObject(kind: .brace, around: false))),
+      ("iB", .selectionObject(TextObject(kind: .brace, around: false))),
+      ("a{", .selectionObject(TextObject(kind: .brace, around: true))),
+      ("a}", .selectionObject(TextObject(kind: .brace, around: true))),
+      ("aB", .selectionObject(TextObject(kind: .brace, around: true))),
+      ("i<less>", .selectionObject(TextObject(kind: .angle, around: false))),
+      ("i<greater>", .selectionObject(TextObject(kind: .angle, around: false))),
+      ("a<less>", .selectionObject(TextObject(kind: .angle, around: true))),
+      ("a<greater>", .selectionObject(TextObject(kind: .angle, around: true))),
+      ("it", .selectionObject(TextObject(kind: .tag, around: false))),
+      ("at", .selectionObject(TextObject(kind: .tag, around: true))),
+      ("is", .selectionObject(TextObject(kind: .sentence, around: false))),
+      ("as", .selectionObject(TextObject(kind: .sentence, around: true))),
+      ("ip", .selectionObject(TextObject(kind: .paragraph, around: false))),
+      ("ap", .selectionObject(TextObject(kind: .paragraph, around: true))),
       ("v", .visualMode(.charwise)),
       ("V", .visualMode(.linewise)),
       ("<esc>", .leaveMode),
@@ -163,19 +233,13 @@ extension Config.Mode {
     }
   }
 
-  static let defaultTerminalMappings: [ModeMapping] = {
-    let bindings: [(String, URLCommand)] = [
+  static let defaultTerminalMappings: [ModeMapping] = makeDefaultMappings(
+    "terminal",
+    [
       ("cmd+q", .popupQuit(name: nil)),
       ("cmd+r", .popupRestart(name: nil)),
       ("cmd+w", .leaveMode),
-    ]
-    return bindings.map { key, command in
-      guard let canonical = NormalModeInterpreter.canonicalizeMappingKey(key) else {
-        preconditionFailure("invalid default terminal mapping: \(key)")
-      }
-      return ModeMapping(key: canonical, action: .flashCommand(command))
-    }
-  }()
+    ])
 
   private static func makeDefaultNormalMappings() -> [ModeMapping] {
     let raw: [(String, MappingCommand)] = [
@@ -202,9 +266,10 @@ extension Config.Mode {
       // line.
       (":", .flashCommand(.commandMode)),
       ("i", .flashCommand(.insertMode)),
-      // VISUAL in the focused field, which `v` and `V` engage; nothing
-      // where no field is focused.
-      ("v", .flashCommand(.visualMode(.charwise))),
+      // Polymorphic `v`: outside engaged text it toggles spatial HOLD drag/select;
+      // inside engaged text (`[mode.text.mappings]`) `v` enters charwise VISUAL.
+      // `V` enters linewise VISUAL when an editable field is focused.
+      ("v", .flashCommand(.holdMode(.primary))),
       ("V", .flashCommand(.visualMode(.linewise))),
       // The macOS clipboard chords act on what the app selects, as they do
       // outside NORMAL, through each app's `clipboard` bindings. Command-X
@@ -258,30 +323,12 @@ extension Config.Mode {
       // vim's previous window: the one focused before this one.
       ("ctrl+w p", .flashCommand(.windowLast)),
       // vim moves the window to that edge; here it takes that half.
-      (
-        "ctrl+w H",
-        .flashCommand(.moveWindow(MoveWindowParams(layout: .position(.leftHalf), screen: 0)))
-      ),
-      (
-        "ctrl+w J",
-        .flashCommand(.moveWindow(MoveWindowParams(layout: .position(.bottomHalf), screen: 0)))
-      ),
-      (
-        "ctrl+w K",
-        .flashCommand(.moveWindow(MoveWindowParams(layout: .position(.topHalf), screen: 0)))
-      ),
-      (
-        "ctrl+w L",
-        .flashCommand(.moveWindow(MoveWindowParams(layout: .position(.rightHalf), screen: 0)))
-      ),
-      (
-        "ctrl+w o",
-        .flashCommand(.moveWindow(MoveWindowParams(layout: .position(.maximized), screen: 0)))
-      ),
-      (
-        "ctrl+w =",
-        .flashCommand(.moveWindow(MoveWindowParams(layout: .position(.centered), screen: 0)))
-      ),
+      ("ctrl+w H", .flashCommand(.moveWindow(.init(layout: .position(.leftHalf), screen: 0)))),
+      ("ctrl+w J", .flashCommand(.moveWindow(.init(layout: .position(.bottomHalf), screen: 0)))),
+      ("ctrl+w K", .flashCommand(.moveWindow(.init(layout: .position(.topHalf), screen: 0)))),
+      ("ctrl+w L", .flashCommand(.moveWindow(.init(layout: .position(.rightHalf), screen: 0)))),
+      ("ctrl+w o", .flashCommand(.moveWindow(.init(layout: .position(.maximized), screen: 0)))),
+      ("ctrl+w =", .flashCommand(.moveWindow(.init(layout: .position(.centered), screen: 0)))),
       ("ctrl+w s", .flashCommand(.paneSplitHorizontal)),
       ("ctrl+w v", .flashCommand(.paneSplitVertical)),
       ("ctrl+o", .flashCommand(.movementBack)),
@@ -315,16 +362,16 @@ extension Config.Mode {
       // `s` starts no other mapping, so the EasyMotion jump fires at once.
       ("f", .flashCommand(.mouseTarget(.click(.leftClick, modifiers: [])))),
       ("F", .flashCommand(.mouseGrid(.init(.click(.leftClick, modifiers: []))))),
-      ("s", .flashCommand(.mouseBigram(.click(.leftClick, modifiers: [])))),
+      ("s", .flashCommand(.mouseText(.click(.leftClick, modifiers: [])))),
       ("mf", .flashCommand(.mouseTarget(.move))),
       ("mF", .flashCommand(.mouseGrid(.init(.move)))),
-      ("ms", .flashCommand(.mouseBigram(.move))),
+      ("ms", .flashCommand(.mouseText(.move))),
       ("df", .flashCommand(.mouseTarget(.click(.doubleClick, modifiers: [])))),
       ("dF", .flashCommand(.mouseGrid(.init(.click(.doubleClick, modifiers: []))))),
-      ("ds", .flashCommand(.mouseBigram(.click(.doubleClick, modifiers: [])))),
+      ("ds", .flashCommand(.mouseText(.click(.doubleClick, modifiers: [])))),
       ("cf", .flashCommand(.mouseTarget(.click(.rightClick, modifiers: [])))),
       ("cF", .flashCommand(.mouseGrid(.init(.click(.rightClick, modifiers: []))))),
-      ("cs", .flashCommand(.mouseBigram(.click(.rightClick, modifiers: [])))),
+      ("cs", .flashCommand(.mouseText(.click(.rightClick, modifiers: [])))),
       // Vimium's `<a-f>`: a click chain, labels again after every click
       // until Escape. Command held on a label opens a link in a new tab.
       ("alt+f", .flashCommand(.mouseTarget(.multi(.leftClick, modifiers: [])))),
@@ -353,6 +400,9 @@ extension Config.Mode {
       // count it ran with); `q{reg}` and `@{reg}` record and play macros
       // while no mapping takes `q` or `@`.
       (".", .flashCommand(.macro(.repeatLast(count: nil)))),
+      // `<leader>m` opens Flashlight scoped directly to `@menus ` without
+      // taxing bare Flashlight open latency.
+      ("<leader>m", .flashCommand(.flashlight(query: "@menus", restoreMode: true))),
     ]
     // Every built-in bracket-pair mapping follows vim-unimpaired repetition:
     // after `[x` or `]x`, additional presses of `x` repeat the action.

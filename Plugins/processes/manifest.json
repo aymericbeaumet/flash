@@ -1,15 +1,24 @@
 {
   "id": "processes",
   "name": "Processes",
-  "version": "0.1.0",
-  "description": "The processes of this Mac: the busiest ones by CPU and by memory as status tables, the focused app's resource summary, every process as an `@processes` row in the flashlight, and `process kill --pid=<pid>`, which asks before it terminates one.",
-  "exec": [
-    "./flash-plugin-processes"
+  "version": "1.0.0",
+  "description": "Running processes as `@processes` / `!pkill` / `!kill` rows, `process kill --pid=<pid>`, and live `flash.processes.top_cpu`, `top_mem`, and `focused_app_details` status segments.",
+  "detect": "universal",
+  "binary": "flash-plugin-processes",
+  "capabilities": [
+    "process_table",
+    "process_signal",
+    "app_control"
+  ],
+  "listen": [
+    "core:status.observed",
+    "core:focus.changed",
+    "core:apps.changed"
   ],
   "settings": {
     "top_count": {
       "type": "integer",
-      "description": "Rows of #{flash.plugin.processes.top_cpu} and #{flash.plugin.processes.top_mem}: aligned tables of the busiest processes by CPU and by resident memory (conky's ${top}), sampled every 2 seconds only while the bar, a popup or a widget shows one of them.",
+      "description": "Number of rows shown in top_cpu and top_mem.",
       "default": 5,
       "min": 1,
       "max": 20
@@ -25,34 +34,49 @@
         {
           "name": "pid",
           "type": "integer",
-          "min": 2,
-          "max": 2147483647,
+          "description": "Process ID to terminate",
           "required": true,
-          "description": "The process to terminate"
+          "min": 2,
+          "max": 2147483647
         }
       ]
     }
   ],
-  "listen": [
-    "core:status.observed",
-    "core:focus.changed",
-    "core:apps.changed"
+  "bangs": [
+    {
+      "token": "pkill",
+      "description": "Kill an app, process, PID, or group (⇧↩ SIGKILL, ⌥↩ tree)",
+      "source": "processes.processes"
+    },
+    {
+      "token": "kill",
+      "description": "Kill an app, process, PID, or group (⇧↩ SIGKILL, ⌥↩ tree)",
+      "source": "processes.processes"
+    }
+  ],
+  "sources": [
+    {
+      "name": "processes.processes",
+      "type": "processes",
+      "live": "per_scope"
+    }
   ],
   "status": [
     "focused_app_details",
     "top_cpu",
     "top_mem"
   ],
-  "sources": [
+  "modules": [
     {
-      "name": "processes.processes",
-      "type": "processes",
-      "live": "per_query"
+      "id": "status",
+      "on_status": ["focused_app_details", "top_cpu", "top_mem"]
+    },
+    {
+      "id": "finder",
+      "on_source": ["processes.processes"],
+      "on_bang": ["pkill", "kill"],
+      "on_command": ["process kill"],
+      "idle_ttl_ms": 60000
     }
-  ],
-  "capabilities": [
-    "app_control",
-    "process_signal",
-    "process_table"
   ]
 }

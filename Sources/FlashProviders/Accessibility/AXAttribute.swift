@@ -2,6 +2,137 @@ import ApplicationServices
 import FlashCore
 import Foundation
 
+/// Batched attribute values of one AX element, read in place without bridging
+/// the returned `CFArray` into `[Any]`. Shared across `AccessibilityProvider`,
+/// `AccessibilityReadiness`, and `BigramTextCollector`.
+struct AXBatchValues {
+  private static let axValueTypeID: CFTypeID = AXValueGetTypeID()
+  private static let axElementTypeID: CFTypeID = AXUIElementGetTypeID()
+  private let array: CFArray
+
+  init?(_ array: CFArray?, expectedCount: Int) {
+    guard let array, CFArrayGetCount(array) == expectedCount else { return nil }
+    self.array = array
+  }
+
+  /// One batched `AXUIElementCopyMultipleAttributeValues` IPC.
+  static func read(
+    _ element: AXUIElement, attributes: CFArray, expectedCount: Int
+  ) -> AXBatchValues? {
+    var raw: CFArray?
+    guard
+      AXUIElementCopyMultipleAttributeValues(
+        element, attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success
+    else { return nil }
+    return AXBatchValues(raw, expectedCount: expectedCount)
+  }
+
+  @inline(__always)
+  private func ref(_ index: Int) -> CFTypeRef? {
+    guard let pointer = CFArrayGetValueAtIndex(array, index) else { return nil }
+    return Unmanaged<CFTypeRef>.fromOpaque(pointer).takeUnretainedValue()
+  }
+
+  func string(_ index: Int) -> String? {
+    guard let value = ref(index), CFGetTypeID(value) == CFStringGetTypeID() else {
+      return nil
+    }
+    return (value as! CFString) as String
+  }
+
+  /// Raw string or `NSAttributedString`'s underlying text (preserves whitespace
+  /// so UTF-16 indexes match `kAXBoundsForRangeParameterizedAttribute`).
+  func textString(_ index: Int) -> String? {
+    guard let value = ref(index) else { return nil }
+    let typeID = CFGetTypeID(value)
+    if typeID == CFStringGetTypeID() {
+      return (value as! CFString) as String
+    }
+    if typeID == CFAttributedStringGetTypeID() {
+      return (value as! NSAttributedString).string
+    }
+    return nil
+  }
+
+  /// `string` trimmed of surrounding whitespace, `nil` when nothing remains.
+  func trimmedString(_ index: Int) -> String? {
+    guard let value = string(index) else { return nil }
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+
+  func numberString(_ index: Int) -> String? {
+    guard let value = ref(index), CFGetTypeID(value) == CFNumberGetTypeID() else {
+      return nil
+    }
+    return (value as! NSNumber).stringValue
+  }
+
+  func windowNumber(_ index: Int) -> CGWindowID? {
+    guard let value = ref(index), CFGetTypeID(value) == CFNumberGetTypeID() else {
+      return nil
+    }
+    var raw: Int64 = 0
+    guard CFNumberGetValue(unsafeBitCast(value, to: CFNumber.self), .sInt64Type, &raw),
+      raw > 0, let id = CGWindowID(exactly: raw)
+    else { return nil }
+    return id
+  }
+
+  func bool(_ index: Int) -> Bool? {
+    guard let value = ref(index) else { return nil }
+    let typeID = CFGetTypeID(value)
+    if typeID == CFBooleanGetTypeID() {
+      return CFBooleanGetValue((value as! CFBoolean))
+    }
+    if typeID == CFNumberGetTypeID() {
+      return (value as! NSNumber).boolValue
+    }
+    return nil
+  }
+
+  func axValue(_ index: Int) -> AXValue? {
+    guard let value = ref(index), CFGetTypeID(value) == Self.axValueTypeID else { return nil }
+    return (value as! AXValue)
+  }
+
+  /// Error placeholder stored in this slot when the attribute failed or is
+  /// unsupported; nil when the slot holds a real value.
+  func axError(_ index: Int) -> AXError? {
+    guard let value = axValue(index), AXValueGetType(value) == .axError else { return nil }
+    var code = AXError.success
+    guard AXValueGetValue(value, .axError, &code) else { return nil }
+    return code
+  }
+
+  func element(_ index: Int) -> AXUIElement? {
+    guard let value = ref(index), CFGetTypeID(value) == Self.axElementTypeID else { return nil }
+    return (value as! AXUIElement)
+  }
+
+  func elements(_ index: Int) -> [AXUIElement]? {
+    guard let value = ref(index), CFGetTypeID(value) == CFArrayGetTypeID() else {
+      return nil
+    }
+    return (value as! CFArray) as? [AXUIElement]
+  }
+
+  /// A URL attribute as its absolute string, or the trimmed string the
+  /// attribute holds instead.
+  func url(_ index: Int) -> String? {
+    guard let value = ref(index) else { return nil }
+    if CFGetTypeID(value) == CFURLGetTypeID() {
+      return ((value as! CFURL) as URL).absoluteString
+    }
+    return trimmedString(index)
+  }
+
+  func frame(posIndex: Int, sizeIndex: Int, screenH: CGFloat) -> CGRect? {
+    guard let pos = axValue(posIndex), let size = axValue(sizeIndex) else { return nil }
+    return AccessibilityProvider.frameFromAX(pos: pos, size: size, screenH: screenH)
+  }
+}
+
 /// Typed AX attribute accessors shared across the codebase.
 ///
 /// Before extraction this set of helpers was duplicated between
@@ -129,6 +260,32 @@ public enum AXAttribute {
     guard AXValueGetValue(axValue, .cgRect, &rect), rect.width > 0, rect.height > 0
     else { return nil }
     return ScreenRect<AXSpace>(rect).toNS(primaryHeight: screenH).cgRect
+  }
+
+  /// The substring for UTF-16 `range`, via `kAXStringForRangeParameterizedAttribute`.
+  public static func stringForRange(
+    _ element: AXUIElement, location: Int, length: Int
+  ) -> String? {
+    guard location >= 0, length > 0 else { return nil }
+    var range = CFRange(location: location, length: length)
+    guard let rangeValue = AXValueCreate(.cfRange, &range) else { return nil }
+    var raw: CFTypeRef?
+    guard
+      AXUIElementCopyParameterizedAttributeValue(
+        element,
+        kAXStringForRangeParameterizedAttribute as CFString,
+        rangeValue,
+        &raw) == .success,
+      let value = raw
+    else { return nil }
+    let typeID = CFGetTypeID(value)
+    if typeID == CFStringGetTypeID() {
+      return (value as! CFString) as String
+    }
+    if typeID == CFAttributedStringGetTypeID() {
+      return (value as! NSAttributedString).string
+    }
+    return value as? String
   }
 
   /// The on-screen character range, when the element publishes one. A range

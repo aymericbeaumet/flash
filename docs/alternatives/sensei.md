@@ -1,17 +1,18 @@
 # Flash and Sensei
 
-[Sensei](https://cindori.com/sensei) from Cindori, the makers of Trim
-Enabler, is "The All-in-One Mac System Performance Monitoring Tool": a
-dashboard and a status-bar monitor for CPU, GPU, battery health and storage,
-with a widget editor and themes; a thermal dashboard of temperature sensors
-and fan speeds; S.M.A.R.T. drive health; a disk benchmark; and a set of
-maintenance tools that clean junk, caches, logs and large files, uninstall
-apps with their leftovers and enable TRIM. It is closed source, $29 a year
-or $59 once (with updates through version 2), each for up to three Macs.
-Version 2.1.3 shipped in September 2026; it needs macOS 14 or later and
-runs on Intel and Apple silicon. Since version 1.6 its privileged work runs
-through a LaunchDaemon you approve in System Settings, in place of the older
-helper tool.
+[Sensei](https://cindori.com/sensei) from Cindori, the makers of Trim Enabler,
+is "The All-in-One Mac System Performance Monitoring Tool": a dashboard and a
+status-bar monitor for CPU, GPU, battery health and storage, with a widget
+editor and themes; a thermal dashboard of temperature sensors and fan speeds;
+S.M.A.R.T. drive health; a disk benchmark; and a set of maintenance tools that
+clean junk, caches, logs and large files, uninstall apps with their leftovers
+and enable TRIM.
+
+It is closed source, $29 a year or $59 once (with updates through version 2),
+each for up to three Macs. Version 2.1.3 shipped in September 2026; it needs
+macOS 14 or later and runs on Intel and Apple silicon. Since version 1.6 its
+privileged work runs through a LaunchDaemon you approve in System Settings, in
+place of the older helper tool.
 
 Flash shares the monitoring half and none of the maintenance half. Its
 answer to the tools Sensei bundles is to keep them, or to show a maintained
@@ -50,8 +51,8 @@ command-line tool in a popup: Flash cleans nothing and uninstalls nothing.
   what the kernel does not count as available, so a Mac using its RAM for
   cache stays quiet.
 - **Processes from the keyboard.** `@processes` finds one by name and stops it
-  after a confirmation; `#{flash.plugin.processes.top_cpu}` and
-  `#{flash.plugin.processes.top_mem}` show the busiest.
+  after a confirmation; `#{flash.processes.top_cpu}` and
+  `#{flash.processes.top_mem}` show the busiest.
 - **Free and open source, with no daemon**: Flash's system figures come from
   a sandboxed plugin that spawns no process.
 
@@ -74,7 +75,7 @@ command-line tool in a popup: Flash cleans nothing and uninstalls nothing.
 | --- | --- |
 | Dashboard | btop in a terminal popup, the `:sysinfo` pagers |
 | Status-bar monitor | `[statusbar] template` with the `sysinfo` labels, meters and sparklines |
-| Battery health | `:sysinfo power`, `#{flash.plugin.sysinfo.power_details}` |
+| Battery health | `:sysinfo power`, `#{flash.sysinfo.power_details}` |
 | Thermal dashboard, fans | Keep Sensei, or a named source over a sensor CLI ([Macs Fan Control](macs-fan-control.md#moving-from-macs-fan-control) uses macmon) |
 | Drive health, S.M.A.R.T. | Keep Sensei |
 | Clean, large files | Keep Sensei, or Mole: `mo clean`, `mo analyze` |
@@ -96,7 +97,7 @@ size = "90%x85%"
 
 # Below 10 % free on the startup disk, clean caches and logs, at most daily.
 [monitors.cleanup]
-value = "#{flash.plugin.sysinfo.disks_percent}"
+value = "#{flash.sysinfo.disks_percent}"
 warning = 90
 alert = false
 timeout = 1800

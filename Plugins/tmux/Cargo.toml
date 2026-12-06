@@ -1,0 +1,30 @@
+[package]
+name = "flash-plugin-tmux"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "flash_plugin_tmux"
+path = "src/lib.rs"
+
+[[bin]]
+name = "flash-plugin-tmux"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+flash-terminal-common = { path = "../crates/flash-terminal-common" }
+flash_plugin = { path = "../sdk/flash-plugin" }
+nix = { workspace = true, features = ["event", "hostname", "user"] }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "fs", "io-util", "net", "process", "sync", "time"] }
+toml.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+flash-terminal-common = { path = "../crates/flash-terminal-common", features = ["test-support"] }

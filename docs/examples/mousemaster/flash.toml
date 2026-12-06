@@ -7,9 +7,8 @@ pointer_acceleration = 8
 pointer_max_step = 120
 # Centre the pointer on a newly focused app's window, as after Alt-Tab.
 pointer_follows_focus = true
-# One list of saved positions per app.
-position_history_size = 16
-position_history_scope = "app"
+# Halve the screen with hjkl and quarter with y u b n.
+grid_style = "bisect"
 
 [mode.all.mappings]
 # Activate and deactivate.
@@ -20,21 +19,9 @@ position_history_scope = "app"
 # Pointer mode: the arrows or the layout's hjkl move; m , . click; v drags.
 "i" = ["flash", "mouse", "pointer"]
 # Grid: halves on hjkl, quarters on y u b n; Shift-arrows snap to an edge.
-"g" = ["flash", "mouse", "grid", "--bisect"]
-# Hints on the controls, and on every visible word.
+"g" = ["flash", "mouse", "grid"]
+# Hints on the controls, and on text (type a character or Space for word starts).
 "f" = ["flash", "mouse", "target"]
-"<leader>f" = ["flash", "mouse", "target", "--words"]
+"<leader>f" = ["flash", "mouse", "text"]
 # One big label per display.
 "c" = ["flash", "mouse", "screens"]
-# Window edges and centre.
-"<leader>c" = ["flash", "mouse", "warp", "--area=window", "--edge=center"]
-"<leader>i" = ["flash", "mouse", "warp", "--area=window", "--edge=top"]
-"<leader>k" = ["flash", "mouse", "warp", "--area=window", "--edge=bottom"]
-"<leader>j" = ["flash", "mouse", "warp", "--area=window", "--edge=left"]
-"<leader>l" = ["flash", "mouse", "warp", "--area=window", "--edge=right"]
-# Saved positions: label them, save, cycle, forget.
-"p" = ["flash", "mouse", "position", "--action=hints"]
-"P" = ["flash", "mouse", "position", "--action=save"]
-"<leader>n" = ["flash", "mouse", "position", "--action=next"]
-"<leader>N" = ["flash", "mouse", "position", "--action=previous"]
-"<leader>x" = ["flash", "mouse", "position", "--action=clear"]

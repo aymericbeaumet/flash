@@ -2,13 +2,15 @@
 
 [sway](https://swaywm.org) "is a tiling Wayland compositor and a drop-in
 replacement for the i3 window manager for X11": i3's tree, binding modes,
-workspaces and criteria, on its own compositor, with keyboards, touchpads
-and displays configured in the same file. It is MIT C built on wlroots, for
-Linux and FreeBSD, about 17,500 stars, 1.12 in May 2026 (window capture,
-HDR10 with the Vulkan renderer). It does not run on macOS. Flash's opt-in
-[tiling](../tiling.md) and [layers](../layers.md) cover the i3 half of a sway
-config, as the [i3 page](i3.md) maps line by line; this page is about the
-rest, the part that was a compositor's job.
+workspaces and criteria, on its own compositor, with keyboards, touchpads and
+displays configured in the same file. It is MIT C built on wlroots, for Linux
+and FreeBSD, about 17,500 stars, 1.12 in May 2026 (window capture, HDR10 with
+the Vulkan renderer).
+
+It does not run on macOS. Flash's opt-in [tiling](../tiling.md) and
+[layers](../layers.md) cover the i3 half of a sway config, as the
+[i3 page](i3.md) maps line by line; this page is about the rest, the part that
+was a compositor's job.
 
 | | sway | Flash |
 | --- | --- | --- |
@@ -26,7 +28,8 @@ rest, the part that was a compositor's job.
 - **It is the compositor.** sway draws every surface: borders and title
   bars, per-output scale and colour profiles, HDR10, and since 1.12 the
   capture of a single window. No macOS app can do that to other apps'
-  windows: WindowServer composites them all, and Flash reads no pixels.
+  windows: WindowServer composites them all, and Flash does not alter how other
+  apps render or capture video streams.
 - **Input and outputs in one file.** `xkb_options`, repeat, tap and natural
   scrolling per device type or per device, and every display's mode and
   position, in the same config as the keys. On a Mac the displays belong to
@@ -64,7 +67,7 @@ rest, the part that was a compositor's job.
 - [Monitors](../monitors.md#runs-and-events) on `core:user.idle`,
   `core:screen.locked` and `core:displays.changed` replace the
   `exec swayidle …` line and the scripts on output hotplug.
-- `#{flash.workspaces}` in a [bar](../statusbar.md) that reads waybar
+- `#{flash.tiling.workspaces}` in a [bar](../statusbar.md) that reads waybar
   scripts with `output = "waybar"`.
 - `flash resident status --json` names the focused app's bundle ID, the
   `swaymsg -t get_tree` lookup for an `app_id`.
@@ -82,7 +85,7 @@ sway-only lines:
 | `input type:touchpad tap enabled`, `natural_scroll enabled` | `defaults write` of `Clicking` in both trackpad domains and of `com.apple.swipescrolldirection`, below |
 | `output HDMI-A-1 scale 2 position 1920,0`, `output * bg …` | System Settings › Displays and Wallpaper |
 | `bindsym --to-code` | The default: keys are read by position |
-| `for_window [app_id="pavucontrol"] floating enable` | `[[tiling.rules]]` with the app's `bundle_id` and `float = true` |
+| `for_window [app_id="pavucontrol"] floating enable` | `[[window_rules]]` with the app's `bundle_id` and `float = true` |
 | `for_window [app_id="mpv"] inhibit_idle focus` | A monitor on `core:focus.changed` with `app =`, running `caffeinate on` |
 | `bindsym $mod+Shift+e exec swaynag -t warning … 'swaymsg exit'` | `system logout`, which asks first |
 | `bindgesture`, `bindswitch lid:on …` | No binding; macOS decides what the lid does, and a monitor on `core:displays.changed` runs what should follow |
@@ -104,10 +107,10 @@ run = [
   ["defaults", "write", "NSGlobalDomain", "com.apple.swipescrolldirection", "-bool", "true"],
 ]
 
-[tiling]
-enabled = true
+[plugins]
+enabled = ["tiling"]
 
-[[tiling.rules]]
+[[window_rules]]
 bundle_id = "com.apple.ActivityMonitor"
 float = true
 

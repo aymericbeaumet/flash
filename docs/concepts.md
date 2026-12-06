@@ -28,9 +28,9 @@ ways:
 
 A command asks the focused app to act in its own terms, so `tab next`
 switches a browser tab, a Finder tab or a tmux window, and an app without
-the command gets nothing. [Commands](commands.md) lists every command; the
-live [command catalog](/commands) shows the ones installed on this Mac,
-plugin commands included.
+the command gets nothing. [Commands](commands.md) lists every command; in
+browser help (`:commands`), the [command catalog](/commands) shows every
+built-in and installed plugin command.
 
 ## Modes
 
@@ -44,18 +44,20 @@ reference file calls advanced mode. The status bar's pill
 | --- | --- | --- | --- |
 | [NORMAL](normal-mode.md) | Keys run commands; keys you have not mapped are swallowed | Your `mode normal` shortcut | `i`; `v` `V` in a field |
 | [VISUAL](visual-mode.md) | A selection in the focused text: the motions grow it, operators act on it | `v` `V` in a focused field (`mode visual`), which they engage | Escape, an operator |
-| [INSERT](insert-mode.md) | Keys go to the app; only your chords act | `i` (`mode insert`); never a click | Your `mode normal` shortcut |
+| [INSERT](insert-mode.md) | Keys go to the app; only your chords act | `i` (`mode insert`), clicking an input/terminal, or typing commands (`/`, `t`, `gi`, splits) | Your `mode normal` shortcut |
 | [COMMAND](command-mode.md) | You type a command or a flashlight search | `:` in NORMAL, `mode command` | Return runs it, Escape closes it |
 | [TERMINAL](terminal-mode.md) | A popup's terminal has the keyboard | `mode terminal`, a click into a popup | `mode leave`, Command-W in a popup |
 | [HYPER](hyper-mode.md) | Keys read [`[mode.hyper.mappings]`](config:mode.hyper.mappings): the function row and arrows by default | Hold the HYPER key, the leader (`\`) by default | Release it |
 | [HOLD](hold-mode.md) | A mouse button is held, so keys drag or select | ⌘⌃H (`mode hold`) | Return drops, Escape puts it back |
 | [A layer](layers.md) | A key table of your own | `mode layer --name=<name>` | Escape |
 
-NORMAL stays on across app and tab switches and through every click; nothing
-leaves it for INSERT but `mode insert` ([enter INSERT](insert-mode.md#enter-insert)). Each
+NORMAL stays on across app and tab switches, navigation, and non-input clicks;
+INSERT is entered explicitly via `mode insert` (`i`) or automatically on
+typing-intent clicks and commands ([enter INSERT](insert-mode.md#enter-insert)). Each
 mode has its own page, and [modes](modes.md) compares them: which keys each
 reads, how to leave one, and the pill's labels and colours.
-[Coming from Vim](vim.md) maps Vim habits onto them.
+[Coming from macOS](macos.md) walks through growing into them from everyday
+Mac shortcuts, and [Coming from Vim](vim.md) maps Vim habits onto them.
 
 ## Surfaces
 
@@ -69,7 +71,7 @@ reads, how to leave one, and the pill's labels and colours.
 | [Popups](popups.md) | Real terminals running tools you already use (btop, newsboat), shown from the bar or a key | `[popup.<name>]`, `mode terminal` |
 | Alerts | One centred message, or a `y`/`n` question before something that cannot be undone | Commands, `alert show` |
 | Notifications | A macOS notification that stays in Notification Center; a click can open a URL or run a command | `notify send`, a [monitor](monitors.md#keys) with `notify = true` |
-| [Browser help](help.md) | This documentation, beside live pages about your installation | `:help`, `flash help show`, `?` in NORMAL |
+| [Browser help](help.md) | Local copy of this manual alongside live key-map, plugin, runtime and log views | `:help`, `flash help show`, `?` in NORMAL |
 
 ## Plugins
 

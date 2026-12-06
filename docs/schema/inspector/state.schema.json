@@ -114,7 +114,6 @@
         "labels",
         "grid",
         "search",
-        "adjusting",
         "pointer",
         "bigram",
         "confirming",
@@ -721,7 +720,6 @@
         "label_order",
         "zone_rows",
         "navigation",
-        "adjust_digits",
         "held_button"
       ],
       "properties": {
@@ -771,13 +769,6 @@
         },
         "navigation": {
           "$ref": "#/definitions/keyboard_navigation"
-        },
-        "adjust_digits": {
-          "type": "string",
-          "enum": [
-            "width",
-            "grid"
-          ]
         },
         "held_button": {
           "description": "The mouse button Flash holds down, if any.",

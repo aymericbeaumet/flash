@@ -11,12 +11,12 @@ twenty releases since January 2025.
 | --- | --- | --- |
 | License, price | Closed; free with naps, or subscription | MIT, free |
 | Platforms | macOS 14.6+ (older builds for Ventura and Monterey) | macOS 13+ |
-| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; Screen Recording only for `:screenshot screen` |
-| Targets | Fuzzy search over the whole UI: windows, Dock, menu bar, status bar; role search; `*` lists all | Labels over the focused window; `--scope=screen` for every app; `mouse dock`, `mouse menubar`, `mouse notifications` |
-| Actions | Click, Ctrl-Return right-click, Fn-Return double-click, modifier clicks, move without clicking, ⌘C copies the target's text | Click, right, double, move, drag, select, words, path, sticky, multi |
+| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
+| Targets | Fuzzy search over the whole UI: windows, Dock, menu bar, status bar; role search; `*` lists all | Labels over the focused window; `--scope=screen` for every app; `--scope=system` for Dock, menu bar and notifications |
+| Actions | Click, Ctrl-Return right-click, Fn-Return double-click, modifier clicks, move without clicking, ⌘C copies the target's text | Click, right, double, move, drag, select, hover-then-rehint, text/word jump (`mouse text`), multi |
 | Integration | Karabiner `WsInputStatus` variable, `wooshy://` URL scheme, distributed notifications | `flash <topic> <action>` CLI, `[mode.apps]` per bundle |
 | Beyond pointing | The Inspector shows which terms reach an element | NORMAL mode, flashlight, status bar, widgets, popups, window placement, plugins |
-| Maintenance | Version 51, October 2026; monthly | 1.0.0, October 2026 |
+| Maintenance | Version 51, October 2026; monthly | 2.0.0, November 2026 |
 
 ## Where Wooshy is stronger
 
@@ -49,7 +49,8 @@ twenty releases since January 2025.
   system actions ([flashlight](../flashlight.md)).
 - `mouse target --copy-text` labels the targets with text and copies the one
   you pick, as Wooshy's ⌘C does; `--copy-url` copies a link's URL, and
-  `mouse target --words --select` selects text between two words.
+  `mouse text --select` selects text between two visible positions (`Space` for
+  word starts).
 - NORMAL's `y` copies immediately.
 
 ## Moving from Wooshy
@@ -57,8 +58,8 @@ twenty releases since January 2025.
 | Wooshy | Flash |
 | --- | --- |
 | Open the input | `["flash", "mouse", "target", "--search"]` in the focused window; `mouse target --scope=screen` labels every app |
-| Dock, menu bar, status bar targets | `mouse dock`, `mouse menubar`; status bar items through `mouse menubar` |
-| Ctrl-Return right-click | `mouse bigram --secondary`, or `cf` in NORMAL |
+| Dock, menu bar, status bar targets | `mouse target --scope=system` (or `Shift-Tab` inside `f`) |
+| Ctrl-Return right-click | `mouse target --secondary`, or `cf` in NORMAL |
 | Shift-Cmd-Return move only | `mouse target --move` |
 | ⌘C yank | `mouse target --copy-text`; `--copy-url` for a link's URL |
 | `wooshy://openTheInput` | `flash mouse target --search` |

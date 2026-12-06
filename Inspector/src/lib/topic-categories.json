@@ -10,6 +10,7 @@
   "controlcenter": "system",
   "cursor": "scroll",
   "desktop": "windows",
+  "dictate": "modes",
   "document": "tabs",
   "events": "other",
   "help": "modes",
@@ -21,7 +22,6 @@
   "logs": "modes",
   "macro": "modes",
   "mappings": "modes",
-  "mark": "tabs",
   "menu": "other",
   "metrics": "other",
   "missioncontrol": "windows",
@@ -40,13 +40,10 @@
   "resource": "tabs",
   "scroll": "scroll",
   "selection": "pointer",
-  "startup": "other",
   "status": "other",
   "tab": "tabs",
   "telemetry": "modes",
-  "tile": "windows",
   "updates": "other",
   "url": "tabs",
-  "window": "windows",
-  "workspace": "windows"
+  "window": "windows"
 }

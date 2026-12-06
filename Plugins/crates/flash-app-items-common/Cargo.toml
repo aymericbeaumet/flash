@@ -1,0 +1,12 @@
+[package]
+name = "flash-app-items-common"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+flash_plugin = { path = "../../sdk/flash-plugin" }
+tokio = { workspace = true, features = ["sync", "time"] }

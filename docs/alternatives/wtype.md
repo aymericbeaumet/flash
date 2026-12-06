@@ -1,15 +1,16 @@
 # Flash and wtype
 
-[wtype](https://github.com/atx/wtype) is "xdotool type for wayland": a
-small C program that types text, Unicode included (`wtype ∇⋅∇ψ = ρ`), and
-presses keys and modifiers (`wtype -M ctrl c -m ctrl`) through the Wayland
-virtual-keyboard protocol, so the compositor must offer that protocol. It
-is MIT, about 560 stars, and v0.5 shipped on 2026-10-20, the first release
+[wtype](https://github.com/atx/wtype) is "xdotool type for wayland": a small C
+program that types text, Unicode included (`wtype ∇⋅∇ψ = ρ`), and presses keys
+and modifiers (`wtype -M ctrl c -m ctrl`) through the Wayland virtual-keyboard
+protocol, so the compositor must offer that protocol.
+
+It is MIT, about 560 stars, and v0.5 shipped on 2026-10-20, the first release
 since v0.4 in January 2022. It is the last step of many Wayland pipelines: an
 emoji picker, a snippet menu or a password menu piping its pick into
-`wtype -`. Linux-only. On a Mac, Flash's pickers type their own picks, and
-its key commands cover the chords; ad hoc text from a script goes through
-the clipboard.
+`wtype -`. Linux-only. On a Mac, Flash's pickers type their own picks, and its
+key commands cover the chords; ad hoc text from a script goes through the
+clipboard.
 
 | | wtype | Flash |
 | --- | --- | --- |

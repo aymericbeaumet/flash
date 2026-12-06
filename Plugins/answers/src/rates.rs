@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
-use flash_plugin::{Context, PollHandle, PollPriority};
+use flash_plugin::{Context, TimerHandle, TimerPriority};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use serde::{Deserialize, Serialize};
@@ -96,7 +96,7 @@ pub(crate) async fn seed_and_refresh(ctx: Context, store: RatesStore) {
         store.replace(cached);
     }
 
-    let handle: Arc<OnceLock<PollHandle>> = Arc::new(OnceLock::new());
+    let handle: Arc<OnceLock<TimerHandle>> = Arc::new(OnceLock::new());
     let slot = Arc::clone(&handle);
     let refresh = move |ctx: Context| {
         let store = store.clone();
@@ -121,7 +121,7 @@ pub(crate) async fn seed_and_refresh(ctx: Context, store: RatesStore) {
 
     // `Low`: a remote pull every six hours (retried every fifteen minutes);
     // nobody waits on the exact second.
-    let registered = ctx.interval(REFRESH_INTERVAL, PollPriority::Low, refresh.clone());
+    let registered = ctx.every(REFRESH_INTERVAL, TimerPriority::Low, refresh.clone());
     drop(handle.set(registered));
     // Network availability must never hold calculator readiness hostage: a
     // first-run `1+1` should work even while the initial ECB request is in
@@ -135,10 +135,10 @@ async fn fetch_rates(ctx: &Context) -> Option<ExchangeRates> {
     // The host performs the request (`host.fetch`): the manifest's
     // `fetch_urls` allowlists exactly the ECB endpoint, so the plugin
     // keeps a fully network-denied sandbox with no curl subprocess.
-    let body = match ctx.fetch(ECB_DAILY_URL).await {
+    let body = match ctx.host().fetch_text(ECB_DAILY_URL).await {
         Ok(body) => body,
         Err(error) => {
-            ctx.log("warn", &format!("[answers] rates fetch failed: {error}"));
+            ctx.warn(format!("[answers] rates fetch failed: {error}"));
             return None;
         }
     };

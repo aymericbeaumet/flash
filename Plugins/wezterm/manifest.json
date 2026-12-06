@@ -1,0 +1,41 @@
+{
+  "id": "wezterm",
+  "name": "WezTerm",
+  "version": "1.0.0",
+  "description": "Hints WezTerm panes and visible terminal links and supplies the letter-search text grid when no tmux client owns the focused window.",
+  "detect": {
+    "any": [
+      {
+        "bundle": "com.github.wez.wezterm"
+      },
+      {
+        "cli": "wezterm"
+      }
+    ]
+  },
+  "sandbox": false,
+  "binary": "flash-plugin-wezterm",
+  "capabilities": [
+    "accessibility"
+  ],
+  "priority": 15,
+  "only_bundle_ids": [
+    "com.github.wez.wezterm"
+  ],
+  "terminal_emulators": [
+    "com.github.wez.wezterm"
+  ],
+  "hints": {
+    "fallback_on_empty": true
+  },
+  "help": {
+    "topics": [
+      {
+        "name": "wezterm",
+        "title": "WezTerm",
+        "summary": "WezTerm pane and link hints plus the letter-search text grid.",
+        "body": "# WezTerm\n\nProvides direct screen-text hints (`f` / `F`) and the letter-search grid (`s`) for WezTerm tabs and split panes via `wezterm cli list` and `wezterm cli get-text --escapes`.\n\nWhen a tmux client is attached inside WezTerm, the `tmux` plugin runs first (priority 20) and handles the window; when no tmux client owns the window, Flash falls through to this plugin (priority 15) and then to Accessibility if `wezterm` is unavailable.\n"
+      }
+    ]
+  }
+}

@@ -1,11 +1,11 @@
 # Browser help
 
-Flash's browser help combines this documentation with the state of the
-running resident. `flash help show` opens its homepage; `:help` (or `:h`) works after
-opening the command line with `:` in NORMAL or `flash mode command`.
-The default NORMAL `?` mapping opens
-the effective mapping table, as does `:mappings`; the [mapping syntax](mappings.md)
-page is `:help mappings`.
+Flash includes a local browser help server that pairs this documentation with
+live views of the running resident. `flash help show` opens its homepage;
+`:help` (or `:h`) works after opening the command line with `:` in NORMAL or
+`flash mode command`. The default NORMAL `?` mapping opens the effective
+mapping table, as does `:mappings`; the [mapping syntax](mappings.md) page is
+`:help mappings`.
 
 `:help <topic>` and `flash help show --topic=<topic>` open `/docs/<topic>`:
 a page of the documentation by its path or one of its aliases (`config`, `grid`,
@@ -20,24 +20,26 @@ may be cut to a unique prefix (`:h plug`), like any other word there
 :help config
 ```
 
-The homepage is one checklist for this Mac. It marks permissions, the config
-file, shortcuts, plugins, and the status bar from the resident's state, and it
-remembers which pages of the documentation this browser has opened. Items in "What
-is missing" open their linked page when they have one; otherwise they jump to
-their checklist step. Plugin manifests add their own guides, listed under
-Plugin guides in the documentation sidebar.
+The homepage is a live setup checklist for the Mac running Flash. It checks
+permissions, the config file, shortcuts, plugins, and the status bar from the
+resident's state. Items in "What is missing" open their linked page when they
+have one; otherwise they jump to their checklist step.
+
+A **Live / Docs** switcher at the top of the single sidebar flips between the
+live views and the full documentation tree. Plugin manifests add their own
+guides under Plugin guides at the bottom of the documentation sidebar.
 
 ## Documentation
 
 Documentation lists every page of the repository's `docs/`,
 in the order `docs/nav.json` gives, bundled with the app so it describes the
 installed version. The same pages are published at
-<https://aymericbeaumet.github.io/flash/>: one source, one renderer. The help
+<https://aymericbeaumet.github.io/flash/>: one source, one renderer. Local help
 serves a page at `/docs/<page>` (`/docs/alternatives/neru`) and the site at
-`/flash/<page>/`, with the same content, sidebar, outline and design. The
-site has no resident behind it, so it ships none of the live pages: there
-they are a note pointing at `?` in NORMAL and `:help`, and the top bar links
-the repository instead of showing the connection.
+`/flash/<page>/`, with the same landing page, single-sidebar navigation,
+outline and design. The published site has no resident behind it, so it serves
+the documentation alone, with a GitHub link in the top bar instead of the live
+connection status.
 
 ## Live reference
 
@@ -59,58 +61,67 @@ of this documentation that covers it.
 
 The browser follows the resident's event stream: Flash pushes a snapshot when
 something it shows changes, never on a timer, and the page derives uptimes
-from the start times it carries. A new stream receives the whole state once;
-every later push is a patch of the sections that changed, so a status bar
-that updates several times a second resends only the bar, and the page
-recomputes only what shows it. The page folds pushes in as they arrive and
-draws them once per frame, so a hidden tab draws nothing until it is shown
-again. The snapshot is built on the resident's
-main thread, so it carries previews and keeps big values behind endpoints:
-a clipboard entry is its kind, id and one-line preview (the text, formatted
-copy and image come from `/api/clipboard/history` and `/api/clipboard/<id>`,
-which the Clipboard page reads on opening), a plugin's status segments are
-bounded previews, and a plugin's commands appear once, in the top-level
-command catalog with the plugin as their source. A change of the status bar,
-a popup or a widget rebuilds only its own sections there. Each snapshot notes itself
-to the main-thread watchdog and logs its cost at `trace` as
-`[latency] inspector_snapshot ms=…`. Plugin CPU time and memory change without an
-event, so they read as of the last whole snapshot; Refresh on the runtime page and
-Resample on a plugin's details ask for a fresh one. Runtime state can include private app or clipboard data;
-see [privacy](privacy.md#local-inspector) before sharing it.
+from the start times it carries.
+
+A new stream receives the whole state once; every later push is a patch of the
+sections that changed, so a status bar that updates several times a second
+resends only the bar, and the page recomputes only what shows it. The page
+folds pushes in as they arrive and draws them once per frame, so a hidden tab
+draws nothing until it is shown again.
+
+The snapshot is built on the resident's main thread, so it carries previews
+and keeps big values behind endpoints: a clipboard entry is its kind, id and
+one-line preview (the text, formatted copy and image come from
+`/api/clipboard/history` and `/api/clipboard/<id>`, which the Clipboard page
+reads on opening), a plugin's status segments are bounded previews, and a
+plugin's commands appear once, in the top-level command catalog with the
+plugin as their source.
+
+A change of the status bar, a popup or a widget rebuilds only its own sections
+there. Each snapshot notes itself to the main-thread watchdog and logs its
+cost at `trace` as `[latency] inspector_snapshot ms=…`.
+
+Plugin CPU time and memory change without an event, so they read as of the
+last whole snapshot; Refresh on the runtime page and Resample on a plugin's
+details ask for a fresh one. Runtime state can include private app or
+clipboard data; see [privacy](privacy.md#local-inspector) before sharing it.
 
 A disconnected browser keeps its last snapshot and never presents it as
 current. The top bar's connection mark turns into a warning icon reading
 Offline, a banner under it says when Flash stopped answering and which
 snapshot is shown, and tells the reader to reopen help with `?` in NORMAL or
 `:help` if Flash quit or restarted. Each live page marks its data Stale with
-the snapshot's time. The stream reconnects by itself: the browser retries a
-dropped stream, the page reopens one it gave up on with backoff up to 30 s,
-and Reconnect now tries at once. Flash sends its state and logs to every new
-stream, and the page also asks for a snapshot after a reconnect, so it
-re-syncs without a reload.
+the snapshot's time.
 
-Requests recover the same way. A failure is classified as offline, timeout,
-an HTTP status or a contract error (a reply the page cannot read). Offline,
-timeout, 5xx, 408 and 429 are retried three times with backoff from 0.5 s;
-a refused request or a contract error is not. After the last try the page
-shows an inline error naming what failed, with a Retry. A clipboard history
-load that stops keeps every entry it loaded, and the older entries an earlier
-load had reached, and resumes from the page that failed rather than from the
-top: on Resume, or by itself once the stream reconnects. The configuration
-editor retries its load on reconnect too, and a failed save keeps its text.
+The stream reconnects by itself: the browser retries a dropped stream, the
+page reopens one it gave up on with backoff up to 30 s, and Reconnect now
+tries at once. Flash sends its state and logs to every new stream, and the
+page also asks for a snapshot after a reconnect, so it re-syncs without a
+reload.
+
+Requests recover the same way. A failure is classified as offline, timeout, an
+HTTP status or a contract error (a reply the page cannot read). Offline,
+timeout, 5xx, 408 and 429 are retried three times with backoff from 0.5 s; a
+refused request or a contract error is not. After the last try the page shows
+an inline error naming what failed, with a Retry.
+
+A clipboard history load that stops keeps every entry it loaded, and the older
+entries an earlier load had reached, and resumes from the page that failed
+rather than from the top: on Resume, or by itself once the stream reconnects.
+The configuration editor retries its load on reconnect too, and a failed save
+keeps its text.
 
 ## Notifications
 
-What the help reports in passing is a toast in the bottom-right corner
-(along the bottom on a narrow screen): copies, the configuration editor's
-Save and Purge defaults, Refresh on the runtime page, and the failures of
-copies and clipboard history actions. A confirmation leaves after five
-seconds, held while the pointer or focus is on it; a failure stays until it
-is dismissed. Configuration diagnostics that appear, change or clear while
-the help is open say so on any page, with Show to read them on the runtime
-page. While pages of the documentation are new or updated since this
-browser last read them, a toast says what their ✨ marks and offers Mark all
-as read; dismissing it holds until the documentation changes again.
+What the help reports in passing is a toast in the bottom-right corner (along
+the bottom on a narrow screen): copies, the configuration editor's Save and
+Purge defaults, Refresh on the runtime page, and the failures of copies and
+clipboard history actions.
+
+A confirmation leaves after five seconds, held while the pointer or focus is
+on it; a failure stays until it is dismissed. Configuration diagnostics that
+appear, change or clear while the help is open say so on any page, with Show
+to read them on the runtime page.
 
 Several toasts stack, the newest nearest the corner. They never take focus:
 their buttons follow the page in Tab order, Escape on one dismisses it, and

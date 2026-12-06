@@ -5,10 +5,12 @@ launcher* launcher": press one shortcut, then a few letters from a tree you
 built, and `o` `m` opens Messages. Its README calls it "a riff on Raycast,
 @mxstbr's multi-key Karabiner setup, and Vim's `<leader>` key". It is MIT
 Swift by Mikkel Malmberg, about 2,300 stars, and 1.17.3 from 23 September 2025
-is its latest release. Since March 2026 the README opens with "Leader Key has
-been surpassed by Tuna", the author's launcher (free with limits, $49 for Pro,
-macOS 15+) with Leader Key built in, and promises that "Leader Key will stay
-free and open source" while his focus moves to Tuna.
+is its latest release.
+
+Since March 2026 the README opens with "Leader Key has been surpassed by
+Tuna", the author's launcher (free with limits, $49 for Pro, macOS 15+) with
+Leader Key built in, and promises that "Leader Key will stay free and open
+source" while his focus moves to Tuna.
 
 Flash's NORMAL mode has the same idea at its centre: `<leader>` and a few
 plain keys. The difference is where the keys go. Leader Key opens a panel

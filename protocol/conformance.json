@@ -1,0 +1,200 @@
+{
+  "$comment": "Language-agnostic wire conformance vectors for Flash Plugin Protocol v1 (16-byte fixed binary header + direct zero-AST binary payloads). Verified bit-for-bit by both Swift and Rust test suites.",
+  "protocol_version": 1,
+  "framing": {
+    "valid": [
+      {
+        "name": "cancel_zero_payload",
+        "kind": "cancel",
+        "call_id": 7,
+        "wire_hex": "00000000000005000700000000000000"
+      },
+      {
+        "name": "reply_unhandled_zero_payload",
+        "kind": "reply_unhandled",
+        "method": "perform",
+        "call_id": 9,
+        "wire_hex": "00000000000003070900000000000000"
+      },
+      {
+        "name": "call_ping",
+        "kind": "call",
+        "method": "ping",
+        "call_id": 2,
+        "wire_hex": "0e0000000000010202000000000000000110270000000000000000000000"
+      },
+      {
+        "name": "reply_ok_ping",
+        "kind": "reply_ok",
+        "method": "ping",
+        "call_id": 2,
+        "wire_hex": "0100000000000202020000000000000001"
+      },
+      {
+        "name": "call_plugin_mount",
+        "kind": "call",
+        "method": "plugin.mount",
+        "call_id": 1,
+        "wire_hex": "360000000000010101000000000000000188130000000000000028000000010000000301010000000f000000726566726573685f7365636f6e6473021e000000000000000000"
+      },
+      {
+        "name": "reply_ok_plugin_mount",
+        "kind": "reply_ok",
+        "method": "plugin.mount",
+        "call_id": 1,
+        "wire_hex": "0e00000000000201010000000000000001010000000500000070726f6265"
+      },
+      {
+        "name": "call_items_query",
+        "kind": "call",
+        "method": "items.query",
+        "call_id": 3,
+        "wire_hex": "2100000000000103030000000000000001320000000000000001040000006b3378390b00000000040000003d322b320101"
+      },
+      {
+        "name": "reply_ok_items_query",
+        "kind": "reply_ok",
+        "method": "items.query",
+        "call_id": 3,
+        "wire_hex": "38000000000002030300000000000000010000000b00000063616c633a726573756c74000100000034010500000032202b2032000001000100000034000102010700000001050000"
+      },
+      {
+        "name": "call_hints_validate",
+        "kind": "call",
+        "method": "hints.validate",
+        "call_id": 4,
+        "wire_hex": "6700000000000106040000000000000001f4010000000000000104000000687630315100000015000000636f6d2e6d69746368656c6c682e67686f73747479d20400000000000000002440000000000000344000000000000089400000000000c082400700000070616e653a2530010000000000000040"
+      },
+      {
+        "name": "reply_ok_hints_validate",
+        "kind": "reply_ok",
+        "method": "hints.validate",
+        "call_id": 4,
+        "wire_hex": "2200000000000206040000000000000001010000000000002840000000000000384000000000000079400000000000c07240"
+      },
+      {
+        "name": "reply_error",
+        "kind": "reply_error",
+        "method": "perform",
+        "call_id": 5,
+        "wire_hex": "0800000000000407050000000000000004000000626f6f6d"
+      },
+      {
+        "name": "state_set_status",
+        "kind": "state_set",
+        "call_id": 0,
+        "wire_hex": "140000000000060000000000000000000101000000030000006370750003000000313225"
+      },
+      {
+        "name": "state_patch_catalog",
+        "kind": "state_patch",
+        "call_id": 0,
+        "wire_hex": "1f0000000000070000000000000000000a00000064656d6f2e6974656d730000000001000000050000006f6c642d31"
+      },
+      {
+        "name": "sub_focus_changed",
+        "kind": "sub",
+        "call_id": 0,
+        "wire_hex": "1d0000000000080000000000000000000100000012000000636f72653a666f6375732e6368616e676564000000"
+      },
+      {
+        "name": "event_clock_minute",
+        "kind": "event",
+        "call_id": 0,
+        "wire_hex": "1a00000000000900000000000000000011000000636f72653a636c6f636b2e6d696e7574650800000000"
+      },
+      {
+        "name": "log_info",
+        "kind": "log",
+        "call_id": 0,
+        "wire_hex": "2100000000000a0000000000000000000305000000726561647901000000010000006b0100000076010400000061316232"
+      }
+    ],
+    "invalid": [
+      {
+        "name": "truncated_header",
+        "wire_hex": "050000000000",
+        "reason": "truncated_header"
+      },
+      {
+        "name": "unknown_flags_nonzero",
+        "wire_hex": "00000000010005000100000000000000",
+        "reason": "unknown_flags"
+      },
+      {
+        "name": "unknown_frame_kind_0",
+        "wire_hex": "00000000000000000000000000000000",
+        "reason": "unknown_frame_kind"
+      },
+      {
+        "name": "unknown_frame_kind_255",
+        "wire_hex": "000000000000ff000000000000000000",
+        "reason": "unknown_frame_kind"
+      },
+      {
+        "name": "oversized_payload_10mib_plus_1",
+        "wire_hex": "0100a000000006000000000000000000",
+        "reason": "oversized_frame"
+      },
+      {
+        "name": "oversized_payload_u32_max",
+        "wire_hex": "ffffffff000006000000000000000000",
+        "reason": "oversized_frame"
+      },
+      {
+        "name": "call_zero_id",
+        "wire_hex": "00000000000001020000000000000000",
+        "reason": "invalid_call_id"
+      },
+      {
+        "name": "call_unknown_method_tag",
+        "wire_hex": "00000000000001c80100000000000000",
+        "reason": "unknown_method_tag"
+      },
+      {
+        "name": "reply_unhandled_nonempty_payload",
+        "wire_hex": "0100000000000307010000000000000000",
+        "reason": "nonempty_payload"
+      },
+      {
+        "name": "cancel_zero_id",
+        "wire_hex": "00000000000005000000000000000000",
+        "reason": "invalid_call_id"
+      },
+      {
+        "name": "cancel_nonzero_method_tag",
+        "wire_hex": "00000000000005020100000000000000",
+        "reason": "invalid_method_tag"
+      },
+      {
+        "name": "cancel_nonempty_payload",
+        "wire_hex": "0100000000000500010000000000000000",
+        "reason": "nonempty_payload"
+      },
+      {
+        "name": "state_set_nonzero_call_id",
+        "wire_hex": "00000000000006000100000000000000",
+        "reason": "invalid_call_id"
+      },
+      {
+        "name": "state_set_nonzero_method_tag",
+        "wire_hex": "00000000000006010000000000000000",
+        "reason": "invalid_method_tag"
+      },
+      {
+        "name": "truncated_payload",
+        "wire_hex": "0a0000000000060000000000000000000102",
+        "reason": "truncated_payload"
+      }
+    ]
+  },
+  "binary_payloads": {
+    "plugin_mount_params_hex": "010000000301010000000f000000726566726573685f7365636f6e6473021e000000000000000000",
+    "plugin_mount_reply_hex": "01010000000500000070726f6265",
+    "items_query_params_hex": "00040000003d322b320101",
+    "items_query_reply_hex": "010000000b00000063616c633a726573756c74000100000034010500000032202b2032000001000100000034000102010700000001050000",
+    "hints_validate_params_hex": "15000000636f6d2e6d69746368656c6c682e67686f73747479d20400000000000000002440000000000000344000000000000089400000000000c082400700000070616e653a2530010000000000000040",
+    "hints_validate_reply_hex": "01010000000000002840000000000000384000000000000079400000000000c07240",
+    "ax_columnar_snapshot_hex": "012a00000001000000010000000000000001000000080000004158427574746f6e0100000001020000004f4b010000000001000000ffffffff01000000010100"
+  }
+}

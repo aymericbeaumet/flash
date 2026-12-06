@@ -1,15 +1,17 @@
 # Flash and Itsycal
 
-[Itsycal](https://www.mowglii.com/itsycal/) is "a tiny calendar for your
-Mac's menu bar": click the date and a month drops down, with your
-Calendar.app events in an agenda beneath it, a button to join a virtual
-meeting, ISO week numbers, and keys for everything, Vim motions and counts
-included (`21L` is three weeks ahead). It can create and delete events, though
-not edit them, and its date and time pattern can stand in for the system
-clock. Mowglii publishes it free under the MIT licence, about 4,000 stars on
-[GitHub](https://github.com/sfsam/Itsycal). It is very much alive: 0.27.0 to
-0.27.3, a visual update for macOS 27, shipped in October 2026 (0.27.3 on the
-13th), and 0.15.15 (September 2026) remains the build for macOS 11 and later.
+[Itsycal](https://www.mowglii.com/itsycal/) is "a tiny calendar for your Mac's
+menu bar": click the date and a month drops down, with your Calendar.app
+events in an agenda beneath it, a button to join a virtual meeting, ISO week
+numbers, and keys for everything, Vim motions and counts included (`21L` is
+three weeks ahead).
+
+It can create and delete events, though not edit them, and its date and time
+pattern can stand in for the system clock. Mowglii publishes it free under the
+MIT licence, about 4,000 stars on [GitHub](https://github.com/sfsam/Itsycal).
+It is very much alive: 0.27.0 to 0.27.3, a visual update for macOS 27, shipped
+in October 2026 (0.27.3 on the 13th), and 0.15.15 (September 2026) remains the
+build for macOS 11 and later.
 
 Flash has no menu-bar calendar to drop down. It shows the next meeting in its
 own bar, a three-month calendar in a text popup, and leaves the agenda and
@@ -109,19 +111,20 @@ run = ["afplay", "/System/Library/Sounds/Tink.aiff"]
 ```
 
 The month view reads no events, so this asks for no permission. Put
-`#{?flash.plugin.calendar.next,#{flash.plugin.calendar.next} · ,}` before the date to show
+`#{?flash.calendar.next,#{flash.calendar.next} · ,}` before the date to show
 the next meeting as well; that is the first read that makes macOS ask whether
 Flash may read your calendars.
 
 ## Using both
 
 Itsycal is the better calendar to look things up in, and Flash the better
-place to keep the next meeting in view, so both is a fine arrangement. With
-Flash's status bar on, the native menu bar auto-hides and Itsycal's date goes
-with it; Itsycal's own shortcut still brings it up (0.15.15 and later), its
-URL scheme does too (`["open", "itsycal://date/now"]` as a Flash mapping), and
-`mouse menubar` puts a hint on its item when the menu bar is revealed. If
-Itsycal replaces your clock, drop the clock from one of the two.
+place to keep the next meeting in view, so both is a fine arrangement.
+
+With Flash's status bar on, the native menu bar auto-hides and Itsycal's date
+goes with it; Itsycal's own shortcut still brings it up (0.15.15 and later),
+its URL scheme does too (`["open", "itsycal://date/now"]` as a Flash mapping),
+and `mouse target --scope=system` puts a hint on its item when the menu bar is
+revealed. If Itsycal replaces your clock, drop the clock from one of the two.
 
 In NORMAL, Flash swallows every key and chord it has not mapped, so
 Itsycal's single keys (H, J, K, L, Space, `#`) and its global shortcut reach

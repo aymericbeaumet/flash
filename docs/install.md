@@ -95,19 +95,22 @@ A download does not put `flash` on your `PATH`; see
 4. **Login and the menu bar.** With
    [`autostart`](config:app.autostart) on (the default), Flash registers
    itself as a login item, listed as Flash under **System Settings → General
-   → Login Items**. The bolt in the menu bar offers About, Open
-   Configuration and Quit; [`menu_bar_icon`](config:app.menu_bar_icon)
-   hides it. There is no Dock icon and no preferences window.
+   → Login Items**. The state-aware bolt in the menu bar reflects live mode,
+   dictation, and health status and opens a dynamic quick-action menu (mode
+   toggles, Flashlight, Dictation, Status Bar, Open/Reload Configuration, Help
+   & Inspector, Doctor, Updates, About, Restart, Quit);
+   [`menu_bar_icon`](config:app.menu_bar_icon) hides it. There is no Dock icon
+   and no preferences window.
 5. **Check.** `flash resident doctor` checks Accessibility, the keyboard
    tap, the code signature and your configuration, and `flash help show`
-   opens the help with this Mac's setup checklist.
+   opens Flash's local browser help with a live setup checklist.
 
 Both settings of step 4 sit under `[app]`, and both are on by default:
 
 ```toml
 [app]
 autostart = true       # start at login; false removes the login item
-menu_bar_icon = true   # the bolt with About, Open Configuration and Quit
+menu_bar_icon = true   # state-aware menu-bar icon and quick-action menu
 ```
 
 ### The `flash` command

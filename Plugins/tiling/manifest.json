@@ -1,0 +1,318 @@
+{
+  "id": "tiling",
+  "name": "Tiling & Workspaces",
+  "version": "1.0.0",
+  "description": "AeroSpace-style tiling window trees, emulated workspaces across monitors, layout persistence, and `tile` / `workspace` commands.",
+  "detect": "opt_in",
+  "binary": "flash-plugin-tiling",
+  "capabilities": [
+    "windows",
+    "app_control"
+  ],
+  "listen": [
+    "core:windows.catalog",
+    "core:windows.focused",
+    "core:windows.removed",
+    "core:windows.drag_settled",
+    "core:windows.rules_changed",
+    "core:screens.changed",
+    "core:apps.terminated",
+    "core:config.changed"
+  ],
+  "emits": [
+    "tiling:workspace.changed"
+  ],
+  "status": [
+    "workspace",
+    "workspaces"
+  ],
+  "settings": {
+    "persist": {
+      "type": "boolean",
+      "default": true,
+      "description": "Save and restore workspace trees and display assignments across restarts."
+    },
+    "layout": {
+      "type": "string",
+      "enum": [
+        "tiles",
+        "accordion"
+      ],
+      "default": "tiles",
+      "description": "Default root container layout for new workspaces."
+    },
+    "orientation": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "horizontal",
+        "vertical"
+      ],
+      "default": "auto",
+      "description": "Default root container orientation (auto follows display aspect ratio)."
+    },
+    "accordion_padding": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "default": 30,
+      "description": "Visible strip width in points for stacked siblings in accordion containers."
+    },
+    "workspaces": {
+      "type": "string_array",
+      "default": [],
+      "description": "Persistent workspace names always listed in order."
+    },
+    "gap_inner": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "default": 0,
+      "description": "Default space in points between adjacent tiled windows."
+    },
+    "gap_inner_horizontal": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "description": "Horizontal space in points between tiled windows (overrides gap_inner)."
+    },
+    "gap_inner_vertical": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "description": "Vertical space in points between tiled windows (overrides gap_inner)."
+    },
+    "gap_outer": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "default": 0,
+      "description": "Default outer margin in points between tiled windows and display edges."
+    },
+    "gap_outer_left": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "description": "Left outer margin in points (overrides gap_outer)."
+    },
+    "gap_outer_right": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "description": "Right outer margin in points (overrides gap_outer)."
+    },
+    "gap_outer_top": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "description": "Top outer margin in points (overrides gap_outer)."
+    },
+    "gap_outer_bottom": {
+      "type": "integer",
+      "min": 0,
+      "max": 200,
+      "description": "Bottom outer margin in points (overrides gap_outer)."
+    },
+    "monitors": {
+      "type": "string_array",
+      "default": [],
+      "description": "Workspace monitor pins as \"<workspace>=<main|secondary|1..N>\" entries."
+    }
+  },
+  "commands": [
+    {
+      "command": "tile",
+      "subcommand": "move",
+      "description": "Move the focused tiled window in a direction in its workspace's tree",
+      "args": [
+        {
+          "name": "direction",
+          "type": "enum",
+          "values": [
+            "left",
+            "right",
+            "up",
+            "down"
+          ],
+          "required": true,
+          "description": "Direction to move the focused window"
+        }
+      ]
+    },
+    {
+      "command": "tile",
+      "subcommand": "swap",
+      "description": "Swap the focused tiled window with its neighbor in a direction",
+      "args": [
+        {
+          "name": "direction",
+          "type": "enum",
+          "values": [
+            "left",
+            "right",
+            "up",
+            "down"
+          ],
+          "required": true,
+          "description": "Direction of the neighbor to swap with"
+        }
+      ]
+    },
+    {
+      "command": "tile",
+      "subcommand": "join",
+      "description": "Put the focused tiled window and its neighbor in a new container",
+      "args": [
+        {
+          "name": "direction",
+          "type": "enum",
+          "values": [
+            "left",
+            "right",
+            "up",
+            "down"
+          ],
+          "required": true,
+          "description": "Direction of the neighbor to join with"
+        }
+      ]
+    },
+    {
+      "command": "tile",
+      "subcommand": "layout",
+      "description": "Set the focused window's container to tiles or accordion, horizontal or vertical",
+      "args": [
+        {
+          "name": "type",
+          "type": "enum",
+          "values": [
+            "tiles",
+            "accordion",
+            "horizontal",
+            "vertical",
+            "toggle"
+          ],
+          "required": true,
+          "description": "Layout or orientation to apply"
+        }
+      ]
+    },
+    {
+      "command": "tile",
+      "subcommand": "resize",
+      "description": "Grow or shrink the focused tiled window by points",
+      "args": [
+        {
+          "name": "dimension",
+          "type": "enum",
+          "values": [
+            "width",
+            "height",
+            "smart"
+          ],
+          "required": true,
+          "description": "Dimension to resize"
+        },
+        {
+          "name": "amount",
+          "type": "integer",
+          "min": -10000,
+          "max": 10000,
+          "required": true,
+          "description": "Delta in points (positive grows, negative shrinks)"
+        }
+      ]
+    },
+    {
+      "command": "tile",
+      "subcommand": "balance",
+      "description": "Give every tiled window of the focused workspace an equal share"
+    },
+    {
+      "command": "tile",
+      "subcommand": "flatten",
+      "description": "Put every tiled window of the focused workspace in one container"
+    },
+    {
+      "command": "tile",
+      "subcommand": "float",
+      "description": "Float the focused window, or tile it again"
+    },
+    {
+      "command": "tile",
+      "subcommand": "fullscreen",
+      "description": "Make the focused tiled window fill its workspace, or end it"
+    },
+    {
+      "command": "workspace",
+      "subcommand": "switch",
+      "description": "Show a workspace and focus it; created on demand",
+      "args": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Workspace name"
+        }
+      ]
+    },
+    {
+      "command": "workspace",
+      "subcommand": "next",
+      "description": "Show the next workspace on the focused display"
+    },
+    {
+      "command": "workspace",
+      "subcommand": "previous",
+      "description": "Show the previous workspace on the focused display"
+    },
+    {
+      "command": "workspace",
+      "subcommand": "back_and_forth",
+      "description": "Show the workspace focused before this one"
+    },
+    {
+      "command": "workspace",
+      "subcommand": "move_window",
+      "description": "Move the focused window to a workspace",
+      "args": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Destination workspace name"
+        }
+      ]
+    },
+    {
+      "command": "workspace",
+      "subcommand": "move_to_monitor",
+      "description": "Show the focused workspace on the next or previous display",
+      "args": [
+        {
+          "name": "direction",
+          "type": "enum",
+          "values": [
+            "next",
+            "previous"
+          ],
+          "required": true,
+          "description": "Display step direction"
+        }
+      ]
+    },
+    {
+      "command": "workspace",
+      "subcommand": "list",
+      "description": "List the workspaces, their windows and displays, the focused one marked"
+    }
+  ],
+  "services": [
+    {
+      "interface": "tiling.v1",
+      "effect": "local_write",
+      "visibility": "public",
+      "description": "Float scratchpad windows, route window move commands, and focus directional tiling neighbors."
+    }
+  ]
+}

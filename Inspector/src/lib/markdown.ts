@@ -1,4 +1,5 @@
 import { Marked, type Token, type Tokens, type TokenizerExtension } from "marked";
+import { linkCodeRuns, resolveInlineCodeLink } from "./code-links.ts";
 import { highlight } from "./highlight.ts";
 import { htmlParts } from "./html-parts.ts";
 import {
@@ -85,8 +86,49 @@ const entities: Record<string, string> = {
   raquo: "»",
 };
 
+export interface Frontmatter {
+  title?: string;
+  description?: string;
+  [key: string]: string | undefined;
+}
+
+/**
+ * Strips an optional leading YAML frontmatter block (`---` … `---`) with
+ * simple `key: value` pairs, unquoting matching single or double quotes.
+ * Leaves plain Markdown (including unclosed fences or thematic breaks) alone.
+ */
+export function parseFrontmatter(markdown: string): { frontmatter: Frontmatter; body: string } {
+  const match = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(markdown);
+  if (!match) return { frontmatter: {}, body: markdown };
+  const raw = match[1];
+  if (raw === undefined || !raw.trim())
+    return { frontmatter: {}, body: markdown.slice(match[0].length) };
+  const frontmatter: Frontmatter = {};
+  let sawEntry = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const entry = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/.exec(trimmed);
+    if (!entry) {
+      if (!sawEntry) return { frontmatter: {}, body: markdown };
+      continue;
+    }
+    sawEntry = true;
+    const value = entry[2].trim();
+    const unquoted =
+      value.length >= 2 && value.startsWith('"') && value.endsWith('"')
+        ? value.slice(1, -1).replace(/\\(["\\])/g, "$1")
+        : value.length >= 2 && value.startsWith("'") && value.endsWith("'")
+          ? value.slice(1, -1).replace(/''/g, "'")
+          : value;
+    if (unquoted) frontmatter[entry[1]] = unquoted;
+  }
+  if (!sawEntry) return { frontmatter: {}, body: markdown };
+  return { frontmatter, body: markdown.slice(match[0].length) };
+}
+
 /** Character references in text, which an HTML renderer would leave to the browser. */
-function decode(text: string): string {
+export function decodeEntities(text: string): string {
   if (!text.includes("&")) return text;
   return text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
     if (name[0] === "#") {
@@ -102,11 +144,66 @@ function decode(text: string): string {
   });
 }
 
+const decode = decodeEntities;
+
 const element = (
   tag: string,
   attrs?: Record<string, string>,
   children: MdNode[] = [],
 ): MdElement => (attrs ? { tag, attrs, children } : { tag, children });
+
+const glueableInlineTags = new Set(["code", "a", "kbd", "em", "strong", "del", "span"]);
+const closingParen = /^\)[\)\].,:;!?…»"'”’]*/;
+const maxGlueLength = 40;
+
+/** Replaces trailing ASCII spaces inside a trailing inline `<code>` with NBSP. */
+function nbspTrailingCode(node: MdElement, inCode = node.tag === "code"): MdElement {
+  const children = node.children;
+  if (!children?.length) return node;
+  const last = children[children.length - 1];
+  if (typeof last === "string") {
+    if (!inCode || !last.endsWith(" ")) return node;
+    const replaced = last.replace(/ +$/, (spaces) => "\u00a0".repeat(spaces.length));
+    return { ...node, children: [...children.slice(0, -1), replaced] };
+  }
+  const updated = nbspTrailingCode(last, inCode || last.tag === "code");
+  return updated === last ? node : { ...node, children: [...children.slice(0, -1), updated] };
+}
+
+/**
+ * Keeps closing parentheses (and trailing sentence punctuation) attached to a
+ * short preceding inline element so lines never wrap immediately before `)`.
+ */
+function glueClosingParens(nodes: MdNode[]): MdNode[] {
+  const out: MdNode[] = [];
+  for (const node of nodes) {
+    const prev = out[out.length - 1];
+    if (
+      typeof node === "string" &&
+      prev &&
+      typeof prev !== "string" &&
+      glueableInlineTags.has(prev.tag)
+    ) {
+      const match = closingParen.exec(node);
+      if (match) {
+        const glued = nbspTrailingCode(prev);
+        const punct = match[0];
+        const rest = node.slice(punct.length);
+        if (textOf([glued]).length <= maxGlueLength) {
+          out[out.length - 1] =
+            glued.tag === "span" && glued.attrs?.class === "nw"
+              ? { ...glued, children: [...(glued.children ?? []), punct] }
+              : element("span", { class: "nw" }, [glued, punct]);
+          if (rest) out.push(rest);
+          continue;
+        }
+        out[out.length - 1] = glued;
+      }
+    }
+    out.push(node);
+  }
+  return out;
+}
 
 function dirname(path: string) {
   const index = path.lastIndexOf("/");
@@ -139,10 +236,24 @@ class Builder {
   /** Same-page anchors, checked once every heading has its id. */
   private anchors: { node: MdElement; link: RenderedLink; anchor: string }[] = [];
   private context: RenderContext;
+  private inLink = false;
+  private inHeading = false;
 
   constructor(context: RenderContext) {
     this.context = context;
   }
+
+  /** Resolves an auto-generated code/key link, dropping pure self-page links and recording valid ones for `checkLinks`. */
+  private resolveAuto = (target: Target): string | undefined => {
+    if (this.context.file === undefined) return undefined;
+    if (target.kind === "page" && !target.anchor && routeOf(this.context.file) === target.path) {
+      return undefined;
+    }
+    const href = this.context.href(target);
+    if (!href) return undefined;
+    this.links.push({ href, target });
+    return href;
+  };
 
   /** Resolves a destination written in the Markdown, or says why it cannot. */
   resolve(raw: string): Target | string {
@@ -240,7 +351,11 @@ class Builder {
         return;
       case "heading": {
         const heading = token as Tokens.Heading;
-        out.push(element(`h${Math.min(6, heading.depth)}`, undefined, this.inline(heading.tokens)));
+        const wasHeading = this.inHeading;
+        this.inHeading = true;
+        const children = this.inline(heading.tokens);
+        this.inHeading = wasHeading;
+        out.push(element(`h${Math.min(6, heading.depth)}`, undefined, children));
         return;
       }
       case "paragraph":
@@ -254,9 +369,13 @@ class Builder {
       case "code": {
         const code = token as Tokens.Code;
         const language = code.lang?.trim().split(/\s+/)[0]?.toLowerCase() || undefined;
-        const runs = highlight(code.text, language).map((run): MdNode =>
-          run.kind ? element("span", { class: `tok-${run.kind}` }, [run.text]) : run.text,
-        );
+        const highlighted = highlight(code.text, language);
+        const runs =
+          this.context.file !== undefined
+            ? linkCodeRuns(highlighted, language, this.resolveAuto)
+            : highlighted.map((run): MdNode =>
+                run.kind ? element("span", { class: `tok-${run.kind}` }, [run.text]) : run.text,
+              );
         out.push(
           element("pre", language ? { "data-language": language } : undefined, [
             element("code", language ? { class: `language-${language}` } : undefined, runs),
@@ -394,17 +513,27 @@ class Builder {
           break;
       }
     }
-    return out;
+    return glueClosingParens(out);
   }
 
   private codespan(text: string): MdNode {
     const code = element("code", undefined, [text]);
+    if (this.inLink || this.inHeading) return code;
     const help = text.match(/^:help\s+([\w-]+)$/i);
-    // The manual links `:help <page>` to that page, on either site. A
-    // plugin's guide also links a topic's own name and `:command`.
+    // The manual links `:help <page>` and recognized config/command tokens to
+    // their docs, on either site. A plugin's guide also links a topic's own
+    // name and `:command`.
     if (this.context.file !== undefined) {
-      const href = help ? this.context.topic?.(help[1].toLowerCase()) : undefined;
-      return href ? element("a", { href }, [code]) : code;
+      const helpHref = help ? this.context.topic?.(help[1].toLowerCase()) : undefined;
+      if (helpHref) return element("a", { href: helpHref }, [code]);
+      const auto = resolveInlineCodeLink(text, this.resolveAuto);
+      if (!auto) return code;
+      const attrs: Record<string, string> = { href: auto.href };
+      if (auto.target.kind === "config") {
+        attrs.target = "_blank";
+        attrs.rel = "noopener noreferrer";
+      }
+      return element("a", attrs, [code]);
     }
     const href =
       this.context.topic?.((help?.[1] ?? text).toLowerCase()) ??
@@ -415,7 +544,10 @@ class Builder {
   }
 
   private link(token: Tokens.Link): MdNode {
+    const wasLink = this.inLink;
+    this.inLink = true;
     const children = this.inline(token.tokens);
+    this.inLink = wasLink;
     const record: RenderedLink = { href: token.href };
     this.links.push(record);
     const resolved = this.resolve(token.href);
@@ -425,13 +557,9 @@ class Builder {
     }
     record.target = resolved;
     const href = this.context.href(resolved);
-    // A live page the site does not have reads as its text.
+    // A live page the site does not have reads cleanly as its text.
     if (href === undefined && resolved.kind === "live")
-      return element(
-        "span",
-        { class: "live-link", title: "A live page of Flash's own help (? in NORMAL or :help)" },
-        children,
-      );
+      return element("span", { class: "live-link" }, children);
     if (href === undefined) {
       record.problem =
         resolved.kind === "config"
@@ -552,7 +680,7 @@ function finish(nodes: MdNode[], builder: Builder): Rendered {
 export function renderUncached(markdown: string, context: RenderContext): Rendered {
   const builder = new Builder(context);
   const nodes: MdNode[] = [];
-  builder.blocks(marked.lexer(markdown), nodes);
+  builder.blocks(marked.lexer(parseFrontmatter(markdown).body), nodes);
   return finish(nodes, builder);
 }
 

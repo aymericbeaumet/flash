@@ -1,21 +1,28 @@
 # Flash and SketchyVim
 
-[SketchyVim](https://github.com/FelixKratz/SketchyVim) "Adds all vim moves
-and modes to macOS text fields". It does so with real Vim rather than a
+> **Quick verdict:** Looking for a maintained SketchyVim alternative for macOS? Since SketchyVim has been quiet since March 2024, **Flash** brings actively maintained, MIT-licensed Vim editing inside engaged text fields (operators `d`/`c`/`y`/`>`/`<`/`gu`/`gU`/`g~`, text objects, counts, registers, `a`/`A`/`I`/`o`/`O`, and `VISUAL` edits via native keys that keep Undo intact) alongside system-wide hints, tabs, windows, and a status bar. Keep **SketchyVim** only if you need a full libvim buffer with `:s/foo/bar/` ex commands, `.` insert replay, or `svimrc` remappings.
+
+[SketchyVim](https://github.com/FelixKratz/SketchyVim) "Adds all vim moves and
+modes to macOS text fields". It does so with real Vim rather than a
 reimplementation: it "turns accessible(!) input fields on macOS into full vim
 buffers" by keeping the focused field in sync with a libvim buffer, so every
-mode, the command line and the remappings in your `svimrc` behave as Vim's
-do. Felix Kratz, who also wrote [SketchyBar](sketchybar.md), publishes it
-under GPL-3.0 as the `svim` formula of his Homebrew tap, run as a background
+mode, the command line and the remappings in your `svimrc` behave as Vim's do.
+
+Felix Kratz, who also wrote [SketchyBar](sketchybar.md), publishes it under
+GPL-3.0 as the `svim` formula of his Homebrew tap, run as a background
 service. It has about 1,000 stars; v1.0.11 came out on 11 February 2024 and
 the last commit is from March 2024.
 
-Flash does the other half: it is Vim for the desktop around the field,
-with Vim's motions inside it in NORMAL to move and select what you copy,
-and hands the field, in INSERT, entirely to the app and to SketchyVim.
-Flash edits no text at all, by design
-([what Flash does not do with text](../vim.md#what-flash-does-not-do-with-text)):
-editing is SketchyVim's.
+Flash covers both the desktop around the field and everyday Vim editing inside
+an **engaged** editable text field (`[mode.text.mappings]`) and
+[VISUAL](../visual-mode.md) (`[mode.visual.mappings]`) — using each app's own
+native keys (Cut/Delete/Backspace/Return plus transient pasteboard loans,
+never writing `AXValue`/`AXSelectedText` directly), so native Undo stays intact
+across AppKit, WebKit, Chromium, and Electron ([Coming from Vim](../vim.md)).
+Terminals (`@terminals: false`), unengaged pages (`x` still closes tabs, `s`
+still jumps to letters, `d`/`c` still double/right-click hints), and IDEs
+declaring `own_text_editing` stay untouched. Or disable `[mode.text]` to hand
+fields exclusively to SketchyVim.
 
 | | SketchyVim | Flash |
 | --- | --- | --- |
@@ -23,24 +30,28 @@ editing is SketchyVim's.
 | Platforms | macOS; the minimum version is not stated | macOS 13+ |
 | Permissions | Accessibility | Accessibility |
 | Where | Accessible text fields, text areas and combo boxes; apps listed in `~/.config/svim/blacklist` are left alone | Every element, window, tab and app on screen |
-| Text editing | Vim itself through libvim: every mode, the command line, your `svimrc` | In a field you engage (click it, `gi`, leave INSERT there) NORMAL has Vim's motions with counts (`w` `b` `e`, `0` `^` `$`, `%`, `{` `}`, `t` `T` `;` `,`, `H` `M` `L`, `zz`), computed from the field's text; `h` `j` `k` `l` and the half pages move the caret with the app's arrows; VISUAL (`v`, `V`) selects with the motions for `y` (copy) and `p` (paste over). No edit: no operator, change, delete or cut. INSERT gives the keyboard to the app |
-| Hooks | `~/.config/svim/svim.sh` runs on every mode or command-line change, with `$MODE` and `$CMDLINE` | `flash status set` puts a value in the bar the moment a hook runs |
+| Text editing | Vim itself through libvim: every mode, the command line, your `svimrc` | Inside an engaged text field: motions (`w`/`W`/`b`/`B`/`e`/`E`/`$`/`0`/`^`/`gg`/`G`/`f`/`F`/`t`/`T`/`%`/`{`/`}`/`(`/`)`/`h`/`j`/`k`/`l`), operator-pending `d`/`c`/`y`/`>`/`<`/`gu`/`gU`/`g~`, doubled lines (`dd`/`cc`/`yy`/`>>`/`<<`), text objects (`iw`/`aw`/`iW`/`aW`, quotes, nested `()`/`[]`/`{}`/`<>`, `is`/`as`, `ip`/`ap`), counts (`2dw`, `3dd`), registers (`"a`–`"z`, `"_`, `"+`, `"0`, `"1`–`"9`), insert placements (`a`/`A`/`I`/`o`/`O`), direct edits (`x`/`X`/`s`/`S`/`C`/`D`/`Y`/`r{char}`/`~`/`J`), and `VISUAL` operators (`d`/`x`/`c`/`s`/`r{char}`/`~`/`u`/`U`/`>`/`<`/`J`/`y`/`p`/`P`). No `.` replay of typed insert text, no blockwise `ctrl+v`, no `:` ex buffer commands |
+| Hooks | `~/.config/svim/svim.sh` runs on every mode or command-line change, with `$MODE` and `$CMDLINE` | `core:mode.changed` via `flash events watch` and event monitors; `flash status set` puts any external hook's value in the bar |
 | Configuration | `svimrc`, `blacklist`, `svim.sh` | One TOML file, live reload, `flash config check` |
 | Maintenance | v1.0.11, February 2024; quiet since | 2.0.0, November 2026 |
 
 ## Where SketchyVim is stronger
 
-- **It is Vim.** Because the field is a libvim buffer, text objects,
-  counts, `.` and the `:` line (`:s/foo/bar/`) are Vim's own, not an
-  approximation, and a `noremap` in `svimrc` works as it does in your
-  editor. Flash's motions in a field are Vim's, checked against Vim 9.1,
-  but they only move the caret and grow a selection that `y` copies and
-  `p` pastes over: Flash deletes, changes and cuts nothing.
+- **It is real libvim.** Because the field is synced to a libvim buffer, `.`
+  replay of typed insert-mode text, blockwise `ctrl+v`, expression/search
+  macros, and the `:` buffer line (`:s/foo/bar/`) are Vim's own, and a
+  `noremap` in `svimrc` works as it does in your editor. Flash edits via AX
+  selection and native app keys, so it keeps native Undo intact without
+  syncing a libvim buffer — trading away `.` insert replay, blockwise visual,
+  and `:s` ex substitutions.
 - **Your Vim configuration carries over**, up to its known limits: the
   README notes that multi-key remaps such as `jk` for Escape are not
   recognized and that comments break `svimrc`.
-- **A hook on every mode change.** `svim.sh` receives the mode and the
-  command line, which is how its author shows them in SketchyBar.
+- **A shell hook with the live ex command line.** `svim.sh` receives `$MODE`
+  and `$CMDLINE` on every change, which is how its author shows them in
+  SketchyBar. Flash emits `core:mode.changed` (`mode` and `previous`) through
+  `flash events watch` and event monitors, though it has no ex command-line
+  hook.
 - **Free, open and small**: one binary and three plain files.
 
 ## Where Flash is stronger
@@ -63,24 +74,30 @@ editing is SketchyVim's.
   with nothing polled ([pushed status values](../commands.md#pushed-status-values)).
 - Registers across apps: `"ay` yanks a selection into register `a`, `"ap`
   pastes it in another app.
-- `mouse target --words --select` selects from one visible word to another
-  with two labels.
+- `mouse text --select` (`Space` for word starts) selects from one visible
+  position to another with two labels.
 - Per-app tables, `[mode.apps."<bundle id>".insert.mappings]`, for chords
   that only make sense where SketchyVim edits.
 
 ## Moving from SketchyVim
 
-Nothing moves; SketchyVim keeps the fields and Flash takes the rest.
+For everyday motions, operators (`d`/`c`/`y`/`>`/`<`/`gu`/`gU`/`g~`), text
+objects, counts, registers, insert placements (`a`/`A`/`I`/`o`/`O` — with
+`o`/`O` refusing Return on single-line inputs), direct edits
+(`x`/`X`/`s`/`S`/`C`/`D`/`Y`/`r{char}`/`~`/`J`), and `VISUAL` editing, Flash
+can replace SketchyVim outright while keeping each app's native Undo working.
+If you still want libvim's `:s` command line or `.` insert replay, run both
+and set `[mode.text] enabled = false`:
 
 | SketchyVim | Flash |
 | --- | --- |
-| Vim inside a text field | Stays SketchyVim's, in Flash's INSERT |
-| Motions in a field | Flash's NORMAL has Vim's too (`w`, `b`, `$`, `%`, `t`), and VISUAL selects with them for `y`, `d`, `c` and `p`; operators on motions and the `:` line stay SketchyVim's |
-| Getting to the field | `f` on it clicks it, `gi` focuses the first one; both keep NORMAL, and `i` types there |
-| Escape to Vim's normal mode | Stays SketchyVim's: Escape reaches the app in INSERT |
+| Everyday motions, operators, text objects, registers | Flash's engaged text mode (`[mode.text.mappings]`) and [VISUAL](../visual-mode.md) (`d`/`x`/`c`/`s`/`r`/`~`/`u`/`U`/`>`/`<`/`J`/`y`/`p`/`P`), via native app keys |
+| `:s/foo/bar/` ex commands, `.` insert replay, blockwise `ctrl+v` | Keep SketchyVim in Flash's INSERT |
+| Getting to the field | `f` on it clicks it, `gi` focuses the first one; `i`/`a`/`A`/`I`/`o`/`O` enter INSERT |
+| Escape to Vim's normal mode | Your Flash chord for NORMAL (or Escape in SketchyVim when running both) |
 | Leaving the field to command the app | Your Flash chord for NORMAL |
 | `svim.sh` driving a SketchyBar item | `svim.sh` calling `flash status set`, shown as `#{flash.source.svim}` |
-| `blacklist` for terminals and editors | Keep it; it only concerns SketchyVim. Flash stays out of terminals and of VS Code, the JetBrains IDEs, Zed and Sublime Text on its own; `[mode.apps."<bundle id>".text] enabled = false` adds an app |
+| `blacklist` for terminals and editors | Keep it if running both. Flash stays out of terminals (`@terminals: false`) and IDEs declaring `own_text_editing` (VS Code, JetBrains, Zed, Sublime Text) on its own; `[mode.apps."<bundle id>".text] enabled = false` adds any other app |
 | Visual selection outside fields | HOLD (⌘⌃H) |
 | Leave every field to SketchyVim | `[mode.text] enabled = false` |
 
@@ -140,3 +157,5 @@ inside it ([engage a field](../normal-mode.md#engage-a-field)).
 [`svim.sh`](https://github.com/FelixKratz/SketchyVim/blob/master/examples/svim.sh),
 source and commit history, and its
 [Homebrew formula](https://github.com/FelixKratz/homebrew-formulae/blob/master/svim.rb).*
+
+**Related alternatives:** [kindaVim](kindavim.md) · [SketchyBar](sketchybar.md) · [Vimium](vimium.md) · [Tridactyl](tridactyl.md) · [Hammerspoon](hammerspoon.md)

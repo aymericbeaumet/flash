@@ -5,10 +5,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use flash_plugin::status::{bytes_iec, percent2, sparkline_padded, sparkline_percent};
+use flash_plugin::status::{StatusValue, bytes_iec, percent2, sparkline_padded, sparkline_percent};
 use flash_plugin::{
-    Color, Context, History, Markup, ObservedCadences, PerformResponse, PollPriority, Preview,
-    Published, StatusValue,
+    Color, Context, History, LogLevel, Markup, ObservedCadences, PerformOutcome, Preview,
+    Published, TimerPriority,
 };
 
 use crate::common::{
@@ -19,13 +19,18 @@ use crate::sys;
 /// The `core:status.observed` prefix of this domain's segments.
 pub(crate) const PREFIX: &str = "memory_";
 /// The published segments, in manifest order.
-pub(crate) const SEGMENTS: [&str; 6] = [
+pub(crate) const SEGMENTS: [&str; 11] = [
     "memory_summary",
     "memory_label",
     "memory_details",
     "memory_percent",
     "memory_history",
     PRESSURE,
+    "memory_free",
+    "memory_wired",
+    "memory_compressed",
+    "swap_used",
+    "swap_total",
 ];
 
 /// The pressure segment: the one a monitor reads with nothing on screen.
@@ -75,11 +80,28 @@ struct Status {
     /// Memory pressure as an integer 0–100; empty, which clears the segment,
     /// when the kernel gave no usable level.
     pressure: String,
+    free: String,
+    wired: String,
+    compressed: String,
+    swap_used: String,
+    swap_total: String,
 }
 
 impl Status {
-    fn segments(&self) -> [(&'static str, StatusValue); 6] {
-        let [summary, label, details, percent, history, pressure] = SEGMENTS;
+    fn segments(&self) -> [(&'static str, StatusValue); 11] {
+        let [
+            summary,
+            label,
+            details,
+            percent,
+            history,
+            pressure,
+            free,
+            wired,
+            compressed,
+            swap_used,
+            swap_total,
+        ] = SEGMENTS;
         [
             (
                 summary,
@@ -90,6 +112,11 @@ impl Status {
             (percent, plain(&self.percent)),
             (history, plain(&self.history)),
             (pressure, plain(&self.pressure)),
+            (free, plain(&self.free)),
+            (wired, plain(&self.wired)),
+            (compressed, plain(&self.compressed)),
+            (swap_used, plain(&self.swap_used)),
+            (swap_total, plain(&self.swap_total)),
         ]
     }
 }
@@ -134,7 +161,7 @@ impl Memory {
         // `High`: a one-second figure on screen; a tenth of a second of
         // slack would make it tick visibly unevenly.
         self.cadences
-            .interval(ctx, REFRESH_INTERVAL, PollPriority::High, move |ctx| {
+            .every(ctx, REFRESH_INTERVAL, TimerPriority::High, move |ctx| {
                 let state = Arc::clone(&state);
                 let gate = Arc::clone(&gate);
                 async move {
@@ -147,7 +174,7 @@ impl Memory {
         // `Low`: a minute-scale reading behind a threshold; any slack is
         // invisible.
         self.pressure_cadences
-            .interval(ctx, PRESSURE_INTERVAL, PollPriority::Low, move |ctx| {
+            .every(ctx, PRESSURE_INTERVAL, TimerPriority::Low, move |ctx| {
                 let state = Arc::clone(&state);
                 let gate = Arc::clone(&gate);
                 async move {
@@ -160,10 +187,10 @@ impl Memory {
     /// prefix removed. The one-second sample carries the pressure too, so
     /// the slow one runs only while the pressure is all that is observed.
     pub(crate) fn observe(&self, ctx: &Context, segments: &[String]) {
-        let (pressure, shown): (Vec<String>, Vec<String>) = segments
-            .iter()
-            .cloned()
-            .partition(|segment| PRESSURE.strip_prefix(PREFIX) == Some(segment));
+        let (pressure, shown): (Vec<String>, Vec<String>) =
+            segments.iter().cloned().partition(|segment| {
+                segment == PRESSURE || PRESSURE.strip_prefix(PREFIX) == Some(segment)
+            });
         let pressure_only: &[String] = if shown.is_empty() { &pressure } else { &[] };
         let shown_armed = self.cadences.observe(&shown);
         let pressure_armed = self.pressure_cadences.observe(pressure_only);
@@ -178,7 +205,7 @@ impl Memory {
 
     /// The details; with no segment shown the last sample is up to a minute
     /// old, or older with nothing observed, so it samples first.
-    pub(crate) async fn show(&self, ctx: &Context) -> PerformResponse {
+    pub(crate) async fn show(&self, ctx: &Context) -> PerformOutcome {
         if !self.cadences.observed() {
             self.refresh(ctx).await;
         }
@@ -205,7 +232,10 @@ async fn refresh_and_publish(
     let Some(_guard) = acquire_collection(gate, policy).await else {
         return;
     };
-    let result = sys::memory_stats().ok().and_then(snapshot_from).ok_or(());
+    let result = sys::memory_stats(ctx)
+        .await
+        .and_then(snapshot_from)
+        .ok_or(());
     {
         let mut state = lock(state);
         match result {
@@ -218,7 +248,7 @@ async fn refresh_and_publish(
                 state.failure_logged = true;
                 drop(state);
                 ctx.log(
-                    "warn",
+                    LogLevel::Warn,
                     "[sysinfo] memory sample unavailable; retaining last good value",
                 );
             }
@@ -248,10 +278,10 @@ fn current_status(state: &Arc<Mutex<MonitorState>>) -> Option<Status> {
     Some(render_status(state.snapshot.as_ref()?, &state.history))
 }
 
-fn details_response(status: Option<Status>) -> PerformResponse {
+fn details_response(status: Option<Status>) -> PerformOutcome {
     status
-        .map(|status| PerformResponse::ok().message(status.preview.render_plain()))
-        .unwrap_or_else(|| PerformResponse::fail("memory information unavailable"))
+        .map(|status| PerformOutcome::ok().message(status.preview.render_plain()))
+        .unwrap_or_else(|| PerformOutcome::fail("memory information unavailable"))
 }
 
 /// Same composition the old `vm_stat` + `sysctl` parser produced, from the
@@ -342,6 +372,11 @@ fn render_status(snapshot: &MemorySnapshot, history: &History<HISTORY_SAMPLES>) 
             .pressure
             .map(|pressure| pressure.to_string())
             .unwrap_or_default(),
+        free: bytes_iec(snapshot.free),
+        wired: bytes_iec(snapshot.wired),
+        compressed: bytes_iec(snapshot.compressed),
+        swap_used: bytes_iec(snapshot.swap_used),
+        swap_total: bytes_iec(snapshot.swap_total),
     }
 }
 
@@ -377,7 +412,40 @@ mod tests {
     fn segments_carry_the_domain_prefix_in_manifest_order() {
         let status = render_status(&snapshot(100, 50), &History::new());
         assert_eq!(status.segments().map(|(name, _)| name), SEGMENTS);
-        assert!(SEGMENTS.iter().all(|name| name.starts_with(PREFIX)));
+        assert!(
+            SEGMENTS
+                .iter()
+                .all(|name| name.starts_with(PREFIX) || name.starts_with("swap_"))
+        );
+    }
+
+    #[test]
+    fn composition_and_swap_segments_format_with_iec_units() {
+        let snapshot = MemorySnapshot {
+            total: 16 * GIB,
+            occupied: 12 * GIB,
+            free: 4 * GIB,
+            wired: 2 * GIB,
+            compressed: GIB / 2,
+            swap_total: 4 * GIB,
+            swap_used: GIB,
+            page_size: 16_384,
+            pressure: None,
+        };
+        let segments = wire(&render_status(&snapshot, &History::new()));
+        assert_eq!(segments["memory_free"], "4.0 GiB");
+        assert_eq!(segments["memory_wired"], "2.0 GiB");
+        assert_eq!(segments["memory_compressed"], "512 MiB");
+        assert_eq!(segments["swap_used"], "1.0 GiB");
+        assert_eq!(segments["swap_total"], "4.0 GiB");
+
+        let zero_swap = wire(&render_status(
+            &self::snapshot(16 * GIB, 16 * GIB),
+            &History::new(),
+        ));
+        assert_eq!(zero_swap["memory_free"], "0 B");
+        assert_eq!(zero_swap["swap_used"], "0 B");
+        assert_eq!(zero_swap["swap_total"], "0 B");
     }
 
     #[test]
@@ -654,13 +722,32 @@ History       ··················▅▆"
     /// The kernel counters this Mac publishes render as a figure at once.
     #[tokio::test]
     async fn a_sample_renders_this_macs_memory() {
-        let mut harness = flash_plugin::testing::Harness::new("sysinfo");
+        let mut harness = flash_plugin::testing::TestHarness::new("sysinfo");
         let memory = Memory::default();
-        memory.refresh(&harness.context()).await;
+        let ctx = harness.context();
+        let task = tokio::spawn(async move {
+            memory.refresh(&ctx).await;
+            memory
+        });
+        let (id, method, params) = harness
+            .next_host_call()
+            .await
+            .expect("host.hardware memory call");
+        assert_eq!(method, flash_plugin::MethodTag::HostHardware);
+        sys::test_support::reply_fake_hardware(&harness, id, &params);
+        let memory = task.await.unwrap();
         let frames = harness.drain_status();
         assert_eq!(frames.len(), 1, "{frames:?}");
-        assert!(frames[0]["memory_label"].ends_with('%'), "{frames:?}");
-        let pressure: u8 = frames[0]["memory_pressure"].parse().expect("an integer");
+        let label = match &frames[0]["memory_label"] {
+            flash_plugin::StatusValue::Text { value } => value.as_str(),
+            other => panic!("expected text status, got {other:?}"),
+        };
+        assert!(label.ends_with('%'), "{frames:?}");
+        let pressure_str = match &frames[0]["memory_pressure"] {
+            flash_plugin::StatusValue::Text { value } => value.as_str(),
+            other => panic!("expected text status, got {other:?}"),
+        };
+        let pressure: u8 = pressure_str.parse().expect("an integer");
         assert!(pressure <= 100, "{frames:?}");
         assert!(memory.summary().is_some());
     }

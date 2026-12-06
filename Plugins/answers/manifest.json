@@ -2,10 +2,9 @@
   "id": "answers",
   "name": "Answers",
   "version": "0.1.0",
-  "description": "Inline flashlight answers: calculator with currency rates, color conversions and time zones",
-  "exec": [
-    "./flash-plugin-answers"
-  ],
+  "description": "Inline flashlight answers: calculator with currency rates, color conversions, time zones and developer tools",
+  "detect": "universal",
+  "binary": "flash-plugin-answers",
   "settings": {
     "target_currencies": {
       "type": "string_array",

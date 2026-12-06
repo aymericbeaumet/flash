@@ -1,10 +1,22 @@
 # Development
 
 The `flash` executable is both the resident app and its CLI. CLI commands
-arrive over the resident's Unix domain socket ([IPC protocol](ipc-protocol.md));
-native mappings dispatch the same command definitions in process. The host owns discovery, overlays and committed mouse
-events. Plugins are managed children communicating through JSON lines on
-stdin and stdout.
+arrive over the resident's Unix domain socket
+([IPC protocol](ipc-protocol.md)), connecting socket-first and pipelining
+`hello` and `request` in one round trip; native mappings dispatch the same
+command definitions in process. The host owns discovery, overlays and
+committed mouse events.
+
+Official executable Rust plugins compile as independent standalone
+zero-`unsafe` binaries (`#[flash_plugin::main]`, embedding verified `FLSHMETA`
+v1 binary metadata and declared with `"binary": "flash-plugin-<id>"` in
+`manifest.json`) running in isolated per-plugin Seatbelt sandboxes (unless
+`"sandbox": false`) over one-shot `AF_UNIX` Protocol v1 binary sockets
+(`FLASH_PLUGIN_SOCK`, authenticated via `LOCAL_PEERPID`), two declarative data
+packs (`defaults`, and `emojis` via `sources[].catalog_file`) load with zero
+child processes, and third-party Rust crates (compiled and `otool -L` audited
+by `RustPluginBuilder`) or prebuilt executables run in isolated per-plugin
+sandboxed processes via `"binary"`.
 
 The maintained contracts:
 
@@ -17,8 +29,9 @@ The maintained contracts:
 - [Plugin performance](plugin-performance.md): subprocess, scheduling and resource guidance.
 - [Contributor guide](https://github.com/aymericbeaumet/flash/blob/main/AGENTS.md): repository constraints and required checks.
 
-The live [runtime](/state), [plugins](/plugins) and [logs](/logs) pages
-describe the installed process; the loopback server also exposes
+Flash's local [browser help](help.md) (`flash help show`) exposes
+[runtime](/state), [plugins](/plugins) and [logs](/logs) views for the running
+process; the loopback server also exposes
 `/api/state`, `/api/logs`, `/api/traces` and the `/api/events` stream
 ([observability](observability.md)), to requests carrying the access token in
 `~/Library/Application Support/Flash/help-token` as
@@ -30,15 +43,16 @@ documents is this documentation.
 ## Build from source
 
 Development is verified on macOS 26 with Xcode 26.6 and mise; the built app
-targets macOS 13+ ([the macOS floor](release.md#the-macos-floor)). mise is
-the single developer environment: the repository's
-`mise.toml` pins Python, Rust with rustfmt, clippy and both macOS targets,
-Node, pnpm, Zig and cargo-about (plus gh for release publication), sets the
-shared environment, and defines every entry point as a task.
-`mise run <task>` runs a task from the repository root with the pinned
-tools first on PATH, whatever the shell's PATH holds, so a different Zig or
-Node installed elsewhere never leaks into a build. `mise tasks ls` lists the
-tasks; arguments follow `--`.
+targets macOS 13+ ([the macOS floor](release.md#the-macos-floor)). mise is the
+single developer environment: the repository's `mise.toml` pins Python, Rust
+with rustfmt, clippy and both macOS targets, Node, pnpm, Zig and cargo-about
+(plus gh for release publication), sets the shared environment, and defines
+every entry point as a task.
+
+`mise run <task>` runs a task from the repository root with the pinned tools
+first on PATH, whatever the shell's PATH holds, so a different Zig or Node
+installed elsewhere never leaks into a build. `mise tasks ls` lists the tasks;
+arguments follow `--`.
 
 Every task works on its own from a fresh checkout: it installs the pinned
 tools it is missing (`mise.toml` turns task auto-install on, even where a
@@ -54,26 +68,30 @@ mise run install:dev
 ```
 
 Commit `mise.lock` alongside tool pin changes. It records versions, download
-URLs and checksums for Apple Silicon, Intel macOS and Linux CI. `mise run
-setup` installs the project tools with `--locked`; CI also requires this
-lockfile. Other tasks use its recorded downloads during automatic installation.
+URLs and checksums for Apple Silicon, Intel macOS and Linux CI.
+`mise run setup` installs the project tools with `--locked`; CI also requires
+this lockfile. Other tasks use its recorded downloads during automatic
+installation.
+
 Refresh it with `mise lock` after changing `mise.toml`. Swift builds require
 `Package.resolved`, Rust builds use `--locked`, and frontend builds use
-`pnpm install --frozen-lockfile`. Xcode and browsers used by GUI fixtures
-and benchmarks are system applications; mise owns the other development tools. CI selects
-Xcode 26.6 explicitly.
+`pnpm install --frozen-lockfile`. Xcode and browsers used by GUI fixtures and
+benchmarks are system applications; mise owns the other development tools. CI
+selects Xcode 26.6 explicitly.
 
-Before the first build: install Xcode (the Swift toolchain and `swift
-format` come from it; Xcode 26.6 is the verified version, older ones are
-untested) and [mise](https://mise.jdx.dev) (2026.11.9 or later, which
-`mise.toml` requires; CI uses 2026.11.12). A task downloads
-the pinned tools (Python, Rust, Node, pnpm, Zig, cargo-about, gh) on first use; the
-first build compiles libghostty-vt from Ghostty's pinned revision with Zig,
-which takes several minutes and keeps a few hundred megabytes of sources and
-per-architecture outputs under `build/ghostty`. Plugin crates build into
-`build/plugin-target`. mise manages tool installations; its Rust backend uses
-rustup's toolchain directory. Build outputs stay in the checkout.
-`mise run setup` installs project tools and builds libghostty-vt ahead of time.
+Before the first build: install Xcode (the Swift toolchain and `swift format`
+come from it; Xcode 26.6 is the verified version, older ones are untested) and
+[mise](https://mise.jdx.dev) (2026.11.9 or later, which `mise.toml` requires;
+CI uses 2026.11.12).
+
+A task downloads the pinned tools (Python, Rust, Node, pnpm, Zig, cargo-about,
+gh) on first use; the first build compiles libghostty-vt from Ghostty's pinned
+revision with Zig, which takes several minutes and keeps a few hundred
+megabytes of sources and per-architecture outputs under `build/ghostty`.
+Plugin crates build into `build/plugin-target`. mise manages tool
+installations; its Rust backend uses rustup's toolchain directory. Build
+outputs stay in the checkout. `mise run setup` installs project tools and
+builds libghostty-vt ahead of time.
 
 The installer builds and signs the app, installs it as
 `/Applications/Flash 🧪.app`, starts the resident process, and walks through
@@ -97,8 +115,8 @@ else.
 | `lint` | `swift format lint --strict` over the same paths | Lint Swift sources |
 | `guardrails` | `Scripts/check-guardrails.sh` | The hard-constraint guardrails, this environment's rules included |
 | `test` | `swift test`, after `build:ghostty` and `build:plugins` | The Swift suite against real plugin binaries; `-- --filter <name>` narrows it |
-| `test:plugins` | `Scripts/test-plugins.sh` | The plugin gate; `-- --lane lint`, `units`, `build` or `all` (the default) |
-| `test:plugin` | `cargo test --workspace --locked` in `Plugins/<id>` | One crate while iterating: `mise run test:plugin terminals` |
+| `test:plugins` | `Scripts/test-plugins.sh` | The plugin gate over the `Plugins/` Cargo workspace; `-- --lane lint`, `units`, `build` or `all` (the default) |
+| `test:plugin` | `cargo test --manifest-path Plugins/Cargo.toml -p <package> --locked` | One workspace package while iterating: `mise run test:plugin flash-plugin-tmux` or `flash_plugin` |
 | `fmt:inspector` | `prettier --write` in `Inspector/` | Format the help UI sources |
 | `lint:inspector` | `prettier --check` and `eslint` in `Inspector/` | Lint the help UI sources |
 | `test:inspector` | `pnpm lint`, `pnpm check` and `node --test *.test.ts` in `Inspector/` | Help UI and docs changes: the unit tests also build the published site and hold it and the committed help page to their size budgets |
@@ -116,7 +134,9 @@ else.
 | `test:log-summary` | `Scripts/test-log-summary.py` | Log summary changes |
 | `build` | `swift build`, after `build:ghostty` | A debug build of the package, with the resident's modules optimized (`optimizedInDebug` in `Package.swift`) |
 | `build:ghostty` | `Scripts/build-ghostty.sh` | libghostty-vt for this Mac; `-- --release` builds it universal |
-| `build:plugins` | `Scripts/build-plugins.sh dev` | Dev plugin binaries, signed with the "Flash Dev" identity once `install:dev` created it, so an unchanged plugin is never republished under the running resident; `-- <id>` builds only that plugin |
+| `build:plugins` | `Scripts/build-plugins.sh dev` | Dev `flash-plugin-probe` and standalone `Plugins/<id>/flash-plugin-<id>` binaries, signed with the "Flash Dev" identity once `install:dev` created it, so an unchanged binary is never republished under the running resident; `-- <id>` builds only that plugin |
+| `build:protocol` | `Scripts/generate-protocol.py` | Regenerate Protocol v1 IR (`protocol/ir.json`) and Swift/Rust zero-AST binary wire bindings from `protocol/v1.json` |
+| `build:emojis` | `Scripts/build-emojis.py` | Compile `Resources/emojis/` tables into the declarative `Plugins/emojis/emojis.json` static catalog |
 | `build:inspector` | `Scripts/build-inspector.sh` | Frontend edits: rebuild the committed `inspector.html` |
 | `build:schema` | `Inspector/scripts/state-types.ts`, then `ConfigSchemaTests`, `HelpRoutesTests` and the command manual and topic table tests with `FLASH_WRITE_SCHEMA=1` | Config key or default changes: rewrite the committed `docs/schema/flash.schema.json`. A new help page: rewrite `Inspector/src/lib/help-routes.json`. A new command, or a changed syntax or summary: rewrite the rows of the command reference in `docs/commands.md`. A new topic, once it has a category in `URLEventHandler.topicsByCategory`: rewrite `Inspector/src/lib/topic-categories.json`. A change to `docs/schema/inspector/state.schema.json`: rewrite the help's snapshot types, `Inspector/src/lib/state.generated.ts` |
 | `build:site` | `Scripts/build-site.sh` | Docs changes: the published documentation and its link check |
@@ -133,10 +153,9 @@ else.
 | `bench:footprint` | `Scripts/measure-footprint.sh` | The resident's CPU, wakeups and memory before and after a change |
 | `bench:cli` | `Scripts/benchmark-cli.py` | The installed `flash` CLI's start-up and its round trip to the running resident over the socket ([performance](performance.md#cli-round-trip)) |
 | `bench:help` | `Scripts/benchmark-help.mjs` | The browser help against the running resident: server replies, then load, navigation, typing and stream cost in headless Chrome ([performance](performance.md#browser-help)). `-- --site` measures a build of the published site instead, with no resident: its weight, first visits, a followed link and a search ([the published site](performance.md#the-published-site)) |
-| `generate:otlp` | `Scripts/generate-otlp.sh`, with the pinned `protoc` | Regenerate `Sources/FlashOTLP` after an OTLP pin change |
 | `update:bangs` | `Scripts/update-bangs.sh` | Refresh the vendored Kagi bang list |
-| `update:emoji-keywords` | `Scripts/update-emoji-keywords.sh` | Refresh the vendored CLDR emoji keywords |
-| `update:plugin-dependency` | `Scripts/update-plugin-dependency.py` | One Rust dependency in every plugin crate that declares it: `-- tokio 1.55.0` sets the requirement and refreshes the locks ([dependency updates](#dependency-updates)) |
+| `update:emoji-keywords` | `Scripts/update-emoji-keywords.sh` | Refresh the vendored Unicode CLDR emoji catalog and keywords |
+| `update:plugin-dependency` | `Scripts/update-plugin-dependency.py` | One Rust dependency across the `Plugins/` workspace: `-- tokio 1.55.0` sets the requirement and refreshes `Plugins/Cargo.lock` ([dependency updates](#dependency-updates)) |
 | `new:plugin` | `Scripts/new-plugin.sh` | Scaffold a bundled Rust plugin |
 | `release:publish` | `Scripts/publish-github-release.sh` | CI only: publish the release and its archive |
 | `release:cask` | `Scripts/update-homebrew-cask.sh` | CI only: update the Homebrew cask |
@@ -145,22 +164,25 @@ else.
 `build/plugin-target`, outside the plugin trees the dev resident watches, and
 quiets pnpm's update notice. `test` sets `FLASH_REQUIRE_PLUGIN_BINARIES=1`, so
 an unbuilt plugin fails the suite instead of skipping it; `test:status-format`
-sets `FLASH_REQUIRE_TMUX_ORACLE=1`. CI also requires the oracle in its Swift
-suite, and sets `MISE_TASK_RUN_AUTO_INSTALL=false` so each job uses exactly
-the tools its `jdx/mise-action` step installs. Every workflow action is
-pinned to a full commit with its release in a comment
+sets `FLASH_REQUIRE_TMUX_ORACLE=1`.
+
+CI also requires the oracle in its Swift suite, and sets
+`MISE_TASK_RUN_AUTO_INSTALL=false` so each job uses exactly the tools its
+`jdx/mise-action` step installs. Every workflow action is pinned to a full
+commit with its release in a comment
 (`uses: actions/checkout@<sha> # v7.0.1`); the guardrails reject a tag or a
 branch.
 
 A test that passes on your Mac and fails in CI usually depends on one of two
 things. GitHub's macOS runners start a job's processes clamped to utility
-quality of service, so the main queue itself reports a utility class, and
-they are several times slower. Reproduce the first with
-`taskpolicy -c utility mise run test`. For the second, wait for an effect
-(`waitUntilTrue`) instead of reading it right after the call that causes it,
-never hand a harness to a queue through an `unowned` capture, and never ask
-about a process by a made-up pid: whichever process holds that pid on the
-runner answers.
+quality of service, so the main queue itself reports a utility class, and they
+are several times slower. Reproduce the first with
+`taskpolicy -c utility mise run test`.
+
+For the second, wait for an effect (`waitUntilTrue`) instead of reading it
+right after the call that causes it, never hand a harness to a queue through
+an `unowned` capture, and never ask about a process by a made-up pid:
+whichever process holds that pid on the runner answers.
 
 ## Dependency updates
 
@@ -168,39 +190,32 @@ Update exact tool pins in `mise.toml`, run `mise lock`, and commit application
 lockfiles with dependency changes. Source-built Ghostty, tmux and its Unicode
 and event libraries use pinned revisions or releases and verified SHA-256
 archives. Ghostty upgrades also require reviewing the linked-license inventory.
-The OTLP generator verifies both its protocol revision and the SwiftProtobuf
-revision from `Package.resolved`.
 
-The plugin crates are hermetic: each has its own manifest and `Cargo.lock`
-and no Cargo workspace above it, so what the crates have in common is a copy
-in each. The plugin gate's `lint` lane fails when the copies disagree, naming
-the crates and the differing values:
+All bundled Rust crates share one Cargo workspace at `Plugins/Cargo.toml` with
+a single committed `Plugins/Cargo.lock` and root `Plugins/clippy.toml`. The
+workspace owns the shared dependency pins (`[workspace.dependencies]`) and the
+two build profiles: `plugin-dev` (`opt-level = 2`, `lto = "thin"`,
+`panic = "abort"`, line-table debuginfo) for fast local development, and
+`release` (`opt-level = "z"`, `lto = true`, `codegen-units = 1`,
+`strip = true`, `panic = "abort"`) for compact universal shipped workers.
 
-- every plugin crate declares the same `[profile.*]` tables (the SDK
-  workspace declares none: a plugin build takes its profiles from the plugin
-  crate);
-- a dependency two crates declare has one version requirement in both, the
-  SDK workspace's crates included, and resolves to one version in both
-  `Cargo.lock` files;
-- every crate declares the SDK path dependency the same way, features
-  included.
+The plugin gate's `lint` lane checks crate agreement across the workspace (no
+per-crate profile overrides or divergent dependency requirements), runs
+`cargo fmt --all --check` and runs `cargo clippy --workspace --all-targets
+--all-features --locked -- -D warnings`.
 
-The features of a registry dependency may differ: each plugin compiles only
-what it uses, such as tokio's `net` in the plugins that open sockets. Change a
-requirement in every crate at once:
+Change a shared Rust dependency requirement across the workspace at once:
 
 ```bash
 mise run update:plugin-dependency -- tokio 1.55.0
 ```
 
-It rewrites the requirement in each manifest that declares the dependency,
-runs `cargo update -p` for it in every crate that changed or that builds a
-changed crate by path, and prints each manifest and lock change. A full
-version is also the version the locks resolve to; a range such as `1.55`
-resolves to the newest match. It refuses a dependency no crate declares or
-one declared by path, restores every file when Cargo rejects the requirement,
-and commits nothing: run the plugin gate on the result. A build profile
-changes by hand, in every plugin crate and in the `new:plugin` scaffold.
+It rewrites the requirement in the workspace and member manifests that declare
+the dependency, updates `Plugins/Cargo.lock`, prints each manifest and lock
+change, restores every file when Cargo rejects the requirement, and commits
+nothing: run `mise run test:plugins` on the result. Standalone third-party
+crates scaffolded by `mise run new:plugin` remain self-contained with their own
+`[workspace]` table and matching `plugin-dev` / `release` profiles.
 
 The inspector currently uses TypeScript 6.0.3. TypeScript 7 uses a native
 compiler and does not expose the JavaScript API required by svelte-check
@@ -228,21 +243,25 @@ the compiler checks the code that names a `@Sendable` closure, an actor or
 `async`, and nothing else. `mise run check:concurrency` builds `flash` under
 `-strict-concurrency=complete` in `build/concurrency` and compares the number
 of diagnostics with `Scripts/concurrency-baseline.txt`, which lists them per
-file. The count only falls: more diagnostics fail the task, and fewer fail it
-until `mise run check:concurrency -- --write` records the gain. It is not
-part of `check`, because it compiles everything from clean, and its CI job
-reports without blocking. The count belongs to one compiler version; record a
-new baseline with the toolchain bump that changes it.
+file.
 
-`swift test` runs on the same desktop as the installed resident, and many tests
-drive real Flash windows that production code orders front. Drawn there, they
-covered the focused app: the resident then found its window with no visible
-region and showed no hints. `Tests/FlashTests/TestWindowHygiene.swift`,
-registered for every run by the `FlashTestsBootstrap` image constructor, makes
-every window the suite orders in fully transparent — WindowServer neither draws
-nor hit-tests it, and Flash ignores it as an occluder and as the window under
-the pointer — and fails any test that leaves a suite window with alpha above
-zero over a display. Keep test windows behind it; do not restore their alpha.
+The count only falls: more diagnostics fail the task, and fewer fail it until
+`mise run check:concurrency -- --write` records the gain. It is not part of
+`check`, because it compiles everything from clean, and its CI job reports
+without blocking. The count belongs to one compiler version; record a new
+baseline with the toolchain bump that changes it.
+
+`swift test` runs on the same desktop as the installed resident, and many
+tests drive real Flash windows that production code orders front. Drawn there,
+they covered the focused app: the resident then found its window with no
+visible region and showed no hints.
+
+`Tests/FlashTests/TestWindowHygiene.swift`, registered for every run by the
+`FlashTestsBootstrap` image constructor, makes every window the suite orders
+in fully transparent — WindowServer neither draws nor hit-tests it, and Flash
+ignores it as an occluder and as the window under the pointer — and fails any
+test that leaves a suite window with alpha above zero over a display. Keep
+test windows behind it; do not restore their alpha.
 
 Browser, native AppKit, and Electron integration suites are available separately:
 
@@ -262,17 +281,20 @@ wide text, and checks both URL copying and a real hint click. Its private link
 handler records the destination without opening a browser; the fixture restores
 the clipboard and removes its own processes. Alacritty must already be installed.
 
-Electron setup installs both the pinned npm package and its binary. The
-native oracle drives the resident through the installed `flash` CLI, over the
-socket; it needs no Automation permission. Its direct clicks wait for fixture
-activation, clear inherited keyboard modifiers, and set an explicit click count.
-The activation gate checks the system's focused AX element PID. Polling
+Electron setup installs both the pinned npm package and its binary. The native
+oracle drives the resident through the installed `flash` CLI, over the socket;
+it needs no Automation permission. Its direct clicks wait for fixture
+activation, clear inherited keyboard modifiers, and set an explicit click
+count. The activation gate checks the system's focused AX element PID.
+
+Polling
 [`NSRunningApplication.isActive`](https://developer.apple.com/documentation/appkit/nsrunningapplication)
-from a blocking sleep loop can keep returning a cached value until the main run
-loop turns. Before probing the status item, the oracle clicks the known search
-field outside the context menu and waits for the fixture's menu-close callback.
-This cleanup is independent of the user's Escape mapping, and the status probe
-starts after native menu tracking ends.
+from a blocking sleep loop can keep returning a cached value until the main
+run loop turns. Before probing the status item, the oracle clicks the known
+search field outside the context menu and waits for the fixture's menu-close
+callback. This cleanup is independent of the user's Escape mapping, and the
+status probe starts after native menu tracking ends.
+
 Menu-bar reveal reaches the exact display edge (Quartz y=0 on the primary),
 then follows the warp with a real mouse-moved event before waiting for an
 onscreen AX frame. A warp alone does not trigger native tracking. Reveal
@@ -291,7 +313,18 @@ mise run test:hints-summary   # parser unit tests
 hotkeys and plugins; `flash config check --file=<path>` validates a config file
 without it.
 
-`swift build` alone does not update the resident app in `/Applications`. CI publishes releases; [release.md](release.md) explains versioning, signing and notarization. The documentation is `docs/`, ordered by `docs/nav.json`: the browser help serves it from the app bundle at `/docs/<page>`, and `mise run build:site` builds the published copy into `build/site` (serve that directory under `/flash/` to preview it). The build fails on a broken link or anchor and on a page missing from the navigation; [browser help internals](help-internals.md#building-the-documentation) covers both copies. See [AGENTS.md](https://github.com/aymericbeaumet/flash/blob/main/AGENTS.md) for the architecture, source contracts, and repository guardrails.
+`swift build` alone does not update the resident app in `/Applications`. CI
+publishes releases; [release.md](release.md) explains versioning, signing and
+notarization. The documentation is `docs/`, ordered by `docs/nav.json`: the
+browser help serves it from the app bundle at `/docs/<page>`, and
+`mise run build:site` builds the published copy into `build/site` (serve that
+directory under `/flash/` to preview it).
+
+The build fails on a broken link or anchor and on a page missing from the
+navigation; [browser help
+internals](help-internals.md#building-the-documentation) covers both copies.
+See [AGENTS.md](https://github.com/aymericbeaumet/flash/blob/main/AGENTS.md)
+for the architecture, source contracts, and repository guardrails.
 
 `mise run test:inspector` also builds the site, and may run beside
 `mise run build:site`: every site build works in its own directory under
@@ -303,9 +336,11 @@ getting-started, tiling and calendar guides and the alternatives pages over
 test requires a page whose snippets bind NORMAL, layer, TEXT, VISUAL or HOLD
 keys to turn them on first: the first such snippet, or an earlier one on the
 page, carries `[mode.all.mappings]` entries running `mode normal`
-(`"cmd+ctrl+["`) and `mode insert` (`"cmd+ctrl+i"`), so a copied snippet
-gives working keys. A reference page that would only repeat the shortcut
-writes `<!-- modes: assumed on -->` on its own line right before that snippet
+(`"cmd+ctrl+["`) and `mode insert` (`"cmd+ctrl+i"`), so a copied snippet gives
+working keys.
+
+A reference page that would only repeat the shortcut writes
+`<!-- modes: assumed on -->` on its own line right before that snippet
 instead; the help and the site render an HTML comment as nothing.
 
 CI also runs `mise run test:ghostty`: a real cold bootstrap inside

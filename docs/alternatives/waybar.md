@@ -1,17 +1,17 @@
 # Flash and Waybar
 
-[Waybar](https://github.com/Alexays/Waybar) is a "Highly customizable
-Wayland bar for Sway and wlroots-based compositors": a JSONC config of
-modules styled with GTK CSS, workspace and window modules for Sway,
-Hyprland, river, niri and others, battery, network, PulseAudio,
-WirePlumber, MPRIS, Bluetooth, a tray, an idle inhibitor, and `custom`
-modules fed by any script, with `return-type: json`, `signal` refreshes and
-`on-click` actions. It is MIT C++, about 12,100 stars, 0.15.0 in February
-2026, with commits in October 2026. It runs on Wayland compositors, none of
-which exists on macOS. Flash's [status bar](../statusbar.md) reads your
-custom modules' JSON as it is, and its plugins cover the built-in modules;
-[SketchyBar](sketchybar.md) is the macOS bar to look at if the styling
-matters most.
+[Waybar](https://github.com/Alexays/Waybar) is a "Highly customizable Wayland
+bar for Sway and wlroots-based compositors": a JSONC config of modules styled
+with GTK CSS, workspace and window modules for Sway, Hyprland, river, niri and
+others, battery, network, PulseAudio, WirePlumber, MPRIS, Bluetooth, a tray,
+an idle inhibitor, and `custom` modules fed by any script, with
+`return-type: json`, `signal` refreshes and `on-click` actions.
+
+It is MIT C++, about 12,100 stars, 0.15.0 in February 2026, with commits in
+October 2026. It runs on Wayland compositors, none of which exists on macOS.
+Flash's [status bar](../statusbar.md) reads your custom modules' JSON as it
+is, and its plugins cover the built-in modules; [SketchyBar](sketchybar.md) is
+the macOS bar to look at if the styling matters most.
 
 | | Waybar | Flash |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ matters most.
   while auto-hiding the native menu bar.
 - **The tray, and compositor modules.** Waybar hosts StatusNotifier items
   and talks to Sway, Hyprland or niri directly. macOS keeps status items in
-  its own menu bar, which Flash cannot embed; `mouse menubar` labels them
+  its own menu bar, which Flash cannot embed; `mouse target --scope=system` labels them
   when the native bar is revealed.
 - **Tooltips, icons and scroll.** `format-icons` by `percentage`, tooltips
   from the JSON, `on-scroll-up` for volume. Flash drops `tooltip`, `class`
@@ -59,7 +59,7 @@ matters most.
 
 ## Flash features you might like
 
-- `#{?flash.plugin.caffeinate.state,AWAKE,}` with a click range on `caffeinate toggle`
+- `#{?flash.caffeinate.state,AWAKE,}` with a click range on `caffeinate toggle`
   is Waybar's `idle_inhibitor`.
 - A text popup with `text = "#{flash.calendar}"` is the clock's calendar
   tooltip, and stays readable in a pager.
@@ -82,9 +82,9 @@ matters most.
 | `"on-click": "…"` | `#[range=user\|updates]…#[norange]`, and `updates = […]` in `[statusbar.click]` |
 | `"format": "{} "` | Text around `#{flash.source.updates}` in the template |
 | `clock` with `"tooltip-format": "<tt>{calendar}</tt>"` | `%H:%M` and a `[popup.calendar]` with `text = "#{flash.calendar}"` |
-| `cpu`, `memory`, `disk`, `battery`, `network` | `#{flash.plugin.sysinfo.cpu_percent}`, `memory_percent`, `disks_percent`, `power_percent`, `network_address` |
-| `sway/workspaces`, `hyprland/workspaces` | `#{flash.workspaces}` with `[tiling]` on |
-| `idle_inhibitor` | `#{flash.plugin.caffeinate.state}` and `caffeinate toggle` |
+| `cpu`, `memory`, `disk`, `battery`, `network` | `#{flash.sysinfo.cpu_percent}`, `memory_percent`, `disks_percent`, `power_percent`, `network_address` |
+| `sway/workspaces`, `hyprland/workspaces` | `#{flash.tiling.workspaces}` with the `tiling` plugin enabled |
+| `idle_inhibitor` | `#{flash.caffeinate.state}` and `caffeinate toggle` |
 | `style.css` `#custom-updates { color: … }` | `#[fg=…]…#[default]` around the value |
 | `tray`, `temperature`, `on-scroll-up` | Not available |
 
@@ -92,10 +92,10 @@ matters most.
 [statusbar]
 enabled = true
 template = """
-#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.workspaces}
+#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.tiling.workspaces}
 #[align=centre]#[shrink]#{flash.focused_app_name}#[noshrink]
 #[align=right]#[range=user|updates]#{flash.source.updates}#[norange]
- · #[range=user|awake]#{?flash.plugin.caffeinate.state,AWAKE,idle}#[norange]
+ · #[range=user|awake]#{?flash.caffeinate.state,AWAKE,idle}#[norange]
  · #[popup=calendar]%a %d %b %H:%M#[nopopup]
 """
 
@@ -113,7 +113,7 @@ text = "#{flash.calendar}"
 ```
 
 The template's newlines are dropped, so each line continues the bar.
-`#{flash.workspaces}` stays empty until [tiling](../tiling.md) is on.
+`#{flash.tiling.workspaces}` stays empty until the [tiling](../tiling.md) plugin is enabled.
 
 *Checked 2026-10-23 against the Waybar [README](https://github.com/Alexays/Waybar),
 its releases and the

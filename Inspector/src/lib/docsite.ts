@@ -52,12 +52,6 @@ export interface ManualPage extends PageEntry {
   /** File under `docs/`. */
   file: string;
   markdown: string;
-  /**
-   * `hashBody` of the page's Markdown, taken by the build: what the reader
-   * compares to tell an updated page, without hashing the manual in the
-   * browser.
-   */
-  hash: string;
 }
 
 /** The manual without its text: the published site's navigation asset. */

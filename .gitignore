@@ -10,14 +10,22 @@ DerivedData/
 *.xcworkspace
 Tests/ElectronFixture/node_modules/
 
-## Rust plugin build output. Plugins are hermetic standalone crates whose
-## committed Cargo.lock lives at Plugins/<id>/Cargo.lock (not ignored); a
-## bare cargo run without CARGO_TARGET_DIR=build/plugin-target creates a
-## watched Plugins/<id>/target/ — keep it out of the index.
+## Rust plugin build output. Official plugins share the single Cargo workspace
+## at Plugins/Cargo.toml with one committed Plugins/Cargo.lock. Keep bare
+## cargo target/ directories and staged dev runner/dylib binaries out of the index.
+Plugins/target/
 Plugins/*/target/
+Plugins/flash-plugin-runner
+Plugins/*/libflash_plugin_*.dylib
 Plugins/*/flash-plugin-*
-# The global gitignore drops *.lock; hermetic plugin crates commit theirs.
-!Plugins/*/Cargo.lock
+!Plugins/sdk/flash-plugin/
+!Plugins/sdk/flash-plugin-macros/
+!Plugins/sdk/flash-plugin-runner/
+Plugins/sdk/probe/flash-plugin-probe
+Plugins/sdk/probe/libflash_plugin_probe.dylib
+Plugins/sdk/probe-dylib/libflash_plugin_probe_dylib.dylib
+# The global gitignore drops *.lock; the plugin workspace commits its Cargo.lock.
+!Plugins/Cargo.lock
 !/mise.lock
 
 ## Python bytecode (interpreted plugins + Scripts tooling)

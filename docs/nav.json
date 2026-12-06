@@ -11,13 +11,14 @@
     "assets/README.md"
   ],
   "nav": [
-    { "title": "Home", "page": "README.md", "aliases": ["overview", "manual", "docs", "reference"] },
+    { "title": "Overview", "page": "README.md", "aliases": ["overview", "home", "manual", "docs", "reference"] },
     {
       "title": "Get started",
       "items": [
         { "title": "Install and update", "page": "install.md", "aliases": ["uninstall", "download"] },
         { "title": "Getting started", "page": "getting-started.md", "aliases": ["start"] },
         { "title": "How Flash works", "page": "concepts.md", "aliases": ["how"] },
+        { "title": "Coming from macOS", "page": "macos.md", "aliases": ["mac"] },
         { "title": "Coming from Vim", "page": "vim.md", "aliases": ["vi"] },
         { "title": "Troubleshooting", "page": "troubleshooting.md", "aliases": ["doctor", "diagnostics"] }
       ]
@@ -41,6 +42,7 @@
       "items": [
         { "title": "Hints", "page": "hints.md", "aliases": ["hint", "mouse"] },
         { "title": "Mouse grid", "page": "mouse-grid.md", "aliases": ["grid", "pointer", "screens"] },
+        { "title": "Dictation", "page": "dictation.md", "aliases": ["dictate", "voice", "stt"] },
         { "title": "flashlight", "page": "flashlight.md" },
         { "title": "Windows", "page": "windows.md" },
         { "title": "Tiling", "page": "tiling.md", "aliases": ["tile", "workspace", "workspaces"] },
@@ -86,6 +88,7 @@
       "title": "Alternatives",
       "items": [
         { "title": "Overview", "page": "alternatives/README.md", "aliases": ["linux"] },
+        { "title": "Comparison table and FAQ", "page": "comparison.md", "aliases": ["faq"] },
         {
           "title": "Hint and pointer tools",
           "items": [
@@ -100,6 +103,16 @@
             { "title": "warpd", "page": "alternatives/warpd.md" },
             { "title": "Neverclick", "page": "alternatives/neverclick.md" },
             { "title": "mousemaster", "page": "alternatives/mousemaster.md" }
+          ]
+        },
+        {
+          "title": "Voice dictation",
+          "items": [
+            { "title": "VoiceInk", "page": "alternatives/voiceink.md" },
+            { "title": "Superwhisper", "page": "alternatives/superwhisper.md" },
+            { "title": "MacWhisper", "page": "alternatives/macwhisper.md" },
+            { "title": "Wispr Flow", "page": "alternatives/wispr-flow.md" },
+            { "title": "whisper.cpp", "page": "alternatives/whisper-cpp.md" }
           ]
         },
         {
@@ -310,8 +323,7 @@
             { "title": "Neverclick-shaped configuration", "page": "examples/neverclick/README.md" },
             { "title": "mousemaster-shaped configuration", "page": "examples/mousemaster/README.md" }
           ]
-        },
-        { "title": "Comparison table and FAQ", "page": "comparison.md", "aliases": ["faq"] }
+        }
       ]
     },
     {

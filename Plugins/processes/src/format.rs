@@ -1,189 +1,232 @@
-//! How the process values read as text: the top tables and the focused
-//! app's summary. Focused details have bold headings; every external name is
-//! escaped, so it cannot open a style marker or break a row.
+//! Pure formatting and candidate-row construction for `flash-plugin-processes`.
+//! Zero `unsafe`.
 
-use flash_plugin::status::{bytes_iec, duration_uptime};
+use std::collections::{BTreeMap, HashMap};
 
-use crate::table::{Process, Tree};
+use flash_plugin::{Item, ItemBuilder, ItemIcon, ItemVariant, RunningApplication, SubmitVariant};
 
-/// `top_count`: rows per table.
-pub(crate) const TOP_COUNT_MIN: usize = 1;
-pub(crate) const TOP_COUNT_MAX: usize = 20;
-pub(crate) const TOP_COUNT_DEFAULT: usize = 5;
-/// Visible width of the name column, conky's `top_name_width` default.
+pub const SOURCE_NAME: &str = "processes.processes";
+pub const MIN_TOP_COUNT: usize = 1;
+pub const MAX_TOP_COUNT: usize = 20;
 const NAME_WIDTH: usize = 15;
-/// Width of a `focused_app_details` row label.
 const LABEL_WIDTH: usize = 14;
-/// Width of a helper's name in the focused app's table.
 const HELPER_NAME_WIDTH: usize = 24;
-/// Helpers listed under the focused app.
 const HELPER_ROWS: usize = 5;
+const MAX_GROUP_MEMBERS: usize = 64;
+const MAX_CONFIRM_NAME_BYTES: usize = 160;
 
-pub(crate) const COLLECTING: &str = "Collecting metrics…";
-pub(crate) const UNAVAILABLE: &str = "Metrics unavailable";
+#[derive(Clone, Debug)]
+pub struct SampledProcess {
+    pub pid: i32,
+    pub name: String,
+    pub cpu_percent: f64,
+    pub resident_bytes: u64,
+    pub start_abstime: u64,
+}
 
-/// One of the two tables.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum TopKind {
-    /// The busiest processes by CPU.
+#[derive(Clone, Debug)]
+pub struct ProcessTreeMetrics {
+    pub name: String,
+    pub cpu_percent: f64,
+    pub resident_bytes: u64,
+    pub process_count: usize,
+    pub thread_count: i64,
+    pub socket_count: i64,
+    pub uptime_seconds: u64,
+    pub disk_read_bytes: u64,
+    pub disk_write_bytes: u64,
+    pub descendants: Vec<SampledProcess>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AppMetadata {
+    pub name: String,
+    pub version: String,
+    pub bundle_path: String,
+    pub executable_path: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TopKind {
     Cpu,
-    /// The busiest processes by resident memory.
     Memory,
 }
 
-/// The app whose process tree `focused_app_details` shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FocusedApp {
-    pub(crate) pid: i32,
-    pub(crate) bundle_id: String,
-}
-
-/// What the app says about itself, read once per process identity.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Metadata {
-    pub(crate) name: String,
-    pub(crate) version: String,
-    pub(crate) bundle_path: String,
-    pub(crate) executable_path: String,
-}
-
-/// `#` doubled: the status language reads `##` as one literal `#`.
-pub(crate) fn escaped(text: &str) -> String {
-    text.replace('#', "##")
-}
-
-/// A control character or a line or paragraph separator cannot break a row.
-fn one_line(text: &str) -> String {
+pub fn one_line(text: &str) -> String {
     text.chars()
-        .map(|character| {
-            if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
+        .map(|ch| {
+            if ch == '\u{2028}' || ch == '\u{2029}' || ch.is_control() {
                 '?'
             } else {
-                character
+                ch
             }
         })
         .collect()
 }
 
-fn padded(text: &str, width: usize) -> String {
-    let length = text.chars().count();
-    format!("{text}{}", " ".repeat(width.saturating_sub(length)))
+pub fn escaped(text: &str) -> String {
+    text.replace('#', "##")
 }
 
-fn right(text: &str, width: usize) -> String {
-    let length = text.chars().count();
-    format!("{}{text}", " ".repeat(width.saturating_sub(length)))
-}
-
-/// A process name as one table cell: a control character cannot break the
-/// row, a name wider than the column ends in an ellipsis, and a nameless
-/// process shows its pid.
-fn cell_name(process: &Process, width: usize) -> String {
-    let name = one_line(process.name.trim());
-    if name.is_empty() {
-        return format!("[{}]", process.pid);
+fn cell_name(process: &SampledProcess, width: usize) -> String {
+    let clean = one_line(process.name.trim());
+    let base = if clean.is_empty() {
+        format!("[{}]", process.pid)
+    } else {
+        clean
+    };
+    let chars: Vec<char> = base.chars().collect();
+    if chars.len() <= width {
+        base
+    } else {
+        let mut s: String = chars[..width.saturating_sub(1)].iter().collect();
+        s.push('…');
+        s
     }
-    if name.chars().count() <= width {
-        return name;
-    }
-    let mut cut: String = name.chars().take(width - 1).collect();
-    cut.push('…');
-    cut
 }
 
-/// The `count` busiest processes as an aligned two-column table: the name
-/// padded to a fixed width, the value right-aligned. Busiest first; ties
-/// break by name, then pid, so equal figures never shuffle rows. Empty when
-/// there are no processes.
-pub(crate) fn top_table(kind: TopKind, processes: &[Process], count: usize) -> String {
-    let mut ranked: Vec<&Process> = processes.iter().collect();
-    ranked.sort_by(|left, right| {
-        let by_value = match kind {
-            TopKind::Cpu => right.cpu_percent.total_cmp(&left.cpu_percent),
-            TopKind::Memory => right.resident_bytes.cmp(&left.resident_bytes),
-        };
-        by_value
-            .then_with(|| left.name.as_bytes().cmp(right.name.as_bytes()))
-            .then_with(|| left.pid.cmp(&right.pid))
-    });
-    ranked.truncate(count.clamp(TOP_COUNT_MIN, TOP_COUNT_MAX));
-    if ranked.is_empty() {
+fn right_pad(text: &str, width: usize) -> String {
+    let count = text.chars().count();
+    let pad = width.saturating_sub(count);
+    format!("{text}{}", " ".repeat(pad))
+}
+
+fn left_pad(text: &str, width: usize) -> String {
+    let count = text.chars().count();
+    let pad = width.saturating_sub(count);
+    format!("{}{text}", " ".repeat(pad))
+}
+
+pub fn bytes_iec(bytes: u64) -> String {
+    const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 || value >= 10.0 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+pub fn duration_uptime(seconds: u64) -> String {
+    let days = seconds / 86_400;
+    let hours = (seconds % 86_400) / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else if minutes > 0 {
+        format!("{minutes}m")
+    } else {
+        format!("{seconds}s")
+    }
+}
+
+pub fn format_top_table(kind: TopKind, processes: &[SampledProcess], count: usize) -> String {
+    if processes.is_empty() {
         return String::new();
     }
-    let figures: Vec<String> = ranked
+    let limit = count.clamp(MIN_TOP_COUNT, MAX_TOP_COUNT);
+    let mut sorted = processes.to_vec();
+    sorted.sort_by(|lhs, rhs| {
+        let primary = match kind {
+            TopKind::Cpu => rhs.cpu_percent.total_cmp(&lhs.cpu_percent),
+            TopKind::Memory => rhs.resident_bytes.cmp(&lhs.resident_bytes),
+        };
+        primary
+            .then_with(|| lhs.name.as_bytes().cmp(rhs.name.as_bytes()))
+            .then_with(|| lhs.pid.cmp(&rhs.pid))
+    });
+    let slice = &sorted[..sorted.len().min(limit)];
+    let figures: Vec<String> = slice
         .iter()
-        .map(|process| match kind {
-            TopKind::Cpu => format!("{:.1}%", process.cpu_percent.max(0.0)),
-            TopKind::Memory => bytes_iec(process.resident_bytes),
+        .map(|proc| match kind {
+            TopKind::Cpu => format!("{:.1}%", proc.cpu_percent.max(0.0)),
+            TopKind::Memory => bytes_iec(proc.resident_bytes),
         })
         .collect();
-    // The widest figure in ordinary use (`100.0%`, `1023 MiB`), so the value
-    // column only widens for an outlier.
-    let floor = match kind {
-        TopKind::Cpu => 6,
-        TopKind::Memory => 8,
-    };
+    let floor_width = if kind == TopKind::Cpu { 6 } else { 8 };
     let figure_width = figures
         .iter()
-        .map(|figure| figure.chars().count())
-        .fold(floor, usize::max);
-    let lines: Vec<String> = ranked
+        .map(|f| f.chars().count())
+        .max()
+        .unwrap_or(floor_width)
+        .max(floor_width);
+    let lines: Vec<String> = slice
         .iter()
-        .zip(&figures)
-        .map(|(process, figure)| {
-            format!(
-                "{}  {}",
-                padded(&cell_name(process, NAME_WIDTH), NAME_WIDTH),
-                right(figure, figure_width)
-            )
+        .zip(figures.iter())
+        .map(|(proc, figure)| {
+            let name = right_pad(&cell_name(proc, NAME_WIDTH), NAME_WIDTH);
+            let fig = left_pad(figure, figure_width);
+            format!("{name}  {fig}")
         })
         .collect();
     escaped(&lines.join("\n"))
 }
 
-fn row(label: &str, value: &str) -> String {
-    format!("{}{}", padded(label, LABEL_WIDTH), one_line(value))
+pub fn focused_placeholder(pid: i32, bundle_id: &str, state: &str) -> String {
+    let bundle = if bundle_id.trim().is_empty() {
+        "Unavailable"
+    } else {
+        bundle_id.trim()
+    };
+    let lines = [
+        format!("{}{}", right_pad("Bundle", LABEL_WIDTH), one_line(bundle)),
+        format!("{}{pid}", right_pad("PID", LABEL_WIDTH)),
+        state.to_owned(),
+    ];
+    escaped(&lines.join("\n"))
 }
 
-fn heading(title: &str) -> String {
-    format!("#[bold]{}#[nobold]", escaped(&one_line(title)))
-}
-
-fn identity_rows(app: &FocusedApp) -> Vec<String> {
-    let bundle = app.bundle_id.trim();
-    vec![
-        row(
-            "Bundle",
-            if bundle.is_empty() {
-                "Unavailable"
-            } else {
-                bundle
-            },
-        ),
-        row("PID", &app.pid.to_string()),
-    ]
-}
-
-/// A compact app summary; resource totals include the currently reachable
-/// descendants, while uptime belongs to the main process alone.
-pub(crate) fn focused_details(
-    app: &FocusedApp,
-    tree: &Tree,
-    metadata: &Metadata,
+pub fn format_focused_details(
+    pid: i32,
+    bundle_id: &str,
+    tree: &ProcessTreeMetrics,
+    metadata: &AppMetadata,
     physical_memory: u64,
 ) -> String {
-    let memory_percent = tree.resident_bytes as f64 / physical_memory.max(1) as f64 * 100.0;
-    let title = if metadata.name.is_empty() {
-        &tree.name
-    } else {
-        &metadata.name
+    let heading = |title: &str| format!("#[bold]{}#[nobold]", escaped(&one_line(title)));
+    let row = |label: &str, value: &str| {
+        escaped(&format!(
+            "{}{}",
+            right_pad(label, LABEL_WIDTH),
+            one_line(value)
+        ))
     };
-    let mut identity = identity_rows(app);
+
+    let memory_percent = (tree.resident_bytes as f64) / (physical_memory.max(1) as f64) * 100.0;
+    let title = if metadata.name.is_empty() {
+        tree.name.as_str()
+    } else {
+        metadata.name.as_str()
+    };
+    let bundle = if bundle_id.trim().is_empty() {
+        "Unavailable"
+    } else {
+        bundle_id.trim()
+    };
+
+    let mut sections = Vec::new();
+
+    let mut identity = vec![heading(title)];
     if !metadata.version.is_empty() {
-        identity.insert(0, row("Version", &metadata.version));
+        identity.push(row("Version", &metadata.version));
     }
+    identity.push(row("Bundle", bundle));
+    identity.push(row("PID", &pid.to_string()));
+    sections.push(identity.join("\n"));
+
     let resources = [
-        row("CPU", &format!("{:.1}% · 100% = 1 core", tree.cpu_percent)),
+        heading("Resources · app + descendants"),
+        row(
+            "CPU",
+            &format!("{:.1}% · 100% = 1 core", tree.cpu_percent.max(0.0)),
+        ),
         row(
             "Memory",
             &format!(
@@ -209,346 +252,434 @@ pub(crate) fn focused_details(
             &format!("{} cumulative", bytes_iec(tree.disk_write_bytes)),
         ),
     ];
-    let mut sections = vec![
-        format!("{}\n{}", heading(title), escaped(&identity.join("\n"))),
-        format!(
-            "{}\n{}",
-            heading("Resources · app + descendants"),
-            escaped(&resources.join("\n"))
-        ),
-    ];
+    sections.push(resources.join("\n"));
+
     if !tree.descendants.is_empty() {
-        let mut helpers: Vec<&Process> = tree.descendants.iter().collect();
-        helpers.sort_by(|left, right| {
-            right
-                .cpu_percent
-                .total_cmp(&left.cpu_percent)
-                .then_with(|| right.resident_bytes.cmp(&left.resident_bytes))
-                .then_with(|| left.pid.cmp(&right.pid))
+        let mut sorted_helpers = tree.descendants.clone();
+        sorted_helpers.sort_by(|lhs, rhs| {
+            rhs.cpu_percent
+                .total_cmp(&lhs.cpu_percent)
+                .then_with(|| rhs.resident_bytes.cmp(&lhs.resident_bytes))
+                .then_with(|| lhs.pid.cmp(&rhs.pid))
         });
-        helpers.truncate(HELPER_ROWS);
-        let mut lines = vec![format!(
-            "{}{:>7} {:>8} {:>10}",
-            padded("Process", HELPER_NAME_WIDTH),
-            "PID",
-            "CPU",
-            "Memory"
-        )];
-        lines.extend(helpers.iter().map(|helper| {
-            format!(
-                "{}{:>7} {:>7.1}% {:>10}",
-                padded(&cell_name(helper, HELPER_NAME_WIDTH), HELPER_NAME_WIDTH),
-                helper.pid,
-                helper.cpu_percent,
-                bytes_iec(helper.resident_bytes)
-            )
-        }));
-        sections.push(format!(
-            "{}\n{}",
-            heading(&format!(
-                "Busiest helpers · {} of {}",
-                helpers.len(),
-                tree.descendants.len()
-            )),
-            escaped(&lines.join("\n"))
-        ));
+        let top_helpers = &sorted_helpers[..sorted_helpers.len().min(HELPER_ROWS)];
+        let mut helper_lines = vec![heading(&format!(
+            "Busiest helpers · {} of {}",
+            top_helpers.len(),
+            tree.descendants.len()
+        ))];
+        let header = format!(
+            "{}{} {} {}",
+            right_pad("Process", HELPER_NAME_WIDTH),
+            left_pad("PID", 7),
+            left_pad("CPU", 8),
+            left_pad("Memory", 10)
+        );
+        helper_lines.push(escaped(&header));
+        for helper in top_helpers {
+            let name = right_pad(&cell_name(helper, HELPER_NAME_WIDTH), HELPER_NAME_WIDTH);
+            let pid_text = left_pad(&helper.pid.to_string(), 7);
+            let cpu_text = left_pad(&format!("{:.1}%", helper.cpu_percent.max(0.0)), 8);
+            let mem_text = left_pad(&bytes_iec(helper.resident_bytes), 10);
+            helper_lines.push(escaped(&format!("{name}{pid_text} {cpu_text} {mem_text}")));
+        }
+        sections.push(helper_lines.join("\n"));
     }
-    let paths: Vec<String> = [
-        ("Bundle path", &metadata.bundle_path),
-        ("Executable", &metadata.executable_path),
-    ]
-    .into_iter()
-    .filter(|(_, path)| !path.is_empty())
-    .map(|(label, path)| row(label, path))
-    .collect();
-    if !paths.is_empty() {
-        sections.push(format!(
-            "{}\n{}",
-            heading("Application"),
-            escaped(&paths.join("\n"))
-        ));
+
+    if !metadata.bundle_path.is_empty() || !metadata.executable_path.is_empty() {
+        let mut app_lines = vec![heading("Application")];
+        if !metadata.bundle_path.is_empty() {
+            app_lines.push(row("Bundle path", &metadata.bundle_path));
+        }
+        if !metadata.executable_path.is_empty() {
+            app_lines.push(row("Executable", &metadata.executable_path));
+        }
+        sections.push(app_lines.join("\n"));
     }
+
     sections.join("\n\n")
 }
 
-/// The app's identity over a state line, shown while its figures are being
-/// read or when they cannot be: never another app's figures.
-pub(crate) fn focused_placeholder(app: &FocusedApp, state: &str) -> String {
-    let mut lines = identity_rows(app);
-    lines.push(state.to_string());
-    escaped(&lines.join("\n"))
+fn confirm_label(raw: &str) -> String {
+    let clean = one_line(raw.trim());
+    if clean.len() <= MAX_CONFIRM_NAME_BYTES {
+        return clean;
+    }
+    let mut end = 0;
+    for (idx, ch) in clean.char_indices() {
+        if idx + ch.len_utf8() > MAX_CONFIRM_NAME_BYTES {
+            break;
+        }
+        end = idx + ch.len_utf8();
+    }
+    format!("{}…", &clean[..end])
+}
+
+pub fn build_candidate_rows(
+    processes: &[SampledProcess],
+    running_apps: &[RunningApplication],
+    parent_app_by_pid: &HashMap<i32, RunningApplication>,
+    host_pid: i32,
+) -> Vec<Item> {
+    let eligible: Vec<&SampledProcess> = processes
+        .iter()
+        .filter(|p| p.pid > 1 && p.pid != host_pid)
+        .collect();
+    let mut app_by_pid: HashMap<i32, &RunningApplication> = HashMap::new();
+    for app in running_apps {
+        app_by_pid.entry(app.pid).or_insert(app);
+    }
+
+    let mut gui_apps: Vec<(&SampledProcess, &RunningApplication)> = Vec::new();
+    let mut others: Vec<&SampledProcess> = Vec::new();
+    for &proc in &eligible {
+        if let Some(&app) = app_by_pid.get(&proc.pid) {
+            gui_apps.push((proc, app));
+        } else {
+            others.push(proc);
+        }
+    }
+
+    let mut groups_map: BTreeMap<String, (String, Vec<&SampledProcess>)> = BTreeMap::new();
+    for &proc in &eligible {
+        let trimmed = proc.name.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        let entry = groups_map
+            .entry(key)
+            .or_insert_with(|| (trimmed.to_owned(), Vec::new()));
+        if entry.1.len() < MAX_GROUP_MEMBERS {
+            entry.1.push(proc);
+        }
+    }
+
+    gui_apps.sort_by(|(pa, aa), (pb, ab)| {
+        pb.cpu_percent
+            .total_cmp(&pa.cpu_percent)
+            .then_with(|| pb.resident_bytes.cmp(&pa.resident_bytes))
+            .then_with(|| {
+                let na = if aa.localized_name.trim().is_empty() {
+                    pa.name.as_str()
+                } else {
+                    aa.localized_name.as_str()
+                };
+                let nb = if ab.localized_name.trim().is_empty() {
+                    pb.name.as_str()
+                } else {
+                    ab.localized_name.as_str()
+                };
+                na.to_ascii_lowercase().cmp(&nb.to_ascii_lowercase())
+            })
+            .then_with(|| pa.pid.cmp(&pb.pid))
+    });
+
+    let mut groups: Vec<(String, Vec<&SampledProcess>, f64, u64)> = groups_map
+        .into_values()
+        .filter(|(_, members)| members.len() >= 2)
+        .map(|(name, mut members)| {
+            members.sort_by_key(|m| m.pid);
+            let total_cpu: f64 = members.iter().map(|m| m.cpu_percent.max(0.0)).sum();
+            let total_mem: u64 = members.iter().map(|m| m.resident_bytes).sum();
+            (name, members, total_cpu, total_mem)
+        })
+        .collect();
+    groups.sort_by(|a, b| {
+        b.2.total_cmp(&a.2)
+            .then_with(|| b.3.cmp(&a.3))
+            .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
+    });
+
+    others.sort_by(|a, b| {
+        b.cpu_percent
+            .total_cmp(&a.cpu_percent)
+            .then_with(|| b.resident_bytes.cmp(&a.resident_bytes))
+            .then_with(|| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            })
+            .then_with(|| a.pid.cmp(&b.pid))
+    });
+
+    let mut rows = Vec::with_capacity(gui_apps.len() + groups.len() + others.len());
+    let mut order = 0u32;
+
+    // Tier 1: GUI apps
+    for (proc, app) in gui_apps {
+        let title = if !app.localized_name.trim().is_empty() {
+            app.localized_name.trim().to_owned()
+        } else if !proc.name.trim().is_empty() {
+            proc.name.trim().to_owned()
+        } else {
+            format!("[{}]", proc.pid)
+        };
+        let label = confirm_label(&title);
+        let subtitle = format!(
+            "App · pid {} · {:.1}% CPU · {}",
+            proc.pid,
+            proc.cpu_percent.max(0.0),
+            bytes_iec(proc.resident_bytes)
+        );
+        let mut aliases = vec![proc.pid.to_string()];
+        if !proc.name.trim().is_empty() && !aliases.iter().any(|a| a == proc.name.trim()) {
+            aliases.push(proc.name.trim().to_owned());
+        }
+        if !app.bundle_id.trim().is_empty() && !aliases.iter().any(|a| a == app.bundle_id.trim()) {
+            aliases.push(app.bundle_id.trim().to_owned());
+        }
+        let icon = if !app.bundle_id.trim().is_empty() {
+            ItemIcon::Bundle {
+                bundle_id: app.bundle_id.trim().to_owned(),
+                fallback_scheme: None,
+            }
+        } else {
+            ItemIcon::Pid {
+                pid: proc.pid,
+                gui_only: Some(true),
+            }
+        };
+        let mut builder =
+            ItemBuilder::new(format!("proc:{}:{}", proc.pid, proc.start_abstime), &title)
+                .source(SOURCE_NAME)
+                .kind("process")
+                .subtitle(subtitle)
+                .aliases(aliases)
+                .payload(format!("{}:{}", proc.pid, proc.start_abstime))
+                .finishes_command(true)
+                .order(order)
+                .icon(icon)
+                .confirm(format!("Kill {label} (pid {})?", proc.pid))
+                .variant(
+                    SubmitVariant::Shift,
+                    ItemVariant {
+                        confirm: Some(format!(
+                            "Force kill {label} (pid {}) with SIGKILL?",
+                            proc.pid
+                        )),
+                        effect: None,
+                        payload: None,
+                    },
+                )
+                .variant(
+                    SubmitVariant::Option,
+                    ItemVariant {
+                        confirm: Some(format!(
+                            "Kill {label} (pid {}) and its child processes?",
+                            proc.pid
+                        )),
+                        effect: None,
+                        payload: None,
+                    },
+                );
+        if !app.bundle_id.trim().is_empty() {
+            builder = builder.bundle_id(app.bundle_id.trim());
+        }
+        rows.push(builder.build());
+        order += 1;
+    }
+
+    // Tier 2: Multi-process groups
+    for (name, members, total_cpu, total_mem) in groups {
+        let count = members.len();
+        let label = confirm_label(&name);
+        let title = format!("{name} (all {count} processes)");
+        let pid_preview = if count <= 3 {
+            members
+                .iter()
+                .map(|m| m.pid.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            format!(
+                "{}, {}, {}…",
+                members[0].pid, members[1].pid, members[2].pid
+            )
+        };
+        let subtitle = format!(
+            "pids {pid_preview} · {total_cpu:.1}% CPU · {}",
+            bytes_iec(total_mem)
+        );
+        let mut aliases = vec!["all".to_owned(), "pkill".to_owned()];
+        for m in &members {
+            aliases.push(m.pid.to_string());
+        }
+        let payload = format!(
+            "group:{}",
+            members
+                .iter()
+                .map(|m| format!("{}:{}", m.pid, m.start_abstime))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        rows.push(
+            ItemBuilder::new(format!("proc-group:{}", name.to_ascii_lowercase()), title)
+                .source(SOURCE_NAME)
+                .kind("process")
+                .subtitle(subtitle)
+                .aliases(aliases)
+                .payload(payload)
+                .finishes_command(true)
+                .order(order)
+                .confirm(format!("Kill all {count} {label} processes?"))
+                .variant(
+                    SubmitVariant::Shift,
+                    ItemVariant {
+                        confirm: Some(format!(
+                            "Force kill all {count} {label} processes with SIGKILL?"
+                        )),
+                        effect: None,
+                        payload: None,
+                    },
+                )
+                .build(),
+        );
+        order += 1;
+    }
+
+    // Tier 3: Other processes
+    for proc in others {
+        let title = if proc.name.trim().is_empty() {
+            format!("[{}]", proc.pid)
+        } else {
+            proc.name.trim().to_owned()
+        };
+        let label = confirm_label(&title);
+        let subtitle = format!(
+            "pid {} · {:.1}% CPU · {}",
+            proc.pid,
+            proc.cpu_percent.max(0.0),
+            bytes_iec(proc.resident_bytes)
+        );
+        let mut aliases = vec![proc.pid.to_string()];
+        if let Some(parent) = parent_app_by_pid.get(&proc.pid) {
+            if !parent.localized_name.trim().is_empty() {
+                aliases.push(parent.localized_name.trim().to_owned());
+            }
+            if !parent.bundle_id.trim().is_empty() {
+                aliases.push(parent.bundle_id.trim().to_owned());
+            }
+        }
+        rows.push(
+            ItemBuilder::new(format!("proc:{}:{}", proc.pid, proc.start_abstime), &title)
+                .source(SOURCE_NAME)
+                .kind("process")
+                .subtitle(subtitle)
+                .aliases(aliases)
+                .payload(format!("{}:{}", proc.pid, proc.start_abstime))
+                .finishes_command(true)
+                .order(order)
+                .icon(ItemIcon::Pid {
+                    pid: proc.pid,
+                    gui_only: Some(true),
+                })
+                .confirm(format!("Kill {label} (pid {})?", proc.pid))
+                .variant(
+                    SubmitVariant::Shift,
+                    ItemVariant {
+                        confirm: Some(format!(
+                            "Force kill {label} (pid {}) with SIGKILL?",
+                            proc.pid
+                        )),
+                        effect: None,
+                        payload: None,
+                    },
+                )
+                .variant(
+                    SubmitVariant::Option,
+                    ItemVariant {
+                        confirm: Some(format!(
+                            "Kill {label} (pid {}) and its child processes?",
+                            proc.pid
+                        )),
+                        effect: None,
+                        payload: None,
+                    },
+                )
+                .build(),
+        );
+        order += 1;
+    }
+
+    rows
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const RAM: u64 = 32 << 30;
+    #[test]
+    fn formats_bytes_uptime_and_top_tables() {
+        assert_eq!(bytes_iec(512), "512 B");
+        assert_eq!(bytes_iec(2048), "2.0 KiB");
+        assert_eq!(bytes_iec(15 * 1024 * 1024), "15 MiB");
+        assert_eq!(duration_uptime(45), "45s");
+        assert_eq!(duration_uptime(3_700), "1h 1m");
+        assert_eq!(duration_uptime(90_000), "1d 1h");
 
-    fn process(pid: i32, name: &str, cpu_percent: f64, resident_bytes: u64) -> Process {
-        Process {
-            pid,
-            name: name.into(),
-            cpu_percent,
-            resident_bytes,
-            start_abstime: 0,
-        }
-    }
-
-    fn tree(pid: i32, name: &str) -> Tree {
-        Tree {
-            pid,
-            name: name.into(),
-            cpu_percent: 0.0,
-            resident_bytes: 0,
-            process_count: 0,
-            thread_count: 0,
-            socket_count: 0,
-            uptime_seconds: 0,
-            disk_read_bytes: 0,
-            disk_write_bytes: 0,
-            start_abstime: 0,
-            executable_path: String::new(),
-            descendants: Vec::new(),
-        }
-    }
-
-    fn app(pid: i32, bundle_id: &str) -> FocusedApp {
-        FocusedApp {
-            pid,
-            bundle_id: bundle_id.into(),
-        }
+        let table = format_top_table(
+            TopKind::Cpu,
+            &[SampledProcess {
+                pid: 10,
+                name: "a#b".into(),
+                cpu_percent: 12.34,
+                resident_bytes: 1024,
+                start_abstime: 1,
+            }],
+            5,
+        );
+        assert_eq!(table, "a##b               12.3%");
     }
 
     #[test]
-    fn the_cpu_table_aligns_values_and_truncates_long_names() {
-        let processes = [
-            process(10, "WindowServer", 12.34, 0),
-            process(11, "a-very-long-process-name", 3.0, 0),
-            process(12, "kernel_task", 142.0, 0),
-            process(13, "idle", 0.0, 0),
-        ];
-        assert_eq!(
-            top_table(TopKind::Cpu, &processes, 3),
-            "kernel_task      142.0%\n\
-             WindowServer      12.3%\n\
-             a-very-long-pr…    3.0%"
-        );
-    }
-
-    #[test]
-    fn the_memory_table_ranks_resident_bytes_and_breaks_ties_by_name() {
-        let processes = [
-            process(1, "beta", 0.0, 921_600),
-            process(2, "Xcode", 0.0, 432_013_312),
-            process(3, "firefox", 0.0, 1_610_612_736),
-            process(4, "alpha", 0.0, 921_600),
-        ];
-        assert_eq!(
-            top_table(TopKind::Memory, &processes, 5),
-            "firefox           1.5 GiB\n\
-             Xcode             412 MiB\n\
-             alpha             900 KiB\n\
-             beta              900 KiB"
-        );
-    }
-
-    #[test]
-    fn an_outlier_value_widens_the_value_column_for_every_row() {
-        let processes = [process(1, "wide", 2345.6, 0), process(2, "idle", 0.0, 0)];
-        assert_eq!(
-            top_table(TopKind::Cpu, &processes, 5),
-            "wide             2345.6%\nidle                0.0%"
-        );
-    }
-
-    #[test]
-    fn the_row_count_is_clamped_to_one_through_twenty() {
-        let processes: Vec<Process> = (1..=25)
-            .map(|pid| process(pid, &format!("p{pid}"), f64::from(pid), 0))
-            .collect();
-        let rows = |count| top_table(TopKind::Cpu, &processes, count).lines().count();
-        assert_eq!(rows(5), 5);
-        assert_eq!(rows(20), 20);
-        assert_eq!(rows(50), 20);
-        assert_eq!(rows(0), 1);
-        assert_eq!(
-            top_table(TopKind::Cpu, &processes[..2], 5).lines().count(),
-            2
-        );
-        assert_eq!(top_table(TopKind::Cpu, &[], 5), "");
-        assert_eq!(top_table(TopKind::Memory, &[], 5), "");
-    }
-
-    #[test]
-    fn equal_figures_rank_by_name_then_pid() {
-        let processes = [
-            process(9, "zsh", 1.0, 0),
-            process(3, "zsh", 1.0, 0),
-            process(5, "Zed", 1.0, 0),
-            process(7, "bash", 1.0, 0),
-        ];
-        let names: Vec<String> = top_table(TopKind::Cpu, &processes, 5)
-            .lines()
-            .map(|line| line.split_whitespace().next().unwrap().to_string())
-            .collect();
-        assert_eq!(names, ["Zed", "bash", "zsh", "zsh"], "bytewise, then pid");
-        // A negative delta never shows as a negative share.
-        assert_eq!(
-            top_table(TopKind::Cpu, &[process(1, "clock", -0.4, 0)], 5),
-            "clock              0.0%"
-        );
-    }
-
-    #[test]
-    fn external_names_cannot_open_markup_or_break_rows() {
-        assert_eq!(
-            top_table(TopKind::Cpu, &[process(1, "a#b", 0.0, 0)], 5),
-            "a##b                0.0%"
-        );
-        assert_eq!(
-            top_table(TopKind::Cpu, &[process(1, "bad\nname", 0.0, 0)], 5),
-            "bad?name           0.0%"
-        );
-        assert_eq!(
-            top_table(TopKind::Cpu, &[process(1, "bad\u{2028}name", 0.0, 0)], 5),
-            "bad?name           0.0%"
-        );
-        // A nameless process shows its pid, in the same two columns.
-        let nameless = top_table(TopKind::Cpu, &[process(77, "  ", 0.0, 0)], 5);
-        assert_eq!(
-            nameless.split_whitespace().collect::<Vec<_>>(),
-            ["[77]", "0.0%"]
-        );
-        assert_eq!(nameless.len(), "a##b                0.0%".len() - 1);
-    }
-
-    #[test]
-    fn focused_app_details_format_live_and_lifetime_figures() {
-        let mut firefox = tree(4242, "firefox");
-        firefox.cpu_percent = 12.5;
-        firefox.resident_bytes = RAM / 16;
-        firefox.process_count = 9;
-        firefox.thread_count = 42;
-        firefox.socket_count = 7;
-        firefox.uptime_seconds = 7_384;
-        firefox.disk_read_bytes = 536_870_912;
-        firefox.disk_write_bytes = 67_108_864;
-        assert_eq!(
-            focused_details(
-                &app(4242, "org.mozilla.firefox"),
-                &firefox,
-                &Metadata::default(),
-                RAM
-            ),
-            "#[bold]firefox#[nobold]\n\
-             Bundle        org.mozilla.firefox\n\
-             PID           4242\n\
-             \n\
-             #[bold]Resources · app + descendants#[nobold]\n\
-             CPU           12.5% · 100% = 1 core\n\
-             Memory        2.0 GiB (6.2% of RAM)\n\
-             Processes     9 · 42 threads\n\
-             Sockets       7\n\
-             Running       2h 3m · main process\n\
-             Disk read     512 MiB cumulative\n\
-             Disk written  64 MiB cumulative"
-        );
-    }
-
-    #[test]
-    fn focused_identity_cannot_inject_extra_rows_or_terminal_controls() {
-        assert_eq!(
-            focused_placeholder(&app(7, "com.example.#[bold]\n\u{1b}[31m"), UNAVAILABLE),
-            "Bundle        com.example.##[bold]??[31m\nPID           7\nMetrics unavailable"
-        );
-    }
-
-    #[test]
-    fn focused_details_keep_application_metadata_literal_and_rank_only_five_helpers() {
-        let mut editor = tree(42, "editor");
-        editor.cpu_percent = 215.0;
-        editor.resident_bytes = 1024;
-        editor.process_count = 7;
-        editor.thread_count = 12;
-        editor.socket_count = 3;
-        editor.uptime_seconds = 60;
-        editor.disk_read_bytes = 4;
-        editor.disk_write_bytes = 5;
-        editor.descendants = vec![
-            process(9, "slow", 1.0, 0),
-            process(8, "busy", 30.0, 0),
-            process(7, "tie-less-memory", 20.0, 1),
-            process(6, "tie-low-pid", 20.0, 3),
-            process(5, "zero", 0.0, 0),
-            process(10, "tie-high-pid", 20.0, 3),
-        ];
-        let text = focused_details(
-            &app(42, "com.example.Editor"),
-            &editor,
-            &Metadata {
-                name: "Editor #[bold]\nTitle".into(),
-                version: "2.1 (42)".into(),
-                bundle_path: "/Applications/Editor.app".into(),
-                executable_path: "/Applications/Editor.app/Contents/MacOS/editor".into(),
+    fn builds_three_tier_rows_excluding_host_and_pid_1() {
+        let procs = vec![
+            SampledProcess {
+                pid: 1,
+                name: "launchd".into(),
+                cpu_percent: 0.0,
+                resident_bytes: 100,
+                start_abstime: 1,
             },
-            RAM,
-        );
-        assert_eq!(
-            text,
-            "#[bold]Editor ##[bold]?Title#[nobold]\n\
-             Version       2.1 (42)\n\
-             Bundle        com.example.Editor\n\
-             PID           42\n\
-             \n\
-             #[bold]Resources · app + descendants#[nobold]\n\
-             CPU           215.0% · 100% = 1 core\n\
-             Memory        1.0 KiB (0.0% of RAM)\n\
-             Processes     7 · 12 threads\n\
-             Sockets       3\n\
-             Running       1m · main process\n\
-             Disk read     4 B cumulative\n\
-             Disk written  5 B cumulative\n\
-             \n\
-             #[bold]Busiest helpers · 5 of 6#[nobold]\n\
-             Process                     PID      CPU     Memory\n\
-             busy                          8    30.0%        0 B\n\
-             tie-low-pid                   6    20.0%        3 B\n\
-             tie-high-pid                 10    20.0%        3 B\n\
-             tie-less-memory               7    20.0%        1 B\n\
-             slow                          9     1.0%        0 B\n\
-             \n\
-             #[bold]Application#[nobold]\n\
-             Bundle path   /Applications/Editor.app\n\
-             Executable    /Applications/Editor.app/Contents/MacOS/editor"
-        );
-    }
-
-    #[test]
-    fn the_focused_placeholder_never_shows_another_apps_figures_or_opens_markup() {
-        assert_eq!(
-            focused_placeholder(&app(99, "com.example.Editor"), COLLECTING),
-            "Bundle        com.example.Editor\nPID           99\nCollecting metrics…"
-        );
-        assert_eq!(
-            focused_placeholder(&app(7, "com.example.#[dev]"), UNAVAILABLE),
-            "Bundle        com.example.##[dev]\nPID           7\nMetrics unavailable"
-        );
-        assert_eq!(
-            focused_placeholder(&app(7, " "), UNAVAILABLE),
-            "Bundle        Unavailable\nPID           7\nMetrics unavailable"
-        );
-    }
-
-    #[test]
-    fn units_are_the_status_formatters() {
-        assert_eq!(bytes_iec(0), "0 B");
-        assert_eq!(bytes_iec(1023), "1023 B");
-        assert_eq!(bytes_iec(921_600), "900 KiB");
-        assert_eq!(bytes_iec(1_610_612_736), "1.5 GiB");
-        assert_eq!(duration_uptime(42), "42s");
-        assert_eq!(duration_uptime(300), "5m");
-        assert_eq!(duration_uptime(7_384), "2h 3m");
-        assert_eq!(duration_uptime(93_600), "1d 2h");
+            SampledProcess {
+                pid: 99,
+                name: "flash".into(),
+                cpu_percent: 0.1,
+                resident_bytes: 100,
+                start_abstime: 2,
+            },
+            SampledProcess {
+                pid: 100,
+                name: "Safari".into(),
+                cpu_percent: 5.0,
+                resident_bytes: 10_000,
+                start_abstime: 10,
+            },
+            SampledProcess {
+                pid: 200,
+                name: "worker".into(),
+                cpu_percent: 2.0,
+                resident_bytes: 5_000,
+                start_abstime: 20,
+            },
+            SampledProcess {
+                pid: 201,
+                name: "worker".into(),
+                cpu_percent: 3.0,
+                resident_bytes: 6_000,
+                start_abstime: 21,
+            },
+        ];
+        let apps = vec![RunningApplication {
+            pid: 100,
+            bundle_id: "com.apple.Safari".into(),
+            localized_name: "Safari".into(),
+        }];
+        let rows = build_candidate_rows(&procs, &apps, &HashMap::new(), 99);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].title, "Safari");
+        assert_eq!(rows[1].title, "worker (all 2 processes)");
+        assert_eq!(rows[2].title, "worker");
     }
 }

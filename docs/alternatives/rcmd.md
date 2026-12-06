@@ -1,15 +1,17 @@
 # Flash and rcmd
 
 [rcmd](https://lowtechguys.com/rcmd/) is "Reimagined Command-Tab": hold the
-Right Command key and press an app's first letter to focus it, or launch it
-if it is not running, while Left Command keeps every macOS shortcut. Letters
-are assigned automatically, Tab cycles the apps that share one, and you can
-pin your own. Version 3 grew around that idea: double-tap and hold Right
-Command to fuzzy-search windows, tabs and Stages (saved sets of windows),
-jump between Spaces by number, and drive it all from an `rcmd` command line.
-It is made by The Low-Tech Guys (Alin Panaitiu), closed source, free with a
-Pro tier at €15 for a lifetime licence and a 14-day trial. Version 3.6.4 is
-current in October 2026; it needs macOS 13 or later.
+Right Command key and press an app's first letter to focus it, or launch it if
+it is not running, while Left Command keeps every macOS shortcut. Letters are
+assigned automatically, Tab cycles the apps that share one, and you can pin
+your own.
+
+Version 3 grew around that idea: double-tap and hold Right Command to
+fuzzy-search windows, tabs and Stages (saved sets of windows), jump between
+Spaces by number, and drive it all from an `rcmd` command line. It is made by
+The Low-Tech Guys (Alin Panaitiu), closed source, free with a Pro tier at €15
+for a lifetime licence and a 14-day trial. Version 3.6.4 is current in October
+2026; it needs macOS 13 or later.
 
 Flash reaches apps by keys you choose rather than letters it picks, and adds
 marks, a labelled window list and the flashlight around them.
@@ -81,7 +83,7 @@ marks, a labelled window list and the flashlight around them.
 | Command-Tab by window | `window switch` on a chord of your own; Command-Tab stays macOS's |
 | Command-Backtick | `window next` / `window previous` (`]w` / `[w`) |
 | Double-tap and hold, type a window's name | `mode flashlight --query=@windows` |
-| Right Command + 1–9 to a Space | Not available; with `[tiling] enabled = true`, `workspace switch --name=<n>` for Flash's workspaces |
+| Right Command + 1–9 to a Space | Not available; with the `tiling` plugin enabled, `workspace switch --name=<n>` for Flash's workspaces |
 | Stages | Not available |
 | `rcmd app focus safari` | `flash app open --name=Safari` |
 | `rcmd window place left-half` | `flash window move --position=lefthalf` |
@@ -103,15 +105,17 @@ marks, a labelled window list and the flashlight around them.
 
 ## Using both
 
-rcmd's letters and Flash's NORMAL keys sit on different keys, so the two
-can share a Mac: keep rcmd for automatic letters, Spaces and Stages, and use
-Flash for the labelled window list, marks and everything after the switch.
-Two rules keep them apart. Do not map plain `cmd+<letter>` chords in Flash:
-it cannot tell Right Command from Left, so such a chord would answer rcmd's
-key too. And NORMAL swallows every chord it has not mapped
-([what NORMAL swallows](../normal-mode.md#what-normal-swallows)); if a
-Right Command letter does nothing while Flash is in NORMAL, use it from
-INSERT or map that app in Flash as well.
+rcmd's letters and Flash's NORMAL keys sit on different keys, so the two can
+share a Mac: keep rcmd for automatic letters, Spaces and Stages, and use Flash
+for the labelled window list, marks and everything after the switch. Two rules
+keep them apart.
+
+Do not map plain `cmd+<letter>` chords in Flash: it cannot tell Right Command
+from Left, so such a chord would answer rcmd's key too. And NORMAL swallows
+every chord it has not mapped ([what NORMAL
+swallows](../normal-mode.md#what-normal-swallows)); if a Right Command letter
+does nothing while Flash is in NORMAL, use it from INSERT or map that app in
+Flash as well.
 
 *Checked 2026-10-23 against [rcmd's page](https://lowtechguys.com/rcmd/),
 its [changelog](https://files.lowtechguys.com/rcmd/changelog.html) and its

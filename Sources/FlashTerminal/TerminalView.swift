@@ -52,6 +52,9 @@ public final class TerminalView: NSView, @preconcurrency NSTextInputClient {
   /// Called after each frame the bound session publishes is shown.
   public var onFrameReceived: (() -> Void)?
   private weak var session: TerminalSession?
+  /// Identifies an in-memory frame source (`display(frame:sourceID:)`) so
+  /// consecutive frames from the same preview buffer use `changedRows` diffs.
+  private var frameSourceID: ObjectIdentifier?
   private var selection: ClosedRange<Int>? {
     didSet {
       guard selection != oldValue else { return }
@@ -85,6 +88,21 @@ public final class TerminalView: NSView, @preconcurrency NSTextInputClient {
   private var cursorDrawn: (row: TerminalRow, column: Int, epoch: Int)?
   /// Blinking text shares one phase, anchored when the view was created.
   private let blinkEpoch = CACurrentMediaTime()
+  /// The frame state last applied cleanly to every row layer; when the next
+  /// refresh is the immediate successor from the same session with unchanged
+  /// epoch, geometry, scale and selection, only `frame.changedRows` need work.
+  private struct AppliedRowsState: Equatable {
+    var sessionID: ObjectIdentifier?
+    var generation: UInt64
+    var rows: Int
+    var columns: Int
+    var epoch: Int
+    var boundsWidth: CGFloat
+    var cellSize: NSSize
+    var scale: CGFloat
+    var selection: ClosedRange<Int>?
+  }
+  private var appliedRows: AppliedRowsState?
 
   private struct CursorState: Equatable {
     var column: Int
@@ -153,13 +171,20 @@ public final class TerminalView: NSView, @preconcurrency NSTextInputClient {
     invalidateAllRows()
   }
 
-  public func bind(session: TerminalSession?) {
-    guard self.session !== session else { return }
+  public func bind(session: TerminalSession?, preserveCurrentFrame: Bool = false) {
+    guard self.session !== session || frameSourceID != nil else { return }
     self.session?.setFocused(false)
     self.session?.onFrame = nil
     self.session?.setWantsFrames(false)
     self.session = session
-    terminalFrame = session?.currentFrame()
+    frameSourceID = nil
+    appliedRows = nil
+    let nextFrame = session?.currentFrame()
+    if let nextFrame {
+      terminalFrame = nextFrame
+    } else if !preserveCurrentFrame || session == nil {
+      terminalFrame = nil
+    }
     selection = nil
     mouseGesture = nil
     cursorState = nil
@@ -169,6 +194,33 @@ public final class TerminalView: NSView, @preconcurrency NSTextInputClient {
     updateCellGeometry()
     session?.setColors(foreground: foreground, background: background)
     refresh()
+  }
+
+  /// Displays a pre-rendered `TerminalFrame` directly without a PTY session
+  /// (read-only hover previews). Pass a stable `sourceID` across updates from
+  /// the same `TerminalPreviewBuffer` to repaint only `frame.changedRows`.
+  public func display(frame: TerminalFrame?, sourceID: ObjectIdentifier? = nil) {
+    if session != nil {
+      session?.setFocused(false)
+      session?.onFrame = nil
+      session?.setWantsFrames(false)
+      session = nil
+      appliedRows = nil
+    }
+    if frameSourceID != sourceID {
+      frameSourceID = sourceID
+      appliedRows = nil
+      selection = nil
+      mouseGesture = nil
+      cursorState = nil
+    } else if frame == nil {
+      selection = nil
+      mouseGesture = nil
+      cursorState = nil
+    }
+    terminalFrame = frame
+    refresh()
+    if frame != nil { onFrameReceived?() }
   }
   func receive(_ frame: TerminalFrame) {
     terminalFrame = frame
@@ -211,6 +263,7 @@ public final class TerminalView: NSView, @preconcurrency NSTextInputClient {
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     guard isRenderingEnabled, let frame = terminalFrame else {
+      appliedRows = nil
       gridLayer.isHidden = true
       cursorLayer.isHidden = true
       markedLayer.isHidden = true
@@ -219,6 +272,33 @@ public final class TerminalView: NSView, @preconcurrency NSTextInputClient {
     gridLayer.isHidden = false
     let size = cellSize
     let scale = window?.backingScaleFactor ?? 2
+    let sessionID = session.map(ObjectIdentifier.init) ?? frameSourceID
+    if let previous = appliedRows, rowLayers.count == frame.rows,
+      previous.sessionID == sessionID, previous.rows == frame.rows,
+      previous.columns == frame.columns, previous.epoch == renderEpoch,
+      previous.boundsWidth == bounds.width, previous.cellSize == size,
+      previous.scale == scale, previous.selection == selection
+    {
+      if frame.generation == previous.generation {
+        updateCursor(frame)
+        updateMarkedText(frame)
+        return
+      }
+      if frame.generation == previous.generation &+ 1, let changedRows = frame.changedRows {
+        for index in changedRows where index < rowLayers.count {
+          let layer = rowLayers[index]
+          let row = frame.grid[index]
+          layer.drawn = row
+          layer.drawnEpoch = renderEpoch
+          layer.setNeedsDisplay()
+          layer.updateBlinking(row.hasBlinkingCells, painter: painter, epoch: blinkEpoch)
+        }
+        appliedRows?.generation = frame.generation
+        updateCursor(frame)
+        updateMarkedText(frame)
+        return
+      }
+    }
     while rowLayers.count > frame.rows { rowLayers.removeLast().removeFromSuperlayer() }
     while rowLayers.count < frame.rows {
       let layer = TerminalRowLayer()
@@ -245,6 +325,10 @@ public final class TerminalView: NSView, @preconcurrency NSTextInputClient {
         layer.updateBlinking(row.hasBlinkingCells, painter: painter, epoch: blinkEpoch)
       }
     }
+    appliedRows = AppliedRowsState(
+      sessionID: sessionID, generation: frame.generation,
+      rows: frame.rows, columns: frame.columns, epoch: renderEpoch,
+      boundsWidth: bounds.width, cellSize: size, scale: scale, selection: selection)
     updateCursor(frame)
     updateMarkedText(frame)
   }

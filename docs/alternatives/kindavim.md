@@ -1,25 +1,32 @@
 # Flash and kindaVim
 
-[kindaVim](https://kindavim.app) promises "The mode you love in your
-favorite editor, now in your favorite OS", and its repository says where:
-"Vim motions to macOS Text Fields, Text Areas, Dropdowns, Lists, Menus...
-basically everywhere." Its Accessibility Strategy reads and edits a field
-"like a screen reader", accurately, in apps that implement Accessibility
-(Xcode, Safari, Notes); its Keyboard Strategy remaps key presses in apps that
-do not. It is a closed-source app by the independent developer godbout, in
-development since 2020 and released in 2022, with a release roughly every
-month: version 97 on 3 September 2026 added Visual mode's `O`, after `aw`
-and `aW` in July and a Command-line mode in August. It runs on macOS 14 and
-later, with older builds kept for 12 and 13.
+> **Quick verdict:** Looking for a free, open-source kindaVim alternative for macOS? **Flash** now covers everyday Vim editing inside engaged text fields (operators `d`/`c`/`y`/`>`/`<`/`gu`/`gU`/`g~`, text objects, counts, registers, `a`/`A`/`I`/`o`/`O`, and `VISUAL` edits using native app keys so Undo stays intact) *plus* system-wide hints, tabs, windows, launcher, and bar with no subscription. Keep **kindaVim** if you need `.` replay of typed insert-mode text, dropdown/menu `j`/`k` walking, a Keyboard Strategy for apps without Accessibility, or Karabiner mode variables.
 
-Flash's NORMAL is Vim for the desktop around the field: it clicks, scrolls
-and switches, and moves through a field's text with Vim's motions; VISUAL
-selects with those motions so `y` copies the selection and `p` pastes over
-it, and INSERT gives every key to the app. Flash edits no text at all, by
-design ([what Flash does not do with text](../vim.md#what-flash-does-not-do-with-text)):
-editing is kindaVim's. kindaVim is Vim inside the field, operators on
-motions and text objects included. The two share the motions and Visual
-mode's basics and otherwise do different halves of the same job.
+[kindaVim](https://kindavim.app) promises "The mode you love in your favorite
+editor, now in your favorite OS", and its repository says where: "Vim motions
+to macOS Text Fields, Text Areas, Dropdowns, Lists, Menus... basically
+everywhere." Its Accessibility Strategy reads and edits a field "like a screen
+reader", accurately, in apps that implement Accessibility (Xcode, Safari,
+Notes); its Keyboard Strategy remaps key presses in apps that do not.
+
+It is a closed-source app by the independent developer godbout, in development
+since 2020 and released in 2022, with a release roughly every month: version
+97 on 3 September 2026 added Visual mode's `O`, after `aw` and `aW` in July
+and a Command-line mode in August. It runs on macOS 14 and later, with older
+builds kept for 12 and 13.
+
+Flash's NORMAL is Vim for the desktop around the field — and inside an
+**engaged** editable text field (`[mode.text.mappings]`) and
+[VISUAL](../visual-mode.md) (`[mode.visual.mappings]`), Flash now brings Vim
+text editing too ([Coming from Vim](../vim.md)).
+
+It edits through each app's own native keys (Cut/Delete/Backspace/Return plus
+transient pasteboard loans — never writing `AXValue`/`AXSelectedText`
+directly), so native Undo stays intact across AppKit, WebKit, Chromium, and
+Electron. Outside engaged text, keys keep their desktop meaning (`x` closes
+tabs, `s` jumps to letters, `d`/`c` double/right-click hints), terminals
+(`@terminals: false`) stay untouched, and IDEs declaring `own_text_editing`
+are skipped by default.
 
 | | kindaVim | Flash |
 | --- | --- | --- |
@@ -27,20 +34,18 @@ mode's basics and otherwise do different halves of the same job.
 | Platforms | macOS 14+; older builds for 12 and 13 | macOS 13+ |
 | Permissions | Accessibility, which its main strategy is built on | Accessibility |
 | Where | The focused text field, text area, list or menu | Every element, window, tab and app on screen |
-| Text editing | Normal, Visual and Command-line modes; motions, operators and text objects (`ciw`, `di(`, `dap`) with counts and repeat in most | In a field you engage (click it, `gi`, leave INSERT there) NORMAL has Vim's motions with counts (`w` `b` `e`, `0` `^` `$`, `%`, `{` `}`, `t` `T` `;` `,`, `H` `M` `L`, `zz`), computed from the field's text; `h` `j` `k` `l` and the half pages move the caret with the app's arrows; VISUAL (`v`, `V`) selects with the motions for `y` (copy) and `p` (paste over). No edit: no operator, change, delete or cut. INSERT gives the keyboard to the app |
+| Text editing | Normal, Visual and Command-line modes; motions, operators and text objects (`ciw`, `di(`, `dap`) with counts and `.` repeat in most | Inside an engaged text field: motions (`w`/`W`/`b`/`B`/`e`/`E`/`$`/`0`/`^`/`gg`/`G`/`f`/`F`/`t`/`T`/`%`/`{`/`}`/`(`/`)`/`h`/`j`/`k`/`l`), operator-pending `d`/`c`/`y`/`>`/`<`/`gu`/`gU`/`g~`, doubled lines (`dd`/`cc`/`yy`/`>>`/`<<`), text objects (`iw`/`aw`/`iW`/`aW`, quotes, nested `()`/`[]`/`{}`/`<>`, `is`/`as`, `ip`/`ap`), counts (`2dw`, `3dd`), registers (`"a`–`"z`, `"_`, `"+`, `"0`, `"1`–`"9`), insert placements (`a`/`A`/`I`/`o`/`O`), direct edits (`x`/`X`/`s`/`S`/`C`/`D`/`Y`/`r{char}`/`~`/`J`), and `VISUAL` operators (`d`/`x`/`c`/`s`/`r{char}`/`~`/`u`/`U`/`>`/`<`/`J`/`y`/`p`/`P`). No `.` replay of typed insert text, no blockwise `ctrl+v`, no expression/search macros |
 | Mode display | The Characters Window, placed and sized as you like; mode exposed to Karabiner-Elements and in a JSON file | The mode pill in Flash's bar |
 | Configuration | Settings window with per-app guidance (the Wizard), Karabiner-Elements variables | One TOML file, live reload, `flash config check` |
 | Maintenance | Version 97, September 2026; monthly | 2.0.0, November 2026 |
 
 ## Where kindaVim is stronger
 
-- **Editing.** Operators, text objects and Visual mode (`ciw`, `dap`,
-  `yi"`, `>>`), with counts and `.` on many of them, inside any field that
-  exposes its text: Xcode, Notes and Safari's fields among them. Flash's
-  motions move the caret or grow a VISUAL selection that `y` copies and `p`
-  pastes over, and nothing else touches the text: no operator, no `d`,
-  `c`, `s` or `x`, no cut. `f` stays the hints (Vim's `f` is a mapping
-  away).
+- **Deeper Vim repeat and macros inside fields.** kindaVim supports `.` replay
+  of many insert-mode edits and a Command-line mode tuned for text fields.
+  Because Flash edits via AX selection plus native keys, it does not replay
+  typed insert-mode text with `.`, has no blockwise `ctrl+v`, and offers no
+  Vim-register expression or search macros.
 - **Dropdowns and menus.** `j` and `k` walk a dropdown or a menu as well as
   text and lists, and `fn` during a move scrolls the interface instead of
   the caret. Flash's `j` and `k` move a field's caret and a list's
@@ -72,16 +77,18 @@ mode's basics and otherwise do different halves of the same job.
   field's, and lists all of it in its [privacy](../privacy.md) inventory,
   with the source to check.
 - **Text selection across apps by label.** `mouse target --select` clicks
-  one label and Shift-clicks another, `mouse target --words --select` picks
-  two words, and HOLD (⌘⌃H) holds the mouse button down so `w`, `b`, `e`,
-  `0` and `$` extend a selection as a drag would.
+  one label and Shift-clicks another, `mouse text --select` picks two text
+  positions (`Space` for word starts), and HOLD (`v` outside text) holds the
+  mouse button down so `w`, `b`, `e`, `0` and `$` extend a selection as a drag
+  would.
 
 ## Flash features you might like
 
 - Registers across apps: `"ay` yanks the selection into register `a` in one
   app and `"ap` pastes it in another; `"+` is the system clipboard.
-- `mouse target --words` puts a label on every visible word and clicks its
-  leading edge, so the caret lands where your next kindaVim motion starts.
+- `mouse text` (`s` then `Space`) puts a label on every visible word start and
+  clicks its leading edge, so the caret lands where your next kindaVim motion
+  starts.
 - `:w`, `:wq` and `:q` work in Flash's command line too, on the app instead
   of the field: save, save and close the tab, close it
   ([aliases](../commands.md#vim-command-line-aliases)).
@@ -90,15 +97,18 @@ mode's basics and otherwise do different halves of the same job.
 
 ## Moving from kindaVim
 
-Nothing moves: keep kindaVim for editing and add Flash for the rest. What
-each piece does in the combination:
+For everyday motions, operators (`d`, `c`, `y`, `>`, `<`, `gu`/`gU`/`g~`),
+text objects (`ciw`, `di"`, `da(`), counts, registers, insert placements (`a`,
+`A`, `I`, `o`, `O` — with `o`/`O` refusing Return on single-line inputs so
+forms do not accidentally submit), and `VISUAL` editing, Flash can replace
+kindaVim outright. If you prefer kindaVim for `.` insert replay or its
+Keyboard Strategy, run both and disable Flash's text table:
 
 | You want to | Use |
 | --- | --- |
-| Move through a field with Vim's motions | Flash's NORMAL ([Vim motions in text](../normal-mode.md#vim-motions-in-text)), or kindaVim in Flash's INSERT |
-| Select in a field and copy it or paste over it | Flash's VISUAL (`v`, `V`, then `y`, `p`), or kindaVim's Visual mode in Flash's INSERT |
-| Cut, delete or change the selection | kindaVim's Visual mode, in Flash's INSERT |
-| Edit a field with operators and text objects | kindaVim, in Flash's INSERT |
+| Move and edit inside an engaged field (`ciw`, `dd`, `2dw`, `r{char}`, `gu`, `J`) | Flash's engaged text mode (`[mode.text.mappings]`), or kindaVim in Flash's INSERT |
+| Select in a field and act (`y`, `d`/`x`, `c`/`s`, `r`, `~`/`u`/`U`, `>`/`<`, `J`, `p`/`P`) | Flash's [VISUAL](../visual-mode.md) (`v`, `V`), or kindaVim's Visual mode in Flash's INSERT |
+| Replay typed insert-mode text with `.`, or edit in non-AX apps | kindaVim, in Flash's INSERT |
 | Get to the field | Flash: `f` on it clicks it and `i` types there; `gi` focuses the first one |
 | Leave the field and command the app | Your Flash chord for NORMAL (below) |
 | Leave kindaVim's normal mode | kindaVim's own keys: `i`, `a`, `o` |
@@ -136,11 +146,14 @@ Control-[ entry you may have set).
 
 The order is then: Flash's NORMAL to reach a field (`f` on it, then `i` for
 INSERT), kindaVim's Escape for Vim inside the field, kindaVim's `i` to type
-again, and your Flash chord when you are done with the field. Flash's NORMAL
-swallows the keys it does not map, so keep kindaVim's work to INSERT, where
-every key reaches the app ([INSERT](../insert-mode.md#keys-in-insert)).
-Flash's NORMAL already moves through the field with Vim's motions; kindaVim's
-operators and text objects are what INSERT is for there.
+again, and your Flash chord when you are done with the field.
+
+Flash's NORMAL swallows the keys it does not map, so keep kindaVim's work to
+INSERT, where every key reaches the app
+([INSERT](../insert-mode.md#keys-in-insert)). Flash's engaged text mode
+already covers standard operators, text objects, counts, registers, and
+`VISUAL` edits using native keys; set `[mode.text] enabled = false` if you
+want kindaVim alone inside fields.
 
 If you would rather Flash never touched a field's text, `[mode.text]
 enabled = false` turns the engagement off: `v` and `V` do nothing, NORMAL's
@@ -158,3 +171,5 @@ and its documentation on
 [commands](https://docs.kindavim.app/implementation/commands),
 [custom mappings](https://docs.kindavim.app/integrations/custom-mappings) and
 [the JSON file](https://docs.kindavim.app/integrations/json-file).*
+
+**Related alternatives:** [SketchyVim](sketchyvim.md) · [Vimium](vimium.md) · [Homerow](homerow.md) · [Karabiner-Elements](karabiner-elements.md) · [Tridactyl](tridactyl.md)

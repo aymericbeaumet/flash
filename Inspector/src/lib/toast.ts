@@ -8,8 +8,8 @@
  * and the help's shared wording for what its pages report.
  */
 
-/** Tints the icon and the leading edge: brass, the ✨ amber, verdigris or oxide red. */
-export type ToastTone = "info" | "fresh" | "success" | "error";
+/** Tints the icon and the leading edge: brass, verdigris or oxide red. */
+export type ToastTone = "info" | "success" | "error";
 
 export interface ToastIcon {
   /** An `Icon.svelte` name. */

@@ -1,14 +1,15 @@
 # Flash and SwiftBar
 
 [SwiftBar](https://github.com/swiftbar/SwiftBar), a "Powerful macOS menu bar
-customization tool", turns scripts into menu-bar items "in three easy
-steps": write a script, add it to SwiftBar, and there is no third step. The
-script's first lines become the title in the menu bar and the lines after
-`---` its dropdown menu, in the format BitBar started and xbar kept, so the
-whole BitBar and xbar plugin catalogue runs on it. It is MIT-licensed Swift
-by Alex Mabe (Ameba Labs), about 4,700 GitHub stars, for macOS 12 and
-later; 2.1.1 shipped on 11 August 2026 and 2.1.2 betas followed into late
-September, while xbar itself has had no release since 2021
+customization tool", turns scripts into menu-bar items "in three easy steps":
+write a script, add it to SwiftBar, and there is no third step. The script's
+first lines become the title in the menu bar and the lines after `---` its
+dropdown menu, in the format BitBar started and xbar kept, so the whole BitBar
+and xbar plugin catalogue runs on it.
+
+It is MIT-licensed Swift by Alex Mabe (Ameba Labs), about 4,700 GitHub stars,
+for macOS 12 and later; 2.1.1 shipped on 11 August 2026 and 2.1.2 betas
+followed into late September, while xbar itself has had no release since 2021
 ([xbar](xbar.md)).
 
 Flash's [status bar](../statusbar.md) reads the same scripts unchanged: a
@@ -52,7 +53,7 @@ that trade.
 ## Where Flash is stronger
 
 - **The keyboard reaches the bar.** `f` labels the bar's links and popups
-  with the rest of the screen, and `mouse menubar` labels the native status
+  with the rest of the screen, and `mouse target --scope=system` labels the native status
   items too, SwiftBar's included.
 - **A script runs only while it is shown, once.** The bar and desktop
   widgets share one set of sources on one clock, so a script both show runs
@@ -74,7 +75,7 @@ that trade.
   process of their own ([pushed status values](../commands.md#pushed-status-values)).
 - `flash status refresh --name=<source>` is `swiftbar://refreshplugin`, and
   `flash notify send --title=… --body=…` is `swiftbar://notify`.
-- `#{flash.plugin.sysinfo.cpu_label}` and the other system values replace
+- `#{flash.sysinfo.cpu_label}` and the other system values replace
   the CPU, memory, battery and network plugins most bars start with
   ([status plugins](../status-plugins.md)).
 - `output = "i3blocks"` and `"waybar"` read those bars' scripts the same way.
@@ -130,15 +131,16 @@ run = ["flash", "status", "refresh", "--name=vpn"]
 
 ## Using both
 
-They coexist without conflict: SwiftBar's items live in the native menu
-bar, Flash's in its own. The catch is that Flash's bar auto-hides the native
-menu bar, so SwiftBar's items show only when you reach the top edge or run
-`mouse menubar`. Two arrangements work well. Keep SwiftBar for the plugins
-whose dropdown you use, and move the glanceable ones (CPU, the next
-meeting, a VPN state) into Flash's bar. Or keep Flash's bar off
-(`[statusbar] enabled = false`) and use Flash only for its keyboard, with
-SwiftBar owning the menu bar. Either way, a script shown by both runs twice,
-once per app.
+They coexist without conflict: SwiftBar's items live in the native menu bar,
+Flash's in its own. The catch is that Flash's bar auto-hides the native menu
+bar, so SwiftBar's items show only when you reach the top edge or run
+`mouse target --scope=system`. Two arrangements work well.
+
+Keep SwiftBar for the plugins whose dropdown you use, and move the glanceable
+ones (CPU, the next meeting, a VPN state) into Flash's bar. Or keep Flash's
+bar off (`[statusbar] enabled = false`) and use Flash only for its keyboard,
+with SwiftBar owning the menu bar. Either way, a script shown by both runs
+twice, once per app.
 
 *Checked 2026-10-23 against SwiftBar's
 [README](https://github.com/swiftbar/SwiftBar),

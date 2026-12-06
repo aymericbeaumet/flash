@@ -51,22 +51,25 @@ PROD_SWIFT=(
   Sources/FlashProviders
 )
 
-# Hard constraint 4: the resident listens in exactly three places. Its IPC
-# socket is one Unix domain socket (IPCServer, with IPCEndpoint's bind),
-# never TCP; besides it only the loopback help server (DebugServer) and the
-# opt-in OTLP receiver (OTLPReceiver) accept connections. No other listener,
-# Mach service or XPC listener, and no Apple Event command handler: `flash`
-# reaches the resident over the socket, and the retired `Flsh`/`Cmd ` event
-# is not spelled anywhere it once was (rule 7: no dual paths).
+# Hard constraint 4: the resident listens in exactly two public places plus
+# one-shot per-plugin child-handshake Unix sockets in PluginSocketTransport
+# (immediately unlinked after LOCAL_PEERPID == childPID verification, never an
+# external listener). Its IPC socket is one Unix domain socket (IPCServer, with
+# IPCEndpoint's bind), never TCP; besides it only the loopback help server
+# (DebugServer) accepts connections in-process (the opt-in OTLP receiver lives
+# in the Seatbelt-sandboxed `telemetry` plugin under `network_listen`).
+# No other listener, Mach service or XPC listener, and no Apple Event command
+# handler: `flash` reaches the resident over the socket, and the retired
+# `Flsh`/`Cmd ` event is not spelled anywhere it once was (rule 7: no dual paths).
 check_absent_except \
-  "listeners are IPCServer's socket, DebugServer and OTLPReceiver" \
+  "listeners are IPCServer's socket, DebugServer, and PluginSocketTransport handshakes" \
   "NWListener\\(|[^A-Za-z_.]listen\\(|Darwin\\.bind\\(|CFMessagePortCreateLocal|NSXPCListener|xpc_connection_create_mach_service|bootstrap_check_in" \
-  '^Sources/flash/App/(IPC/IPCServer|IPC/IPCEndpoint|DebugServer|Telemetry/OTLPReceiver)\.swift:' \
+  '^Sources/flash/(Commands/IPC/IPCServer|Commands/IPC/IPCEndpoint|Diagnostics/DebugServer|Plugins/PluginSocketTransport)\.swift:' \
   "${PROD_SWIFT[@]}"
 check_absent \
   "the IPC socket is a Unix domain socket, never TCP" \
   "AF_INET|NWListener|NWParameters|NWConnection" \
-  Sources/flash/App/IPC Sources/flash/IPCClient.swift
+  Sources/flash/Commands/IPC Sources/flash/Commands/IPCClient.swift
 check_absent \
   "no Apple Event command handler: commands arrive over the IPC socket" \
   "NSAppleEventManager|AEInstallEventHandler|Flsh" \
@@ -151,14 +154,14 @@ check_absent \
 check_absent \
   "mode events and effects never target application activation" \
   'targetPID|case[[:space:]]+[[:alnum:]_]*[Aa]ctivat' \
-  Sources/flash/App/Mode
+  Sources/flash/Input/Mode
 
 # Host RPC queue hops must validate the requesting transport when dequeued,
 # before any input, activation, storage or AX operation can affect the host.
 check_absent \
   "queued host RPC work must use its transport scope" \
   '\.async(After)?([^[:alnum:]_]|$)|scope:[[:space:]]+PluginHostRequestScope[[:space:]]*=' \
-  Sources/flash/App/Plugins/PluginHostRPC.swift Sources/flash/App/Plugins/AXBroker.swift
+  Sources/flash/Plugins/PluginHostRPC.swift Sources/flash/Plugins/AXBroker.swift
 
 # A bare-name executable resolution that misses its cache spawns `mise which`,
 # which can stall for seconds while syspolicyd is busy. It runs only on a
@@ -167,7 +170,7 @@ check_absent \
 check_absent_except \
   "executable resolution stays off the main thread" \
   "resolveExecutable\\(" \
-  '^Sources/flash/App/Plugins/(PluginSandbox|PluginProcess|PluginDoctor)\.swift:' \
+  '^Sources/flash/Plugins/(PluginSandbox|PluginProcess|PluginDoctor)\.swift:' \
   "${PROD_SWIFT[@]}"
 
 # Polling is a last resort and goes through PollScheduler, the one clock in
@@ -182,7 +185,7 @@ RUNTIME_SWIFT=("${PROD_SWIFT[@]}" Sources/FlashTerminal)
 check_absent_except \
   "recurring or deadline timers go through PollScheduler" \
   "DispatchSource\\.makeTimerSource|DispatchSourceTimer|Timer\\.scheduledTimer|Timer\\.publish|[^[:alnum:]_.]Timer\\(|CFRunLoopTimerCreate|Task\\.sleep|afterDelay:" \
-  '^Sources/flash/App/PollScheduler\.swift:' \
+  '^Sources/flash/Diagnostics/PollScheduler\.swift:' \
   "${RUNTIME_SWIFT[@]}"
 # Blocking sleeps only inside one bounded operation, never as a loop's clock:
 # - ActionDispatcher.swift: the spacing of one synthesized mouse gesture on
@@ -192,7 +195,7 @@ check_absent_except \
 check_absent_except \
   "blocking sleeps stay inside one bounded operation" \
   "Thread\\.sleep|usleep\\(|[^[:alnum:]_.]sleep\\(|nanosleep\\(" \
-  '^Sources/flash/App/ActionDispatcher\.swift:|^Sources/FlashTerminal/TerminalSession\.swift:' \
+  '^Sources/flash/Hints/ActionDispatcher\.swift:|^Sources/FlashTerminal/TerminalSession\.swift:' \
   "${RUNTIME_SWIFT[@]}"
 
 # Every production app AX element must carry a bounded messaging timeout, or a
@@ -237,19 +240,25 @@ check_absent \
   "addGlobalMonitorForEvents\\(matching:.*(keyDown|keyUp|flagsChanged)" \
   Sources/flash
 
+check_absent_except \
+  "screen capture and Vision OCR are confined to Sources/FlashProviders/OCR" \
+  "ScreenCaptureKit|VNRecognize|NSScreenCaptureUsageDescription" \
+  '^Sources/FlashProviders/OCR/|^Resources/Info\.plist:' \
+  Sources Resources
+
 check_absent \
-  "no screen capture, OCR, or pixel capture" \
-  "ScreenCaptureKit|VisionProvider|VNRecognize|NSScreenCaptureUsageDescription|CGWindowListCreateImage|CGDisplayStream" \
+  "no legacy CGWindowListCreateImage or CGDisplayStream pixel capture" \
+  "CGWindowListCreateImage|CGDisplayStream" \
   Sources Resources
 
 # StatusItemController.swift is hard rule 1's single sanctioned
-# NSStatusItem (About / Open Configuration / Quit, gated by
+# NSStatusItem (state-aware icon + dynamic zero-polling context menu, gated by
 # [app] menu_bar_icon) — the whole file is exempt; everything else stays
 # banned.
 check_absent_except \
   "no production menu bar, Dock, status, or alert UI" \
   "NSStatusItem|NSStatusBar|NSDockTile|NSAlert|NSMenuBarExtra|NSMenu\\(|NSMenuItem|\\.mainMenu([^[:alnum:]_]|$)|setActivationPolicy\\(\\.regular" \
-  '^Sources/flash/App/StatusItemController\.swift:|NSStatusBar\.system\.thickness|NSWindow\.Level = \.mainMenu|app\.mainMenu\?\.menuBarHeight|previousMenu = app\.mainMenu|app\.mainMenu = previousMenu|app\.mainMenu = measurementMenu|NSMenu\(title: "Flash"\)|NSMenuItem\(title: "Flash"' \
+  '^Sources/flash/Bootstrap/StatusItemController\.swift:|NSStatusBar\.system\.thickness|NSWindow\.Level = \.mainMenu|app\.mainMenu\?\.menuBarHeight|previousMenu = app\.mainMenu|app\.mainMenu = previousMenu|app\.mainMenu = measurementMenu|NSMenu\(title: "Flash"\)|NSMenuItem\(title: "Flash"' \
   Sources/flash Resources/Info.plist
 
 # Hard rule 1 names every UI surface; each draws in one of these windows. A new
@@ -269,7 +278,7 @@ check_absent_except \
   "${PROD_SWIFT[@]}"
 
 # Widgets are click-through and never take focus.
-widget_window=Sources/flash/App/Overlay/WidgetWindow.swift
+widget_window=Sources/flash/Overlay/WidgetWindow.swift
 if [[ ! -f "$widget_window" ]] || ! search_paths -q 'ignoresMouseEvents = true' "$widget_window"; then
   echo "GUARDRAIL FAILED: $widget_window must set ignoresMouseEvents = true" >&2
   fail=1
@@ -284,10 +293,11 @@ check_absent \
   "case \\.showUsage:.*alertPanel\\.show" \
   Sources/flash
 
-check_absent \
+check_absent_except \
   "no activation-time hints.keys parsing" \
   "Alphabet\\.resolve" \
-  Sources/flash/App Sources/FlashCore Sources/FlashProviders
+  '^Sources/flash/Config/' \
+  "${PROD_SWIFT[@]}"
 
 check_absent \
   "no stale removed config or provider references" \
@@ -296,17 +306,18 @@ check_absent \
 
 check_absent \
   "no references to removed bundled plugins" \
-  "windows\\.items|kitty\\.windows|github\\.(repos|prs)|spotify_player|kitten @|httpstatus\\.codes|flash-plugin-reference|flash\\.plugin\\.tmux\\.|\\[plugin\\.tmux\\]|flash-plugin-tmux|flash-plugin-history|flash\\.plugin\\.(cpu|memory|disks|network|power)\\.|\\[plugin\\.(cpu|memory|disks|network|power)\\]|flash-plugin-(cpu|memory|disks|network|power)|flash-plugin-marks|flash-plugin-vscode|Plugins/vscode/" \
+  "windows\\.items|kitty\\.windows|github\\.(repos|prs)|spotify_player|httpstatus\\.codes|flash-plugin-reference|flash\\.plugin\\.tmux\\.|\\[plugin\\.tmux\\]|flash-plugin-history|flash\\.plugin\\.(cpu|memory|disks|network|power)\\.|\\[plugin\\.(cpu|memory|disks|network|power)\\]|flash-plugin-(cpu|memory|disks|network|power)|flash-plugin-vscode|Plugins/vscode/" \
   Sources README.md docs config.default.toml
 
 if [[ -d Plugins ]]; then
   # The protocol-v1 redefinition retired these wire names outright (repo
   # rule 9: no compatibility shims) — none may reappear as wire strings in
   # the host or the Rust SDK.
-  check_absent \
+  check_absent_except \
     "retired protocol wire names must not reappear" \
     '"(sources\.snapshot|sources\.query|query\.evaluate|hints\.discover|candidate\.resolve|source\.action|command\.invoke|navigation\.restore|heartbeat|sources\.invalidated|status\.updated|flash\.log)"' \
-    Sources/flash Plugins/_flash_plugin_rust
+    '^Sources/flash/Resources/emojis\.json:' \
+    Sources/flash Plugins/sdk/flash-plugin
 
   # Flash has one vocabulary for what it asks of the focused app: commands.
   # A plugin performs a core command through a `commands[]` entry under one
@@ -320,9 +331,10 @@ if [[ -d Plugins ]]; then
   check_absent_except \
     "retired action vocabulary must not reappear" \
     'action_bindings|action_confirmations|"actions"[[:space:]]*[:)]|kind"?:[[:space:]]*"action"|on_action|ActionRequest|SourceActionName|SourceAction\b' \
-    'Plugins/_flash_plugin_rust/src/runtime\.rs:[0-9]+:.*decode_perform\(json!\(\{ "kind": "action"' \
+    'Plugins/sdk/flash-plugin/src/runtime\.rs:[0-9]+:.*decode_perform\(json!\(\{ "kind": "action"' \
     Sources/flash Sources/FlashCore Sources/FlashProviders Plugins/*/manifest.json \
-    Plugins/_flash_plugin_rust/src Plugins/_flash_plugin_rust/macros Plugins/_flash_plugin_rust/probe \
+    Plugins/sdk/flash-plugin/src Plugins/sdk/flash-plugin-macros \
+    Plugins/sdk/probe \
     Plugins/*/src docs AGENTS.md README.md config.default.toml Inspector/src
 
   # Plugins never arm a timer or sleep to schedule work: cadences, deadlines
@@ -389,7 +401,11 @@ sources = {}
 test_files = set()
 for path in sorted(ROOT.rglob("*.rs")):
     parts = path.parts
-    if "target" in parts or path.is_relative_to(ROOT / "_flash_plugin_rust" / "probe"):
+    if (
+        "target" in parts
+        or "tests" in parts
+        or path.is_relative_to(ROOT / "sdk" / "probe")
+    ):
         continue
     sources[path] = without_tests(path, strip_comments(path.read_text()), test_files)
 
@@ -397,19 +413,23 @@ failures = []
 for path, text in sources.items():
     if path in test_files:
         continue
-    for match in BANNED.finditer(text):
-        line = text.count("\n", 0, match.start()) + 1
-        failures.append(f"{path}:{line}: {match.group(0)} (use the host clock)")
-    if path.parts[1].startswith("_"):
+    # The SDK clock module is host/SDK infrastructure; plugins themselves must
+    # always schedule through the host clock.
+    is_sdk_clock = path == ROOT / "sdk" / "flash-plugin" / "src" / "clock.rs"
+    if not is_sdk_clock:
+        for match in BANNED.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            failures.append(f"{path}:{line}: {match.group(0)} (use the host clock)")
+    if path.parts[1] == "sdk":
         continue
     for match in SCHEDULING.finditer(text):
         end = matching(text, match.end() - 1, "(", ")")
         arguments = text[match.end():end - 1]
         if match.group(0) == ".wait(" and not arguments.strip():
             continue
-        if "PollPriority::" not in arguments:
+        if "TimerPriority::" not in arguments:
             line = text.count("\n", 0, match.start()) + 1
-            failures.append(f"{path}:{line}: {match.group(0)} without an explicit PollPriority")
+            failures.append(f"{path}:{line}: {match.group(0)} without an explicit TimerPriority")
 
 print("\n".join(failures))
 sys.exit(1 if failures else 0)
@@ -425,16 +445,12 @@ PY
     "candidate_query" \
     Plugins
 
-  # The process table is the host's to read (HostProcessTable, behind
-  # `host.process_table`), and no sandbox profile opens another process to a
-  # plugin. A plugin crate therefore calls no libproc reader. The one
-  # exception is the SDK's `process_parents`, for a plugin that runs
-  # unsandboxed (terminals maps a terminal to its tmux client).
-  check_absent_except \
-    "plugins read no process themselves: the table is the host's (host.process_table)" \
+  # The process table is the host's to read (HostProcessTable), and no plugin
+  # crate calls libproc directly. Plugins query `host.process_table` over RPC.
+  check_absent \
+    "plugins read no process themselves: the table is the host's (HostProcessTable)" \
     'proc_pidinfo|proc_pid_rusage|proc_listallpids|proc_listpids|proc_listchildpids|proc_pidpath|proc_pidfdinfo' \
-    '^Plugins/_flash_plugin_rust/src/sys\.rs:' \
-    Plugins/_flash_plugin_rust/src Plugins/*/src
+    Plugins/sdk/flash-plugin/src Plugins/*/src
 
   # Neither the host nor a plugin crate reads a process's arguments or
   # environment from the kernel: the host's process table is figures and
@@ -445,7 +461,7 @@ PY
     "the host and the plugin crates read no process's arguments or environment from the kernel" \
     'KERN_PROCARGS|sysctlbyname\([^)]*procargs|proc_pidargs' \
     Sources/flash Sources/FlashCore Sources/FlashProviders Sources/FlashTerminal \
-    Sources/CFlashTerminal Plugins/_flash_plugin_rust/src Plugins/*/src
+    Sources/CFlashTerminal Plugins/sdk/flash-plugin/src Plugins/*/src
 
   # Query evaluators stay synchronous CPU-only hooks — an async evaluate in
   # a plugin or SDK would put I/O on the 50 ms per-keystroke path.
@@ -454,57 +470,75 @@ PY
     "async fn evaluate\\(" \
     Plugins
 
+  # Single Cargo workspace invariants: the bundled Rust plugins share
+  # Plugins/Cargo.toml, Plugins/Cargo.lock, and Plugins/clippy.toml.
+  if [[ ! -f Plugins/Cargo.toml || ! -f Plugins/Cargo.lock || ! -f Plugins/clippy.toml ]]; then
+    echo "GUARDRAIL FAILED: Plugins/ must keep Cargo.toml, Cargo.lock and clippy.toml" >&2
+    fail=1
+  fi
+
   for manifest in Plugins/*/manifest.json; do
     plugin_dir="${manifest%/manifest.json}"
     plugin_id="${plugin_dir##*/}"
-    if search_paths -q '^[[:space:]]{2}"exec"[[:space:]]*:' "$manifest"; then
+    for retired in worker dylib exec install codec; do
+      if search_paths -q '^[[:space:]]{2}"'"$retired"'"[[:space:]]*:' "$manifest"; then
+        echo "GUARDRAIL FAILED: obsolete $retired field in official manifest: $manifest" >&2
+        fail=1
+      fi
+    done
+    if search_paths -q '^[[:space:]]{2}"binary"[[:space:]]*:' "$manifest"; then
       if [[ ! -f "$plugin_dir/Cargo.toml" || ! -f "$plugin_dir/src/main.rs" ]]; then
-        echo "GUARDRAIL FAILED: executable official plugin must be Rust: $plugin_dir" >&2
+        echo "GUARDRAIL FAILED: executable official plugin must be a Rust binary crate: $plugin_dir" >&2
         fail=1
         continue
       fi
-      if ! search_paths -q '"\./flash-plugin-'"$plugin_id"'"' "$manifest"; then
-        echo "GUARDRAIL FAILED: official plugin exec must be ./flash-plugin-$plugin_id: $manifest" >&2
-        fail=1
-      fi
-    fi
-    # Hermetic-crate invariants: every executable plugin is a standalone
-    # crate with a committed lock and canonical clippy config.
-    if [[ -f "$plugin_dir/Cargo.toml" ]]; then
-      if search_paths -q 'workspace' "$plugin_dir/Cargo.toml"; then
-        echo "GUARDRAIL FAILED: hermetic plugin crates must not reference a cargo workspace: $plugin_dir" >&2
-        fail=1
-      fi
-      if ! cmp -s "$plugin_dir/clippy.toml" Plugins/_flash_plugin_rust/clippy.toml; then
-        echo "GUARDRAIL FAILED: Rust plugin must carry the canonical clippy.toml: $plugin_dir" >&2
-        fail=1
-      fi
-      if [[ ! -f "$plugin_dir/Cargo.lock" ]]; then
-        echo "GUARDRAIL FAILED: hermetic plugin crate must commit its Cargo.lock: $plugin_dir" >&2
-        fail=1
-      fi
-    fi
-    [[ -f "$plugin_dir/src/main.rs" ]] || continue
-    # A plugin's sources are pushed or live as a whole. Pushed: it publishes
-    # its complete catalog, whole or source by source, from whichever module
-    # of the crate owns it. Live (`"live"` on the entries): the host pulls
-    # them with `search`, so it answers `on_search` and publishes nothing.
-    if search_paths -q '^[[:space:]]*"sources"[[:space:]]*:' "$manifest"; then
-      if search_paths -q '^[[:space:]]*"live"[[:space:]]*:' "$manifest"; then
-        if ! search_paths -q 'fn on_search[[:space:]]*\(' "$plugin_dir/src"; then
-          echo "GUARDRAIL FAILED: live sources plugin must answer search: $plugin_dir" >&2
-          fail=1
-        fi
-        if search_paths -q 'publish(_source)?[[:space:]]*\(' "$plugin_dir/src"; then
-          echo "GUARDRAIL FAILED: live sources plugin must not publish a catalog: $plugin_dir" >&2
-          fail=1
-        fi
-      elif ! search_paths -q 'publish(_source)?[[:space:]]*\(' "$plugin_dir/src"; then
-        echo "GUARDRAIL FAILED: sources plugin must push-publish its catalog: $plugin_dir" >&2
+      expected_bin="flash-plugin-$plugin_id"
+      if ! search_paths -q '"'"$expected_bin"'"' "$manifest"; then
+        echo "GUARDRAIL FAILED: official plugin binary must be $expected_bin: $manifest" >&2
         fail=1
       fi
     fi
   done
+
+  # Protocol v1 is the single binary wire format (zero backward compatibility):
+  # ProtocolV2, CBOR, ciborium, WireValue, and protocol/v2.json must never reappear.
+  check_absent \
+    "no retired Protocol v2 / CBOR / WireValue symbols" \
+    "ProtocolV2|CBOREncoder|CBORDecoder|CBORValue|ciborium|WireValue|protocol/v2\\.json|PluginWireCodecKind" \
+    Sources Plugins/sdk Plugins/Cargo.toml Scripts/generate-protocol.py Scripts/benchmark-plugins.py
+
+  # Zero unsafe code anywhere in Plugins/: enforced by workspace rustc lint
+  # `unsafe_code = "forbid"` plus a lexical scan across every Rust source file.
+  if ! unsafe_report="$(python3 - <<'PY'
+import pathlib, re, sys
+root = pathlib.Path("Plugins")
+pattern = re.compile(
+    r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?unsafe\s+(?:fn|trait|impl|extern)\b"
+    r"|\bunsafe\s*\{"
+    r"|#\[\s*unsafe\s*\("
+    r"|#!\[\s*allow\s*\([^)]*unsafe_code"
+)
+failures = []
+for path in sorted(root.rglob("*.rs")):
+    if "target" in path.parts:
+        continue
+    text = re.sub(r"//[^\n]*", "", path.read_text(errors="replace"))
+    for match in pattern.finditer(text):
+        line = text.count("\n", 0, match.start()) + 1
+        failures.append(f"{path}:{line}: forbidden unsafe syntax")
+print("\n".join(failures))
+sys.exit(1 if failures else 0)
+PY
+  )"; then
+    echo "GUARDRAIL FAILED: Plugins/ must contain zero unsafe Rust code" >&2
+    echo "$unsafe_report" >&2
+    fail=1
+  fi
+
+  check_absent \
+    "no disable-library-validation entitlement anywhere" \
+    "disable-library-validation" \
+    Resources Sources Scripts/install.sh Scripts/_common.sh
 
   check_absent \
     "plugin installs must stay localized to FLASH_PLUGIN_DATA_DIR" \
@@ -528,7 +562,7 @@ check_absent \
   "every Flash command is two words: flash <topic> <action>" \
   '"flash",[[:space:]]*"[a-z][a-z0-9_]*"[[:space:]]*(\]|,[[:space:]]*"--)' \
   config.default.toml README.md AGENTS.md docs Inspector/src Plugins/*/manifest.json \
-  Sources/flash/App/HelpDocs.swift Sources/flash/App/NormalMode/HelpText.swift
+  Sources/flash/Diagnostics/HelpDocs.swift Sources/flash/Input/NormalMode/HelpText.swift
 
 if tracked="$(git ls-files -- 'Tests/BrowserSnapshots/snapshots/collected-*' 'Tests/BrowserSnapshots/allowlists/collected-*')" &&
   [[ -n "$tracked" ]]; then
@@ -750,7 +784,7 @@ fi
 check_absent_except \
   "diagnostics go through FlashLog (no print, NSLog or debugPrint in the resident)" \
   "^[[:space:]]*(print|NSLog|debugPrint)\\(" \
-  '^Sources/flash/FlashCLI\.swift:' \
+  '^Sources/flash/Bootstrap/FlashCLI\.swift:' \
   "${RUNTIME_SWIFT[@]}"
 
 # Every GitHub Action runs at a full commit, never a movable tag or branch:
@@ -835,6 +869,41 @@ PY
 )"; then
   echo "GUARDRAIL FAILED: the macOS floor is one version everywhere" >&2
   echo "$floor_report" >&2
+  fail=1
+fi
+
+# Unified status namespace: `flash.plugin.*` status tokens are retired in favor
+# of `flash.<plugin_id>.<segment>` and `flash.plugins.<metric>`. OTel metric
+# names (`FlashTelemetry.swift`, `docs/telemetry.md`) and DispatchQueue labels
+# remain untouched.
+if ! status_ns_report="$(python3 - <<'PY'
+import pathlib, re, sys
+TOKEN_RE = re.compile(r"flash\.plugin\.")
+OTEL_SKIP = {
+    "Sources/flash/Diagnostics/Telemetry/FlashTelemetry.swift",
+    "Sources/flash/Config/ConfigLoader+StatusBar.swift",
+    "docs/telemetry.md",
+}
+QUEUE_RE = re.compile(r'label:\s*"flash\.plugin\.|queue\.name\s*=\s*"flash\.plugin\.')
+failures = []
+for target in (
+    [pathlib.Path("config.default.toml")]
+    + sorted(pathlib.Path("Sources/flash").rglob("*.swift"))
+    + sorted(pathlib.Path("Inspector/src").rglob("*.ts"))
+    + sorted(pathlib.Path("docs").rglob("*.md"))
+):
+    rel = target.as_posix()
+    if rel in OTEL_SKIP or not target.is_file():
+        continue
+    for lineno, line in enumerate(target.read_text(errors="replace").splitlines(), 1):
+        if TOKEN_RE.search(line) and not QUEUE_RE.search(line):
+            failures.append(f"{rel}:{lineno}: retired flash.plugin.* status token")
+print("\n".join(failures))
+sys.exit(1 if failures else 0)
+PY
+)"; then
+  echo "GUARDRAIL FAILED: use unified flash.<namespace>.<field> or flash.plugins.* instead of flash.plugin.*" >&2
+  echo "$status_ns_report" >&2
   fail=1
 fi
 

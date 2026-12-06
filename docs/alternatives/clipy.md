@@ -1,14 +1,15 @@
 # Flash and Clipy
 
 [Clipy](https://github.com/Clipy/Clipy) is a "Clipboard extension app for
-macOS": a clipboard history and a library of snippets, each opened as a
-native menu from its own shortcut. It descends from naotaka's ClipMenu,
-whose code was published as open source, and is maintained by Econa77.
+macOS": a clipboard history and a library of snippets, each opened as a native
+menu from its own shortcut. It descends from naotaka's ClipMenu, whose code
+was published as open source, and is maintained by Econa77.
+
 After about eight years without a release, development restarted: 1.3.0
-arrived in June 2026 for macOS 13 and later, moving its database from Realm
-to SQLite, and 1.4.0 followed on 12 October 2026 with rebuilt settings, HTML
-copies, automatic history deletion and a Universal Clipboard exclusion.
-Clipy is MIT, free, about 8,900 stars.
+arrived in June 2026 for macOS 13 and later, moving its database from Realm to
+SQLite, and 1.4.0 followed on 12 October 2026 with rebuilt settings, HTML
+copies, automatic history deletion and a Universal Clipboard exclusion. Clipy
+is MIT, free, about 8,900 stars.
 
 Flash's [clipboard history](../clipboard.md) is a search box rather than a
 menu, and its snippets come from a plugin. This page is for Clipy users
@@ -17,7 +18,7 @@ deciding whether to move both, or neither.
 | | Clipy | Flash |
 | --- | --- | --- |
 | License, price | MIT, free; donations | MIT, free |
-| Platforms | macOS 13+ | macOS 13+ |
+| Platforms | macOS 13+ | macOS 13+ (14+ for local Vision OCR and dictation) |
 | Permissions | Accessibility, to paste | Accessibility |
 | History | Text, images, HTML and other formats, in a menu; automatic deletion settings | Text, formatted text, images, file copies; up to 10,000 entries, searched |
 | Snippets | Folders of snippets in a menu (Shift-Command-B), an editor, XML import and export | The snippets plugin: one TOML or JSON file, searched with `@snippets`, typed into the app |
@@ -40,7 +41,6 @@ deciding whether to move both, or neither.
   apps mark as concealed, transient or auto-generated.
 - **Automatic history deletion**, where Flash only keeps a number of
   entries.
-- **macOS 13** is enough; Flash needs 14.
 
 ## Where Flash is stronger
 
@@ -79,7 +79,7 @@ deciding whether to move both, or neither.
 | Snippet folders | One flat list in a snippets file; give related snippets a shared word to find them together |
 | Snippet editor, XML import and export | Edit the file; convert an XML export once, by hand or with a script |
 | Excluded apps, Universal Clipboard exclusion | Not available |
-| Automatic deletion | `[clipboard] history_size`, a number of entries |
+| Automatic deletion | `[plugins.clipboard] history_size`, a number of entries |
 | Paste as plain text | `<shift-cr>` |
 | Clipy snippets as pins | `<cmd-p>` on a `!clip` row |
 

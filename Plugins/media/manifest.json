@@ -1,10 +1,22 @@
 {
   "id": "media",
   "name": "Media",
-  "version": "0.1.0",
-  "description": "The output volume and its mute, the default audio input and output, and what the media apps are playing: `volume up`, `volume down`, `volume mute`, `audio input`, `audio output` and `media status`.",
-  "exec": [
-    "./flash-plugin-media"
+  "version": "1.0.0",
+  "description": "The output volume and its mute, the default audio input and output, and what the media apps are playing: `volume up`, `volume down`, `volume set`, `volume mute`, `audio input`, `audio output` and `media status`.",
+  "detect": "universal",
+  "binary": "flash-plugin-media",
+  "capabilities": [
+    "audio_devices",
+    "apple_events"
+  ],
+  "apple_events_targets": [
+    "com.spotify.client",
+    "com.apple.Music",
+    "com.apple.TV",
+    "com.apple.podcasts"
+  ],
+  "listen": [
+    "core:apps.changed"
   ],
   "commands": [
     {
@@ -23,26 +35,61 @@
       "description": "Mute or unmute the output"
     },
     {
+      "command": "volume",
+      "subcommand": "set",
+      "description": "Set output volume to the nearest native 1/16 step for --percent (0-100)",
+      "args": [
+        {
+          "name": "percent",
+          "type": "integer",
+          "required": true,
+          "min": 0,
+          "max": 100,
+          "description": "Target output volume percentage (0-100)"
+        }
+      ]
+    },
+    {
       "command": "audio",
       "subcommand": "input",
-      "description": "List the audio inputs, or select one with --device",
+      "description": "List the audio inputs, select one with --device, or cycle with --next/--previous",
       "args": [
         {
           "name": "device",
           "type": "string",
           "description": "The input to select, by name or UID"
+        },
+        {
+          "name": "next",
+          "type": "flag",
+          "description": "Switch to the next audio input device (wraps)"
+        },
+        {
+          "name": "previous",
+          "type": "flag",
+          "description": "Switch to the previous audio input device (wraps)"
         }
       ]
     },
     {
       "command": "audio",
       "subcommand": "output",
-      "description": "List the audio outputs, or select one with --device",
+      "description": "List the audio outputs, select one with --device, or cycle with --next/--previous",
       "args": [
         {
           "name": "device",
           "type": "string",
           "description": "The output to select, by name or UID"
+        },
+        {
+          "name": "next",
+          "type": "flag",
+          "description": "Switch to the next audio output device (wraps)"
+        },
+        {
+          "name": "previous",
+          "type": "flag",
+          "description": "Switch to the previous audio output device (wraps)"
         }
       ]
     },
@@ -52,17 +99,19 @@
       "description": "Show what the media apps are playing and the volume"
     }
   ],
-  "listen": [
-    "core:apps.changed"
-  ],
-  "capabilities": [
-    "audio_devices",
-    "apple_events"
-  ],
-  "apple_events_targets": [
-    "com.spotify.client",
-    "com.apple.Music",
-    "com.apple.TV",
-    "com.apple.podcasts"
+  "modules": [
+    {
+      "id": "media",
+      "on_command": [
+        "volume up",
+        "volume down",
+        "volume set",
+        "volume mute",
+        "audio input",
+        "audio output",
+        "media status"
+      ],
+      "idle_ttl_ms": 60000
+    }
   ]
 }

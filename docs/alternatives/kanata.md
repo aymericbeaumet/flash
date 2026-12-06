@@ -4,11 +4,13 @@
 keyboard remapper for Linux, macOS and Windows": `defsrc` and `deflayer`
 tables, `tap-hold` and its variants, `layer-while-held` and `layer-switch`,
 one-shot keys, chords, sequences, tap-dance, caps-word, macros and a TCP
-server for scripts. It is LGPL-3.0 Rust, inspired by KMonad, about 8,000
-stars, v1.12.0 in July 2026 (a 1.13.0 prerelease in October), and in
-Homebrew. Of the Linux remappers it is the one that comes with you: on a
-Mac it runs on Karabiner's DriverKit virtual keyboard, and Flash binds what
-it sends. The two do different jobs, so keep kanata.
+server for scripts.
+
+It is LGPL-3.0 Rust, inspired by KMonad, about 8,000 stars, v1.12.0 in July
+2026 (a 1.13.0 prerelease in October), and in Homebrew. Of the Linux remappers
+it is the one that comes with you: on a Mac it runs on Karabiner's DriverKit
+virtual keyboard, and Flash binds what it sends. The two do different jobs, so
+keep kanata.
 
 | | kanata | Flash |
 | --- | --- | --- |
@@ -90,7 +92,7 @@ address):
 ```toml
 [mode.all.mappings]
 "cmd+ctrl+alt+shift+f" = ["flash", "mouse", "target"]
-"cmd+ctrl+alt+shift+g" = ["flash", "mouse", "grid", "--bisect"]
+"cmd+ctrl+alt+shift+g" = ["flash", "mouse", "grid"]
 "cmd+ctrl+alt+shift+<space>" = ["flash", "mode", "flashlight"]
 "cmd+ctrl+alt+shift+w" = ["flash", "window", "switch"]
 "cmd+ctrl+alt+shift+t" = ["flash", "mode", "terminal"]
@@ -129,7 +131,30 @@ sketch to adapt, and `deflayer browser` has to exist.
 
 NORMAL and layers are Flash's modes, off until an all-mode chord runs
 `mode normal` or `mode leave` ([advanced mode](../modes.md#advanced-mode));
-the chords above work without them.
+the chords above work without them. To move action layers, sequences and
+per-app tables into `flash.toml` while keeping hardware remaps in kanata (or
+Karabiner-Elements):
+
+```toml
+[mode.all.mappings]
+"ctrl+alt+n" = ["flash", "mode", "leave"]
+"cmd+ctrl+w" = ["flash", "mode", "layer", "--name=window"]
+
+[mode.layers.window]
+label = "WIN"
+sticky = false
+
+[mode.layers.window.mappings]
+"h" = ["flash", "window", "move", "--position=lefthalf"]
+"l" = ["flash", "window", "move", "--position=righthalf"]
+"f" = ["flash", "window", "move", "--position=maximized"]
+
+[mode.normal.mappings]
+"<leader>s" = ["flash", "window", "switch"]
+
+[mode.apps."org.mozilla.firefox".normal.mappings]
+"<leader>t" = ["flash", "mode", "flashlight", "--query=@tabs"]
+```
 
 *Checked 2026-10-23 against the kanata
 [README](https://github.com/jtroo/kanata),

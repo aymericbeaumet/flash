@@ -1,0 +1,78 @@
+{
+  "id": "webai",
+  "name": "Web AI Chat",
+  "version": "1.0.0",
+  "description": "Sandboxed web AI chat bangs (!ai, !gemini, !perplexity, !deepseek, !mistral, !t3, !v0, …).",
+  "detect": "universal",
+  "binary": "flash-plugin-webai",
+  "default_bang_icon": {
+    "kind": "scheme",
+    "scheme": "https"
+  },
+  "bangs": [
+    { "token": "ai", "description": "Open Duck.ai (pre-fills query if provided)" },
+    { "token": "aichat", "description": "Open Duck.ai (pre-fills query if provided)" },
+    { "token": "chat", "description": "Open Duck.ai (pre-fills query if provided)" },
+    { "token": "copilot", "description": "Open Microsoft Copilot (pre-fills query if provided)" },
+    { "token": "ddg-ai", "description": "Open Duck.ai (pre-fills query if provided)" },
+    { "token": "ddg-chat", "description": "Open Duck.ai (pre-fills query if provided)" },
+    { "token": "deepseek", "description": "Open DeepSeek" },
+    { "token": "duckai", "description": "Open Duck.ai (pre-fills query if provided)" },
+    { "token": "felo", "description": "Open Felo (pre-fills query if provided)" },
+    { "token": "gai", "description": "Open Google AI Mode (pre-fills query if provided)" },
+    { "token": "gemini", "description": "Open Gemini (pre-fills query if provided)" },
+    { "token": "googleai", "description": "Open Google AI Mode (pre-fills query if provided)" },
+    { "token": "huggingchat", "description": "Open HuggingChat" },
+    { "token": "ithy", "description": "Open Ithy (pre-fills query if provided)" },
+    { "token": "kagiassistant", "description": "Open Kagi Assistant (pre-fills query if provided)" },
+    { "token": "kimi", "description": "Open Kimi" },
+    { "token": "lechat", "description": "Open Le Chat (pre-fills query if provided)" },
+    { "token": "lmarena", "description": "Open LMArena" },
+    { "token": "lumo", "description": "Open Lumo (pre-fills query if provided)" },
+    { "token": "metaai", "description": "Open Meta AI" },
+    { "token": "mistral", "description": "Open Le Chat (pre-fills query if provided)" },
+    { "token": "perplexity", "description": "Open Perplexity (pre-fills query if provided)" },
+    { "token": "phind", "description": "Open Phind (pre-fills query if provided)" },
+    { "token": "piai", "description": "Open Pi" },
+    { "token": "poeai", "description": "Open Poe" },
+    { "token": "pplx", "description": "Open Perplexity (pre-fills query if provided)" },
+    { "token": "ppx", "description": "Open Perplexity (pre-fills query if provided)" },
+    { "token": "protonlumo", "description": "Open Lumo (pre-fills query if provided)" },
+    { "token": "qwen", "description": "Open Qwen Chat" },
+    { "token": "t3", "description": "Open T3 Chat (pre-fills query if provided)" },
+    { "token": "v0", "description": "Open v0 (pre-fills query if provided)" },
+    { "token": "youai", "description": "Open You.com (pre-fills query if provided)" },
+    { "token": "zai", "description": "Open Z.ai" },
+    { "token": "гии", "description": "Open Google AI Mode (pre-fills query if provided)" }
+  ],
+  "modules": [
+    {
+      "id": "bangs",
+      "on_bang": [
+        "ai", "aichat", "chat", "copilot", "ddg-ai", "ddg-chat", "deepseek",
+        "duckai", "felo", "gai", "gemini", "googleai", "huggingchat", "ithy",
+        "kagiassistant", "kimi", "lechat", "lmarena", "lumo", "metaai",
+        "mistral", "perplexity", "phind", "piai", "poeai", "pplx", "ppx",
+        "protonlumo", "qwen", "t3", "v0", "youai", "zai", "гии"
+      ],
+      "idle_ttl_ms": 60000
+    }
+  ],
+  "capabilities": [
+    "open",
+    "apple_events"
+  ],
+  "apple_events_targets": [
+    "com.apple.systemevents"
+  ],
+  "help": {
+    "topics": [
+      {
+        "name": "webai",
+        "title": "Web AI Chat",
+        "summary": "Sandboxed web-only AI chat bangs (!ai, !gemini, !perplexity, !deepseek, !mistral, !t3, !v0, …).",
+        "body": "# Web AI Chat\n\nRuns inside a deny-default Seatbelt sandbox and handles web-only AI chat bangs (`!ai`, `!gemini`, `!perplexity`, `!deepseek`, `!mistral`, `!t3`, `!v0`, and aliases), opening the provider URL via `host.open` and scheduling Return when a query is pre-filled.\n\nProvider-specific desktop/CLI integrations and quota metrics live in the dedicated `claude`, `codex`, `antigravity`, and `grok` plugins.\n"
+      }
+    ]
+  }
+}

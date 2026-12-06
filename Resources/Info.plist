@@ -21,7 +21,7 @@
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.0</string>
+    <string>3.0.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
@@ -35,7 +35,7 @@
     <key>NSAppleEventsUsageDescription</key>
     <string>Flash controls apps for keyboard actions, reads what your media apps are playing and your notes in Notes for the flashlight, and reads browser tabs through enabled plugins.</string>
     <key>NSContactsUsageDescription</key>
-    <string>Flash lists your contacts' names in the flashlight when you search @contacts.cards, and shows the one you pick in Contacts.</string>
+    <string>Flash searches your contacts by name, email, phone number and work details when you use @contacts, and opens the card you pick in Contacts.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Flash shows your next event in its status bar when your configuration asks for it, and opens its meeting link with calendar join.</string>
     <key>NSCalendarsUsageDescription</key>
@@ -46,5 +46,9 @@
     <string>Flash lists your open reminders in the flashlight when you search @reminders.tasks, and shows the one you pick in Reminders.</string>
     <key>NSLocationUsageDescription</key>
     <string>Flash uses Location permission only to read the name of the currently connected Wi-Fi network.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Flash uses Screen Recording permission only for 100%-local, in-memory Apple Vision OCR fallback on windows without Accessibility targets and for the screenshot plugin. No screen pixels are ever saved or transmitted.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Flash uses the microphone only while you actively trigger native local speech-to-text dictation. Audio is transcribed locally on your Mac and is never saved or uploaded.</string>
 </dict>
 </plist>

@@ -1,0 +1,20 @@
+[package]
+name = "flash-terminal-common"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[lints]
+workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+flash_plugin = { path = "../../sdk/flash-plugin" }
+regex.workspace = true
+tokio = { workspace = true, features = ["fs", "process"] }
+unicode-width.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

@@ -1,6 +1,6 @@
 //! Pure CSS color query evaluator.
 
-use flash_plugin::QueryAnswer;
+use flash_plugin::{Item, ItemExt};
 
 use crate::Engine;
 
@@ -248,12 +248,13 @@ fn color_forms(rgb: Rgb) -> Vec<String> {
 pub(crate) struct Colors;
 
 impl Engine for Colors {
-    fn answers(&self, query: &str) -> Vec<QueryAnswer> {
+    fn answers(&self, query: &str) -> Vec<Item> {
         parse_color(query)
             .map(color_forms)
             .unwrap_or_default()
             .into_iter()
-            .map(|title| QueryAnswer::copy_text(title, Some("color")))
+            .enumerate()
+            .map(|(i, title)| Item::copy_answer(format!("color:{i}"), title, Some("color".into())))
             .collect()
     }
 }
@@ -261,7 +262,7 @@ impl Engine for Colors {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flash_plugin::CandidateEffect;
+    use flash_plugin::Effect;
 
     #[test]
     fn parses_every_supported_syntax() {
@@ -306,7 +307,7 @@ mod tests {
         for answer in color_answers {
             assert_eq!(answer.subtitle.as_deref(), Some("color"));
             match answer.effect {
-                CandidateEffect::CopyText { text } => assert_eq!(text, answer.title),
+                Some(Effect::CopyText { text }) => assert_eq!(text, answer.title),
                 other => panic!("unexpected effect: {other:?}"),
             }
         }

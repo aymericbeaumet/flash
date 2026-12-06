@@ -1,4 +1,5 @@
 import FlashCore
+import FlashProviders
 import Foundation
 
 struct PluginReference: Equatable {
@@ -133,6 +134,14 @@ enum PluginConfigValue: Equatable {
   }
 }
 
+/// `[hints] grid_style`: the shape `mouse grid` draws.
+enum HintGridStyle: String, CaseIterable, Equatable, Sendable {
+  /// Keyboard-shaped matrix of cells (`mouse_grid_keys`).
+  case grid
+  /// Halves (`h`/`j`/`k`/`l` or layout arrows) and quadrants (`y`/`u`/`b`/`n`).
+  case bisect
+}
+
 /// `[overlay] hint_placement`: where a hint chip sits relative to its target
 /// frame. The geometry is `HintPlacement.chipFrame`.
 enum HintPlacement: String, CaseIterable, Equatable {
@@ -147,10 +156,10 @@ enum HintPlacement: String, CaseIterable, Equatable {
   case below
 }
 
-struct Config {
+struct Config: Sendable {
   struct App: Equatable {
     /// macOS menu-bar icon (see `StatusItemController.swift`, the single
-    /// sanctioned status item) carrying About / Open Configuration / Quit.
+    /// sanctioned status item) with live state icon and quick-action menu.
     /// `[app] menu_bar_icon = false` hides it — Flash stays fully
     /// driveable through the CLI and mappings without it.
     var menuBarIcon: Bool = true
@@ -180,8 +189,40 @@ struct Config {
     var layout: String = "qwerty"
   }
 
-  struct Clipboard: Equatable {
-    var historySize: Int = 1_000
+  /// Native local speech-to-text dictation (`[dictation]`). Opt-in; off by
+  /// default (`enabled = false`) so no models load and the microphone is never
+  /// touched until the user enables it and invokes `dictate start|toggle`.
+  struct Dictation: Equatable, Sendable {
+    var enabled: Bool = false
+    /// Priority list of preferred microphones (exact CoreAudio UID, model UID,
+    /// or case-insensitive device name). Disconnected entries are skipped;
+    /// falls back to the system default input without mutating it.
+    var microphones: [String] = []
+    /// Custom terms whose exact spellings should be preserved in transcripts.
+    var vocabulary: [String] = []
+    /// Exact word-boundary phrase replacements applied after transcription.
+    var replacements: [String: String] = [:]
+    /// Directory containing `parakeet-ultra/` and `silero-vad/` CoreML bundles.
+    var modelDir: String = DictationPipelineConfig.defaultModelDir
+    /// Run optional local LLM cleanup (`dictation.postprocess.v1` / `llm.v1`) on transcripts.
+    var enhance: Bool = true
+    /// Prewarm Silero VAD + Parakeet Ultra CoreML models after launch and wake.
+    var prewarm: Bool = true
+    /// Play subtle native system cues on dictation start and stop.
+    var sounds: Bool = true
+
+    /// Expanded filesystem path for `modelDir`.
+    var resolvedModelDir: String {
+      (modelDir as NSString).expandingTildeInPath
+    }
+
+    var pipelineConfig: DictationPipelineConfig {
+      DictationPipelineConfig(
+        modelDir: resolvedModelDir,
+        enhance: enhance,
+        vocabulary: vocabulary,
+        replacements: replacements)
+    }
   }
 
   /// Which target gets the easiest label (`[hints] label_order`).
@@ -195,24 +236,6 @@ struct Config {
     case zones
   }
 
-  /// What the digits do in `--adjust` (`[hints] adjust_digits`).
-  enum AdjustDigits: String, Equatable, CaseIterable {
-    /// `1`–`9` place the point at n/10 of the target's width.
-    case width
-    /// A numeric-keypad grid: `7` `8` `9` across the top third, `4` `5` `6`
-    /// the middle and `1` `2` `3` the bottom.
-    case grid
-  }
-
-  /// Which apps share `mouse position`'s saved positions
-  /// (`[hints] position_history_scope`).
-  enum PositionScope: String, Equatable, CaseIterable {
-    /// One list for every app.
-    case global
-    /// A list per app: a position saved in one never shows in another.
-    case app
-  }
-
   struct Hints: Equatable {
     var keys: String = Alphabet.defaultKeys
     var minLength: Int = 1
@@ -220,10 +243,8 @@ struct Config {
     /// Keys that outrank the layout's ease, best first (`key_priority`).
     var keyPriority: String = ""
     var labelOrder: LabelOrder = .reading
-    var adjustDigits: AdjustDigits = .width
-    /// How many positions `mouse position` keeps (per app when scoped).
-    var positionHistorySize: Int = 16
-    var positionHistoryScope: PositionScope = .global
+    /// Shape drawn by `mouse grid`: `"grid"` or `"bisect"`.
+    var gridStyle: HintGridStyle = .grid
     /// A newly focused app brings the pointer to the centre of its window.
     var pointerFollowsFocus = false
     /// `mouse pointer` movement: points per keystroke at rest, added per
@@ -251,6 +272,13 @@ struct Config {
     /// fully opaque, 0.0 invisible. Default 0.5 — the underlying window
     /// stays clearly visible through the precision grid.
     var mouseGridOpacity: Double = 0.5
+    /// Fall back to 100%-local Apple Vision OCR on activation when
+    /// Accessibility yields only window chrome or an opaque canvas.
+    /// Never runs during background refreshes, under Secure Input, or over
+    /// sensitive password-manager apps.
+    var ocrFallback: Bool = true
+    /// Vision OCR accuracy vs. latency trade-off (`"fast"` or `"accurate"`).
+    var ocrRecognitionLevel: OCRRecognitionLevel = .accurate
   }
   struct Overlay: Equatable {
     var fontSize: Double = 12
@@ -288,8 +316,8 @@ struct Config {
     /// Milliseconds a transient banner (command output, "Copied: …")
     /// stays up.
     var bannerDurationMs: Int = 700
-    /// Where a hint chip sits relative to its target. Only the chip moves:
-    /// the click aims at the same point whatever the placement.
+    /// Where a hint chip sits relative to its target. Committed clicks move to
+    /// the chip's centre, clamped inside `effectiveAnchorRect`.
     var hintPlacement: HintPlacement = .corner
     /// `[overlay.dark]`: chip colours drawn while the system appearance is
     /// dark. An empty value keeps its `[overlay]` counterpart.
@@ -377,7 +405,7 @@ struct Config {
     /// opens `url` with the query percent-encoded into each `{query}`; a URL
     /// without one is a quicklink, opened as written. `description` is what
     /// the `!` list shows under the trigger; empty shows the URL.
-    struct Bang: Equatable {
+    struct Bang: Equatable, Sendable {
       var url: String
       var description: String = ""
     }
@@ -475,11 +503,6 @@ struct Config {
       var maxPoints = 60
       var maxLogs = 1000
       var maxSpans = 1000
-
-      var limits: TelemetryStore.Limits {
-        TelemetryStore.Limits(
-          maxSeries: maxSeries, maxPoints: maxPoints, maxLogs: maxLogs, maxSpans: maxSpans)
-      }
     }
 
     /// Flash's own telemetry, sent to an OTLP/HTTP endpoint.
@@ -487,7 +510,7 @@ struct Config {
       /// The OTLP/HTTP base URL; each signal posts to `<endpoint>/v1/<signal>`.
       /// Empty turns the exporter off.
       var endpoint = ""
-      var encoding = OTLPEncoding.protobuf
+      var encoding = OTLPEncoding.json
       var gzip = false
       /// Sent with every request. Explicit values only, never logged or
       /// shown by the inspector.
@@ -524,9 +547,12 @@ struct Config {
     /// Third-party plugins explicitly requested by the user. Official
     /// bundled plugins are discovered from the app bundle, not this list.
     var thirdParty: [PluginReference] = []
-    /// Plugin ids to keep unloaded. This applies to bundled and third-party
-    /// plugins so users can opt out of the default plugin layer entirely.
-    var disabled: Set<String> = []
+    /// Explicit flat list of enabled official plugin ids. When `nil` (omitted
+    /// from config), every discovered official plugin is enabled. When set
+    /// (e.g. by `StarterConfig` or `flash plugins audit --write`), only listed
+    /// official plugins load; explicitly declared `third_party` plugins always
+    /// load. Plugin groups (`@…`) are deliberately not supported.
+    var enabled: [String]? = nil
     /// When true (the default), each plugin's directory tree is watched
     /// and any file change triggers a plugin reload. Set to false to
     /// disable hot-reload — useful if a plugin keeps a noisy log
@@ -540,9 +566,35 @@ struct Config {
     /// startup — 5 s is the protocol default.
     var startupTimeoutSeconds: Int = 5
     /// Per-plugin user settings from `[plugins.<id>]` tables. Delivered to
-    /// each plugin as a JSON object via `FLASH_PLUGIN_CONFIG`. Keyed by
-    /// plugin id, then by setting name.
+    /// each plugin in its `plugin.mount` frame. Keyed by plugin id, then by
+    /// setting name.
     var settings: [String: [String: PluginConfigValue]] = [:]
+
+    /// Whether an official plugin id is enabled under this configuration.
+    /// When `[plugins] enabled` is omitted (`nil`), every official plugin is
+    /// enabled except `detect = "opt_in"` plugins (such as `tiling`), which
+    /// require explicit opt-in via `[plugins] enabled`.
+    func isOfficialPluginEnabled(_ id: String, detect: PluginDetectSpec? = nil) -> Bool {
+      if let enabled { return enabled.contains(id) }
+      return detect != .optIn
+    }
+
+    /// Whether a plugin from `origin` is enabled. Third-party plugins
+    /// explicitly listed in `third_party` are always enabled.
+    func isPluginEnabled(
+      _ id: String, origin: PluginOrigin, detect: PluginDetectSpec? = nil
+    ) -> Bool {
+      switch origin {
+      case .official: return isOfficialPluginEnabled(id, detect: detect)
+      case .github, .file: return true
+      }
+    }
+
+    /// Manifest-aware overload honoring `detect = "opt_in"` when
+    /// `[plugins] enabled` is omitted.
+    func isPluginEnabled(_ manifest: PluginManifest, origin: PluginOrigin) -> Bool {
+      isPluginEnabled(manifest.id, origin: origin, detect: manifest.detect)
+    }
   }
   /// `[popup]`: the chrome every popup shares — hover previews, pinned
   /// popups and standalone popup windows alike.
@@ -732,10 +784,13 @@ struct Config {
 
   struct StatusBar: Equatable {
     /// Which displays show the bar. `all` (default) puts it on every screen's
-    /// top band; `primary` shows it only on the main (menu-bar) display.
-    enum Monitor: String {
+    /// top band; `primary` shows it only on the main (menu-bar) display;
+    /// `index(n)` pins it to the 1-based display numbered left to right (falling
+    /// back to `primary` if disconnected), matching `[widgets.<name>] screen`.
+    enum Monitor: Equatable, Hashable, Sendable {
       case all
       case primary
+      case index(Int)
     }
 
     /// Whether the persistent top status bar is shown. This is the *sole*
@@ -767,6 +822,10 @@ struct Config {
     var template: FlashStatusBarTemplate = Self.defaultTemplate
     var sources: [String: FlashStatusBarSourceDefinition] = [:]
     var sourcesUsingDefaultInterval: Set<String> = []
+    /// Reusable named status-format fragments (`[statusbar.modules]`), expanded
+    /// via `#{module:user.<name>}` (or bare `#{module:<name>}`) alongside
+    /// plugin-declared `status_modules` (`#{module:<plugin_id>.<name>}`).
+    var modules: [String: String] = [:]
     /// What a click on a `#[range=user|<name>]…#[norange]` span does —
     /// tmux's status-line mouse model: the span names an action, the
     /// binding lives outside the string. `[statusbar.click]` values are a
@@ -862,7 +921,8 @@ struct Config {
 
   /// `[startup]`: the commands Flash runs once each time it launches, after
   /// the configuration loads, and again on `startup run`. Editing them never
-  /// runs them; see `StartupRunner`.
+  /// `[startup] run`, executed once at launch and on `flash startup run` by
+  /// the bundled `startup` plugin.
   struct Startup: Equatable, Sendable {
     /// In order, each a Flash command or an executable, as a monitor's
     /// `run` takes them. Empty runs nothing.
@@ -968,7 +1028,7 @@ struct Config {
         if !value.isEmpty { return " watches either a value or an event, not both" }
         if warning != nil || error != nil { return " has thresholds, which only a value has" }
         if let pattern = event.first(where: { pattern in
-          !PluginProtocol.hostEvents.contains { PluginPattern(pattern).matches($0) }
+          !HostEvent.allCases.contains { PluginPattern(pattern).matches($0.rawValue) }
         }) {
           return ".event \"\(pattern)\" matches no host event"
         }
@@ -996,33 +1056,34 @@ struct Config {
       return nil
     }
 
-    func spec(name: String) -> StatusMonitorSpec {
-      StatusMonitorSpec(
-        enabled: enabled && problem == nil,
-        origin: Config.defaultMonitors[name] == nil ? .config : .default,
-        value: FlashStatusBarTemplate(
-          template: value, origin: StatusFormatOrigin("monitors.\(name).value")),
-        message: message.isEmpty
-          ? nil
-          : FlashStatusBarTemplate(
-            template: message, origin: StatusFormatOrigin("monitors.\(name).message")),
-        detail: detail.isEmpty
-          ? nil
-          : FlashStatusBarTemplate(
-            template: detail, origin: StatusFormatOrigin("monitors.\(name).detail")),
-        warning: warning, error: error, direction: direction, intervalSeconds: intervalSeconds,
-        fires: run.isEmpty ? .never : (warning == nil && error == nil ? .onChange : .onRise),
-        alerts: alert, notifies: notify)
+    /// Status-template watch spec for `StatusBarController` observation; nil
+    /// for disabled, invalid, or event monitors.
+    func watchSpec(name: String) -> MonitorWatchSpec? {
+      guard enabled, problem == nil, event.isEmpty else { return nil }
+      var templates = [
+        FlashStatusBarTemplate(
+          template: value, origin: StatusFormatOrigin("monitors.\(name).value"))
+      ]
+      if !message.isEmpty {
+        templates.append(
+          FlashStatusBarTemplate(
+            template: message, origin: StatusFormatOrigin("monitors.\(name).message")))
+      }
+      if !detail.isEmpty {
+        templates.append(
+          FlashStatusBarTemplate(
+            template: detail, origin: StatusFormatOrigin("monitors.\(name).detail")))
+      }
+      return MonitorWatchSpec(templates: templates, intervalSeconds: intervalSeconds)
     }
 
-    /// The event monitor this table declares; nil for a value monitor.
-    func eventSpec() -> EventMonitorSpec? {
-      guard !event.isEmpty else { return nil }
-      return EventMonitorSpec(
-        patterns: event.map(PluginPattern.init), app: app.isEmpty ? nil : app, usb: usb,
-        message: message.isEmpty ? nil : message, alerts: alert, notifies: notify,
-        idleSeconds: idleSeconds ?? IdleWatch.defaultSeconds, clockTimes: Set(at),
-        weekdays: Set(days))
+    /// Demand-gating watch for an enabled event monitor; nil for a value monitor.
+    func eventWatch() -> EventMonitorWatch? {
+      guard enabled, problem == nil, !event.isEmpty else { return nil }
+      return EventMonitorWatch(
+        patterns: event.map(PluginPattern.init),
+        idleSeconds: idleSeconds ?? IdleWatch.defaultSeconds,
+        clockTimes: Set(at))
     }
   }
 
@@ -1034,21 +1095,21 @@ struct Config {
     // the adapter, the value is empty and nothing alerts.
     "battery": Monitor(
       value:
-        "#{?#{==:#{flash.plugin.sysinfo.power_state},discharging},"
-        + "#{flash.plugin.sysinfo.power_percent}%%,}",
+        "#{?#{==:#{flash.sysinfo.power_state},discharging},"
+        + "#{flash.sysinfo.power_percent}%%,}",
       message: "Battery low", warning: 20, error: 10, direction: .below),
     "disk": Monitor(
-      value: "#{flash.plugin.sysinfo.disks_percent}%%", message: "Startup disk almost full",
+      value: "#{flash.sysinfo.disks_percent}%%", message: "Startup disk almost full",
       warning: 90, error: 97),
     "memory": Monitor(
-      value: "#{flash.plugin.sysinfo.memory_pressure}%%", message: "Memory pressure high",
+      value: "#{flash.sysinfo.memory_pressure}%%", message: "Memory pressure high",
       warning: 85, error: 95),
     "plugin_errors": Monitor(
-      value: "#{flash.plugin.error_count}", message: "Failing plugins",
-      detail: "#{flash.plugin.errors}", warning: 1),
+      value: "#{flash.plugins.error_count}", message: "Failing plugins",
+      detail: "#{flash.plugins.errors}", warning: 1),
     "plugin_spawn": Monitor(
-      value: "#{flash.plugin.spawn_ms} ms", message: "Slow process launch",
-      detail: "#{flash.plugin.spawn_id} #{flash.plugin.spawn_ms} ms", warning: 1000,
+      value: "#{flash.plugins.spawn_ms} ms", message: "Slow process launch",
+      detail: "#{flash.plugins.spawn_id} #{flash.plugins.spawn_ms} ms", warning: 1000,
       error: 5000),
   ]
 
@@ -1068,9 +1129,6 @@ struct Config {
   var hints = Hints()
   var app = App()
   var keyboard = Keyboard()
-  var clipboard = Clipboard()
-  /// `[tiling]`: tiling and workspaces, off by default (docs/tiling.md).
-  var tiling = TilingSettings()
   var overlay = Overlay()
   var plugins = Plugins()
   var statusBar = StatusBar()
@@ -1085,11 +1143,12 @@ struct Config {
   /// The defining layer of each text popup.
   var popupSourceURLs: [String: URL] = [:]
   var mode = Mode()
-  var windowRules: [WindowPlacementRule] = []
+  var windowRules: [WindowRule] = []
   var debug = Debug()
   var telemetry = Telemetry()
   var flashlight = Flashlight()
   var startup = Startup()
+  var dictation = Dictation()
   var diagnostics: [ConfigDiagnostic] = []
   /// Plain-string view over `diagnostics`. Existed as a parallel
   /// mutable field; collapsed to a computed projection so the two
@@ -1123,22 +1182,21 @@ struct Config {
     monitors.filter { $0.value.enabled && $0.value.problem == nil }
   }
 
-  /// Every monitor, compiled for the status controller; a disabled or
-  /// incomplete one is listed but never evaluated.
-  /// The value monitors the status controller evaluates.
-  var monitorSpecs: [String: StatusMonitorSpec] {
-    Dictionary(
-      uniqueKeysWithValues: monitors.filter { $0.value.event.isEmpty }.map {
-        ($0.key, $0.value.spec(name: $0.key))
-      })
+  /// Enabled value monitor templates registered on `StatusBarController` so
+  /// referenced plugin segments, OTLP metrics, and `#()` jobs stay live.
+  var monitorWatchSpecs: [String: MonitorWatchSpec] {
+    var result: [String: MonitorWatchSpec] = [:]
+    for (name, monitor) in monitors {
+      if let watch = monitor.watchSpec(name: name) {
+        result[name] = watch
+      }
+    }
+    return result
   }
 
-  /// The enabled event monitors that can run, by name.
-  var eventMonitorSpecs: [String: EventMonitorSpec] {
-    monitors.compactMapValues { monitor in
-      guard monitor.enabled, monitor.problem == nil else { return nil }
-      return monitor.eventSpec()
-    }
+  /// Enabled event monitor watches used to demand-gate core OS event sources.
+  var eventMonitorWatches: [String: EventMonitorWatch] {
+    monitors.compactMapValues { $0.eventWatch() }
   }
 
   /// `mode terminal` without `--name` opens this popup.
@@ -1228,7 +1286,7 @@ struct Config {
     for (id, names) in Self.statusSegments(in: shown.values.map(\.template)) {
       segments[id, default: []].formUnion(names)
     }
-    for spec in monitorSpecs.values where spec.enabled {
+    for spec in monitorWatchSpecs.values {
       for (id, names) in spec.pluginSegments {
         segments[id, default: []].formUnion(names)
       }
@@ -1241,9 +1299,11 @@ struct Config {
   /// receiver listens on loopback, which every local program shares, so
   /// these are what `[telemetry.receiver] token` guards (`resident doctor`).
   func monitorsRunOnReceivedMetrics() -> [String] {
-    monitorSpecs.filter { _, spec in
-      spec.enabled && spec.fires != .never
-        && spec.value.program.dependencies.values.contains(where: TelemetryQuery.isTelemetryKey)
+    enabledMonitors.filter { name, monitor in
+      guard monitor.event.isEmpty, !monitor.run.isEmpty else { return false }
+      let template = FlashStatusBarTemplate(
+        template: monitor.value, origin: StatusFormatOrigin("monitors.\(name).value"))
+      return template.program.dependencies.values.contains(where: TelemetryQuery.isTelemetryKey)
     }.keys.sorted()
   }
 

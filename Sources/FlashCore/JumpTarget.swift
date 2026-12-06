@@ -7,7 +7,16 @@ import Darwin
 // value types.
 public struct JumpTarget: @unchecked Sendable {
   public let id: String
+  /// Raw element bounds in NSScreen coordinates. Kept unclipped for oracle
+  /// matching and moved-window commit tracking.
   public let frame: CGRect
+  /// Portion of `frame` visible after ancestor scroll/web-area clipping and
+  /// window-occlusion subtraction, when narrower than `frame`.
+  public let visibleFrame: CGRect?
+  /// Refined sub-region inside `effectiveVisibleFrame` where the hint badge
+  /// and click point anchor (for example the visible first line of a wrapped
+  /// multi-line web link).
+  public let anchorRect: CGRect?
   public let role: String?
   public let accessibilityLabel: String?
   /// URL associated with this target when AX exposes one. Primarily
@@ -34,6 +43,10 @@ public struct JumpTarget: @unchecked Sendable {
   /// generic container. It says nothing about the mode: a click on it keeps
   /// the mode, as every click does.
   public let isTextInput: Bool
+  /// Whether this target is a top-level window-chrome control (close, help,
+  /// default or cancel button) that may sit in the title bar just outside a
+  /// content clip.
+  public let isWindowChrome: Bool
   /// Source-declared salience for this target. The renderer currently paints
   /// `.important` and `.urgent` targets in the accent style; the commit path
   /// is unchanged.
@@ -42,6 +55,8 @@ public struct JumpTarget: @unchecked Sendable {
   public init(
     id: String,
     frame: CGRect,
+    visibleFrame: CGRect? = nil,
+    anchorRect: CGRect? = nil,
     role: String? = nil,
     accessibilityLabel: String? = nil,
     url: String? = nil,
@@ -49,11 +64,14 @@ public struct JumpTarget: @unchecked Sendable {
     pid: pid_t? = nil,
     resolveClickPoint: ((CGPoint) -> CGPoint?)? = nil,
     isTextInput: Bool = false,
+    isWindowChrome: Bool = false,
     priority: FlashPriority = .normal,
     providerID: String
   ) {
     self.id = id
     self.frame = frame
+    self.visibleFrame = visibleFrame
+    self.anchorRect = anchorRect
     self.role = role
     self.accessibilityLabel = accessibilityLabel
     self.url = url
@@ -61,8 +79,43 @@ public struct JumpTarget: @unchecked Sendable {
     self.pid = pid
     self.resolveClickPoint = resolveClickPoint
     self.isTextInput = isTextInput
+    self.isWindowChrome = isWindowChrome
     self.priority = priority
     self.providerID = providerID
+  }
+
+  /// Visible portion of the target, falling back to `frame` when unclipped.
+  public var effectiveVisibleFrame: CGRect {
+    visibleFrame ?? frame
+  }
+
+  /// Region where the hint badge and click point anchor.
+  public var effectiveAnchorRect: CGRect {
+    anchorRect ?? effectiveVisibleFrame
+  }
+
+  /// Five-tier semantic ranking for spatial deduplication (lower wins):
+  ///   0 = typing surfaces (`isTextInput`)
+  ///   1 = explicit interactive controls & custom plugin roles
+  ///   2 = `AXImage`
+  ///   3 = `AXCell` / `AXRow`
+  ///   4 = generic containers (`AXGroup`, `AXListItem`, UIKit `AXStaticText`)
+  public static func semanticTier(role: String?, isTextInput: Bool) -> Int {
+    if isTextInput { return 0 }
+    switch role {
+    case "AXGroup", "AXListItem", IOSContent.cellRole:
+      return 4
+    case "AXCell", "AXRow":
+      return 3
+    case "AXImage":
+      return 2
+    default:
+      return 1
+    }
+  }
+
+  public var semanticTier: Int {
+    Self.semanticTier(role: role, isTextInput: isTextInput)
   }
 
   /// Generic elements admitted only because the app makes them clickable (a
@@ -70,29 +123,38 @@ public struct JumpTarget: @unchecked Sendable {
   /// dedup ranks them below every semantic control. A typing surface is never
   /// generic, whatever its role (WhatsApp's search field is an `AXStaticText`).
   public var isGenericContainer: Bool {
-    !isTextInput
-      && (role == "AXGroup" || role == "AXListItem" || role == IOSContent.cellRole)
+    semanticTier == 4
   }
 
-  /// AX roles that represent a typing surface.
-  public static let textInputRoles: Set<String> = [
-    "AXTextField", "AXSearchField", "AXTextArea", "AXComboBox",
-  ]
+  /// AX roles that represent a typing surface (`EditableTextClassifier.textInputRoles`).
+  public static var textInputRoles: Set<String> { EditableTextClassifier.textInputRoles }
 
-  /// A search field is a typing surface whatever role carries it: WhatsApp's
-  /// chat search is an `AXStaticText`, Finder's collapsed toolbar search an
-  /// `AXButton` that opens and focuses its field.
+  /// A typing surface by role/subrole (`EditableTextClassifier`): standard
+  /// text inputs, secure fields, and search fields whatever role carries them
+  /// (WhatsApp's `AXStaticText` search field, Finder's toolbar `AXButton`).
   public static func isTextInput(role: String?, subrole: String?) -> Bool {
-    (role.map(textInputRoles.contains) ?? false) || subrole == "AXSearchField"
+    EditableTextClassifier.isTextInput(role: role, subrole: subrole)
   }
 
   /// This target with its typing-surface judgement replaced, for a provider
   /// that settles it after capture (UIKit's read-only text).
   public func withTextInput(_ isTextInput: Bool) -> JumpTarget {
     JumpTarget(
-      id: id, frame: frame, role: role, accessibilityLabel: accessibilityLabel, url: url,
+      id: id, frame: frame, visibleFrame: visibleFrame, anchorRect: anchorRect,
+      role: role, accessibilityLabel: accessibilityLabel, url: url,
       contextID: contextID, pid: pid, resolveClickPoint: resolveClickPoint,
-      isTextInput: isTextInput, priority: priority, providerID: providerID)
+      isTextInput: isTextInput, isWindowChrome: isWindowChrome,
+      priority: priority, providerID: providerID)
+  }
+
+  /// This target with updated clipped visible geometry and anchor rect.
+  public func withVisibleGeometry(_ visibleFrame: CGRect?, anchorRect: CGRect?) -> JumpTarget {
+    JumpTarget(
+      id: id, frame: frame, visibleFrame: visibleFrame, anchorRect: anchorRect,
+      role: role, accessibilityLabel: accessibilityLabel, url: url,
+      contextID: contextID, pid: pid, resolveClickPoint: resolveClickPoint,
+      isTextInput: isTextInput, isWindowChrome: isWindowChrome,
+      priority: priority, providerID: providerID)
   }
 
   /// Semantic role for links discovered inside terminal content. Terminal
@@ -100,6 +162,10 @@ public struct JumpTarget: @unchecked Sendable {
   /// activate their own link handling, so the host adds Shift when committing
   /// one of these targets. Native accessibility links continue to use AXLink.
   public static let terminalLinkRole = "FlashTerminalLink"
+  /// Semantic role for URLs and filesystem paths discovered by OCR.
+  public static let ocrLinkRole = "FlashOCRLink"
+  /// Semantic role for actionable UI labels discovered by OCR.
+  public static let ocrTextRole = "FlashOCRText"
 
   public func resolvedClickPoint(preferred point: CGPoint) -> CGPoint? {
     guard let resolveClickPoint else { return point }

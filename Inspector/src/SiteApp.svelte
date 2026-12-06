@@ -1,7 +1,9 @@
 <script lang="ts">
   import DocsLayout from "./lib/DocsLayout.svelte";
+  import DocsNav from "./lib/DocsNav.svelte";
   import DocsNotice from "./lib/DocsNotice.svelte";
   import type { ManualIndex } from "./lib/docsite";
+  import Icon from "./lib/Icon.svelte";
   import { router } from "./lib/router.svelte";
   import { paths } from "./lib/routes";
   import { manualEntries } from "./lib/search";
@@ -12,33 +14,56 @@
   import { siteSearch } from "./site/search.svelte";
 
   /**
-   * The published site: the manual alone, a page per document, with a note
-   * that the live pages are in Flash's own help. A page ships its article as
-   * HTML; this app draws what surrounds it from the navigation every page
-   * shares. Nothing here reads a resident.
+   * The published site: the manual alone, a page per document, in the shell's
+   * single sidebar. A page ships its article as HTML; this app draws what
+   * surrounds it from the navigation every page shares. Nothing here reads a
+   * resident.
    */
   let { manual }: { manual: ManualIndex } = $props();
 
+  /** Keyboard jump shortcuts (`g <key>`) for the site's core landmarks. */
   const sections: Section[] = [
-    { id: "docs", href: paths.docs(), label: "Documentation", group: "Explore", key: "d" },
+    { id: "home", href: paths.docs(), label: "Overview", group: "Navigation", key: "h" },
+    {
+      id: "getting-started",
+      href: paths.docs("getting-started"),
+      label: "Getting started",
+      group: "Navigation",
+      key: "s",
+    },
+    {
+      id: "modes",
+      href: paths.docs("modes"),
+      label: "Modes",
+      group: "Navigation",
+      key: "m",
+    },
+    {
+      id: "configuration",
+      href: paths.docs("configuration"),
+      label: "Configuration",
+      group: "Navigation",
+      key: "c",
+    },
+    {
+      id: "alternatives",
+      href: paths.docs("alternatives"),
+      label: "Alternatives",
+      group: "Navigation",
+      key: "a",
+    },
   ];
   /** What this document was rendered as: a page, whose article it holds, the search or the not-found page. */
   const served = router.route;
   const held = $derived(served.page === "docs" ? manual.page(served.param) : undefined);
   const route = $derived(router.route);
   const currentPage = $derived(route.page === "docs" ? manual.page(route.param) : undefined);
-  const crumbs = $derived(sharedCrumbs(route, currentPage) ?? []);
-  const current = $derived(crumbs[crumbs.length - 1]?.label ?? "Flash");
-  /** The tab title names the page, then the site. */
-  const title = $derived(
-    route.page === "docs" && !route.param ? manual.site.name : `${current} - ${manual.site.name}`,
-  );
-  const canonical = $derived(
-    currentPage ? new URL(paths.docs(currentPage.path), manual.site.url).href : undefined,
-  );
+  const crumbs = $derived(sharedCrumbs(route, currentPage, undefined, manual) ?? []);
+  /** Preserves the server-rendered `<title>` (including frontmatter overrides) outside search. */
+  const initialTitle = typeof document === "undefined" ? "" : document.title;
   /** The footer names where the site's source lives. */
   const host = $derived({
-    icon: "docs",
+    icon: "github",
     label: manual.site.repository_name,
     href: manual.site.repository,
   });
@@ -52,11 +77,6 @@
       next: next && paths.docs(next.path),
     };
   });
-  const label = $derived(
-    currentPage
-      ? `${currentPage.trail[currentPage.trail.length - 1] ?? "Documentation"} · ${currentPage.heading ?? currentPage.title}`
-      : "Documentation",
-  );
   /**
    * Where the page shown lives, when this document holds another's article
    * or none: an alias in another spelling, or a history entry of an earlier
@@ -74,34 +94,29 @@
     if (location.pathname === elsewhere) location.reload();
     else location.replace(elsewhere + location.hash);
   });
+  $effect(() => {
+    if (route.page === "search") {
+      document.title = route.param
+        ? `Search: “${route.param}” · ${manual.site.name}`
+        : `Search · ${manual.site.name}`;
+    } else if (initialTitle) {
+      document.title = initialTitle;
+    }
+  });
 </script>
 
-<svelte:head>
-  <title>{title}</title>
-  {#if canonical}
-    <link rel="canonical" href={canonical} />
-    <meta property="og:title" content={current} />
-    <meta property="og:url" content={canonical} />
-  {/if}
-</svelte:head>
-
-{#snippet liveNote()}Your key mappings, commands, plugins, runtime, monitors, logs and clipboard are
-  live pages in Flash's own help: press <kbd>?</kbd> in NORMAL mode or run
-  <code>:help</code>.{/snippet}
+{#snippet sidebar()}<DocsNav index={manual} active={currentPage?.path} />{/snippet}
 
 {#snippet status()}<a
     href={manual.site.repository}
     class="connection repository"
     target="_blank"
     rel="noopener noreferrer"
-    title="Flash on GitHub">GitHub <span aria-hidden="true">↗</span></a
+    aria-label="Flash on GitHub"
+    title="Flash on GitHub"><Icon name="github" size={17} /></a
   >{/snippet}
 
-{#snippet page()}<DocsLayout
-    index={manual}
-    active={currentPage?.path}
-    {label}
-    island={currentPage && currentPage === held ? island : undefined}
+{#snippet page()}<DocsLayout island={currentPage && currentPage === held ? island : undefined}
     ><DocsNotice param={route.param} waiting={!!elsewhere} /></DocsLayout
   >{/snippet}
 
@@ -111,7 +126,7 @@
 
 <Shell
   {sections}
-  home={{ href: paths.docs(), label: "Flash documentation home" }}
+  home={{ href: paths.docs(), label: "Flash home" }}
   {crumbs}
   {index}
   searchLabel="Search the documentation"
@@ -121,9 +136,9 @@
   onsearch={() => void siteSearch.load()}
   {neighbours}
   prepare={preparePage}
-  lost="This address is not part of the Flash documentation. Start from its home page, or search above."
+  lost="This address is not part of the Flash documentation. Start from the overview, or search above."
   {host}
-  note={{ label: "Your Flash", body: liveNote }}
+  {sidebar}
   {status}
   {page}
   {shortcutNotes}

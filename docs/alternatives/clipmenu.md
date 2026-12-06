@@ -1,17 +1,19 @@
 # Flash and clipmenu
 
-[clipmenu](https://github.com/cdown/clipmenu) is "a simple clipboard
-manager using dmenu, rofi or similar": `clipmenud` watches the X selections
-(CLIPBOARD and PRIMARY by default, SECONDARY on request) through XFixes,
-with no polling, and stores each clip under a hash; `clipmenu` passes its
-arguments straight to dmenu, or to any `launcher` you name, and puts the
-pick back on the selections. `clipdel`, `clipdelmenu` and `clipctl
-enable`/`disable` complete it. It is MIT C, rewritten from shell, about
-1,250 stars; the default branch reports version 7 and was last changed in
-April 2026, while the last tag is 6.2.0 from 2020. It is X11-only and does
-not run on macOS. Flash's clipboard history is the same idea inside the
-resident, with its flashlight as the launcher;
-[clipboard managers](README.md#clipboard-managers) covers the Mac-native apps.
+[clipmenu](https://github.com/cdown/clipmenu) is "a simple clipboard manager
+using dmenu, rofi or similar": `clipmenud` watches the X selections (CLIPBOARD
+and PRIMARY by default, SECONDARY on request) through XFixes, with no polling,
+and stores each clip under a hash; `clipmenu` passes its arguments straight to
+dmenu, or to any `launcher` you name, and puts the pick back on the
+selections. `clipdel`, `clipdelmenu` and `clipctl enable`/`disable` complete
+it.
+
+It is MIT C, rewritten from shell, about 1,250 stars; the default branch
+reports version 7 and was last changed in April 2026, while the last tag is
+6.2.0 from 2020. It is X11-only and does not run on macOS. Flash's clipboard
+history is the same idea inside the resident, with its flashlight as the
+launcher; [clipboard managers](README.md#clipboard-managers) covers the
+Mac-native apps.
 
 | | clipmenu | Flash |
 | --- | --- | --- |
@@ -19,7 +21,7 @@ resident, with its flashlight as the launcher;
 | Platforms | X11 | macOS 13+ |
 | Watches | CLIPBOARD, PRIMARY, SECONDARY, through XFixes events | The macOS pasteboard |
 | Picker | dmenu by default, or rofi, fzf, any dmenu-compatible `launcher` | The flashlight, with the same scorer as every other search |
-| History | `max_clips` 1000 by default, deduplication optional | `[clipboard] history_size`, 1000 by default, up to 10,000; pins |
+| History | `max_clips` 1000 by default, deduplication optional | `[plugins.clipboard] history_size`, 1000 by default, up to 10,000; pins |
 | Pausing, excluding | `clipctl disable`; `ignore_window` by window title | Concealed, transient and auto-generated items are never recorded |
 | Deleting | `clipdel`, `clipdelmenu` | The Clipboard page, `clipboard delete --id=` |
 | Configuration | `~/.config/clipmenu/clipmenu.conf` | `flash.toml` |
@@ -72,7 +74,7 @@ resident, with its flashlight as the launcher;
 | `clipmenud` (systemd user unit) | Nothing to run |
 | `clipmenu`, bound in your WM | `["flash", "mode", "flashlight", "--query=!clip", "--restore-mode"]` |
 | `clipmenu -i -fn … -nb …` | The flashlight's look is Flash's; matching ignores case |
-| `max_clips 1000` | `[clipboard] history_size = 1000` |
+| `max_clips 1000` | `[plugins.clipboard] history_size = 1000` |
 | `deduplicate 1` | Built in: copying what the history already holds moves that entry to the top |
 | `selections clipboard primary` | Only the pasteboard exists |
 | `ignore_window`, `clipctl disable` | Not available |
@@ -80,7 +82,7 @@ resident, with its flashlight as the launcher;
 | `launcher fzf` | `flash clipboard show --offset=0` and a script |
 
 ```toml
-[clipboard]
+[plugins.clipboard]
 history_size = 1000
 
 [mode.all.mappings]

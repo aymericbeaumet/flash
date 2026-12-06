@@ -1,10 +1,24 @@
 {
   "id": "contacts",
   "name": "Contacts",
-  "version": "0.1.0",
-  "description": "Your contacts as `@contacts` rows in the flashlight, listed while Contacts runs: pick one to show its card in Contacts. `contacts open` opens Contacts and `contacts refresh` relists them now.",
-  "exec": [
-    "./flash-plugin-contacts"
+  "version": "1.0.0",
+  "description": "Your Apple Contacts cards as `@contacts` rows in the flashlight, and `contacts open` / `contacts refresh`.",
+  "detect": {
+    "bundle": "com.apple.AddressBook"
+  },
+  "binary": "flash-plugin-contacts",
+  "capabilities": [
+    "app_items",
+    "open"
+  ],
+  "app_items_kinds": [
+    "contacts"
+  ],
+  "listen": [
+    "core:apps.launched",
+    "core:apps.terminated",
+    "core:focus.changed",
+    "core:session.opened"
   ],
   "commands": [
     {
@@ -18,21 +32,23 @@
       "description": "Relist your contacts in @contacts now"
     }
   ],
-  "listen": [
-    "core:apps.launched",
-    "core:apps.terminated",
-    "core:focus.changed",
-    "core:session.opened"
-  ],
   "sources": [
     {
       "name": "contacts.cards",
       "type": "contacts",
-      "live": "per_scope"
+      "live": "per_scope",
+      "matching": [
+        "preserve_emails",
+        "compact_digits"
+      ]
     }
   ],
-  "capabilities": [
-    "contacts",
-    "open"
+  "modules": [
+    {
+      "id": "contacts",
+      "on_source": ["contacts.cards"],
+      "on_command": ["contacts open", "contacts refresh"],
+      "idle_ttl_ms": 60000
+    }
   ]
 }

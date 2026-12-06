@@ -79,34 +79,41 @@ crate_binaries() {
   fi
 }
 
+# Run a graceful-quit command with a 2 s cap so a frozen resident's wedged
+# AppleEvent loop cannot stall `install.sh` for macOS's 120 s AE timeout.
+_run_bounded_quit() {
+  "$@" >/dev/null 2>&1 &
+  local pid=$!
+  for _ in {1..20}; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid" 2>/dev/null
+      return $?
+    fi
+    sleep 0.1
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  return 1
+}
+
 kill_all_flash() {
   # Both product flavors ("Flash" release, "Flash 🧪" dev) share the bundle
   # id and must never run concurrently — quit and kill every variant.
-  "$CLI_LINK_PATH" resident quit >/dev/null 2>&1 ||
-    "/Applications/$APP_NAME.app/Contents/MacOS/flash" resident quit >/dev/null 2>&1 ||
-    "/Applications/$APP_NAME 🧪.app/Contents/MacOS/flash" resident quit >/dev/null 2>&1 ||
+  _run_bounded_quit "$CLI_LINK_PATH" resident quit ||
+    _run_bounded_quit "/Applications/$APP_NAME.app/Contents/MacOS/flash" resident quit ||
+    _run_bounded_quit "/Applications/$APP_NAME 🧪.app/Contents/MacOS/flash" resident quit ||
     true
   pkill -f "/Applications/$APP_NAME 🧪.app/Contents/MacOS/flash" 2>/dev/null || true
   # A resident started through the CLI symlink with no arguments.
   pkill -fx "$CLI_LINK_PATH" 2>/dev/null || true
   killall "$APP_NAME 🧪" 2>/dev/null || true
-  osascript -e 'tell application "Flash" to quit' >/dev/null 2>&1 &
-  local quit_pid=$!
-  for _ in {1..20}; do
-    if ! kill -0 "$quit_pid" 2>/dev/null; then
-      wait "$quit_pid" 2>/dev/null || true
-      quit_pid=""
-      break
-    fi
-    sleep 0.1
-  done
-  if [[ -n "$quit_pid" ]] && kill -0 "$quit_pid" 2>/dev/null; then
-    kill "$quit_pid" 2>/dev/null || true
-    wait "$quit_pid" 2>/dev/null || true
-  fi
+  _run_bounded_quit osascript -e 'tell application "Flash" to quit' || true
   pkill -f "/Applications/$APP_NAME.app/Contents/MacOS/flash" 2>/dev/null || true
   pkill -f "$STAGING_PATH/Contents/MacOS/flash" 2>/dev/null || true
   pkill -f "./flash-plugin-" 2>/dev/null || true
+  pkill -f "/flash-plugin-runner" 2>/dev/null || true
   killall "$APP_NAME" 2>/dev/null || true
   sleep 0.4
   local stragglers
@@ -305,40 +312,53 @@ assemble_app() {
 
   if [[ "$mode" == "release" ]]; then
     local plugins_dest="$STAGING_PATH/Contents/Resources/Plugins"
+    mkdir -p "$plugins_dest"
     for manifest in "$PROJECT_DIR"/Plugins/*/manifest.json; do
       [[ -e "$manifest" ]] || continue
-      local dir id bin companion artifact_dir
+      local dir id bin_name bin_src
       dir="$(dirname "$manifest")"
       id="$(basename "$dir")"
-      artifact_dir="$PROJECT_DIR/build/plugin-release/$id"
-      bin="$artifact_dir/flash-plugin-$id"
       mkdir -p "$plugins_dest/$id"
       cp "$manifest" "$plugins_dest/$id/manifest.json"
-      # Rust plugins ship their built binary; manifest-only plugins ship just
-      # the manifest. Build sources and Cargo metadata never ship.
-      if [[ -f "$dir/Cargo.toml" ]]; then
-        if [[ ! -x "$bin" ]]; then
-          echo "ERROR: missing plugin binary $bin" >&2
+      bin_name="$(awk '
+        /"binary"[[:space:]]*:[[:space:]]*"/ {
+          line = $0
+          sub(/^.*"binary"[[:space:]]*:[[:space:]]*"/, "", line)
+          sub(/".*$/, "", line)
+          print line
+          exit
+        }
+      ' "$manifest")"
+      if [[ -n "$bin_name" ]]; then
+        bin_src="$PROJECT_DIR/build/plugin-release/$id/$bin_name"
+        if [[ ! -x "$bin_src" ]]; then
+          echo "ERROR: missing release plugin binary $bin_src" >&2
           exit 1
         fi
-        # Copy only declared release outputs. Native dev binaries and retired
-        # companions in the live plugin tree never enter a release bundle.
-        while IFS= read -r companion; do
-          [[ -n "$companion" ]] || continue
-          if [[ ! -x "$artifact_dir/$companion" ]]; then
-            echo "ERROR: missing plugin binary $artifact_dir/$companion" >&2
-            exit 1
-          fi
-          cp "$artifact_dir/$companion" "$plugins_dest/$id/$companion"
-          chmod +x "$plugins_dest/$id/$companion"
-        done < <(crate_binaries "$dir/Cargo.toml" "flash-plugin-$id")
+        cp "$bin_src" "$plugins_dest/$id/$bin_name"
+        chmod 755 "$plugins_dest/$id/$bin_name"
       fi
       # Plugin-owned payloads that are not Mach-Os but must ship with the
-      # plugin: an `extension/` directory, copied as is.
+      # plugin: an `extension/` directory and any declared `catalog_file`s.
       if [[ -d "$dir/extension" ]]; then
         rm -rf "$plugins_dest/$id/extension"
         cp -R "$dir/extension" "$plugins_dest/$id/extension"
       fi
+      while IFS= read -r catalog_file; do
+        [[ -n "$catalog_file" ]] || continue
+        if [[ ! -f "$dir/$catalog_file" ]]; then
+          echo "ERROR: missing static catalog file $dir/$catalog_file" >&2
+          exit 1
+        fi
+        cp "$dir/$catalog_file" "$plugins_dest/$id/$catalog_file"
+      done < <(awk '
+        /"catalog_file"[[:space:]]*:[[:space:]]*"/ {
+          line = $0
+          sub(/^.*"catalog_file"[[:space:]]*:[[:space:]]*"/, "", line)
+          sub(/".*$/, "", line)
+          print line
+        }
+      ' "$manifest")
     done
   else
     if [[ -d "$PROJECT_DIR/Plugins" ]]; then
@@ -350,19 +370,13 @@ assemble_app() {
   sign_app "$STAGING_PATH" "$sign_identity"
 }
 
-# Sign a bundle inside-out: nested plugin Mach-Os first (release copies them
-# into Contents/Resources/Plugins; dev symlinks binaries build-plugins.sh
+# Sign a bundle inside-out: standalone plugin binaries first (release copies
+# them into Contents/Resources/Plugins; dev symlinks artifacts build-plugins.sh
 # already signed, so the symlink case is skipped), then the bundle itself
-# WITHOUT --deep — Apple deprecates --deep for signing, and one explicit
-# pass per nested binary keeps signing deterministic instead of whatever
-# traversal order --deep picks.
+# WITHOUT --deep. Every executable in Flash.app uses Flash.entitlements
+# with full AMFI library validation enabled.
 sign_app() {
   local bundle="$1" identity="$2"
-  # FLASH_HARDENED_RUNTIME=1 signs with the hardened runtime + entitlements
-  # (Resources/Flash.entitlements) for Developer ID + notarization. Dev and
-  # ad-hoc builds skip hardening — it buys nothing without a real identity
-  # and the Mac App Store is out of reach regardless (the App Sandbox
-  # prohibits Flash's Accessibility/CGEventTap/subprocess core).
   local harden=()
   if [[ "${FLASH_HARDENED_RUNTIME:-0}" == "1" ]]; then
     harden=(--options runtime --timestamp --entitlements "$PROJECT_DIR/Resources/Flash.entitlements")
@@ -371,7 +385,7 @@ sign_app() {
   if [[ -d "$plugins_dir" && ! -L "$plugins_dir" ]]; then
     local bin
     for bin in "$plugins_dir"/*/flash-plugin-*; do
-      [[ -x "$bin" ]] || continue
+      [[ -f "$bin" && -x "$bin" ]] || continue
       codesign --force --sign "$identity" ${harden[@]+"${harden[@]}"} "$bin"
     done
   fi

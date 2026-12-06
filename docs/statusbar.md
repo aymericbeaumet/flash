@@ -12,13 +12,15 @@ comes back when it leaves
 [statusbar]
 enabled = true
 monitor = "all"
-template = "#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.focused_app_name}#[align=right]#{flash.plugin.sysinfo.cpu_summary} · %H:%M"
+template = "#[align=left]#[pill]#{flash.mode}#[nopill] #{flash.focused_app_name}#[align=right]#{flash.sysinfo.cpu_summary} · %H:%M"
 ```
 
-Use `monitor = "primary"` for only the primary display. The format can align
-content left, center or right, set colors and attributes, and include plugin
-values or your own command output. Center content yields to a physical camera
-notch.
+Use `monitor = "primary"` for only the primary display, or a 1-based integer
+(`monitor = 2`, counted left to right like `[widgets.<name>] screen`) to pin
+the bar to one display (falling back to `"primary"` if that display is
+disconnected). The format can align content left, center or right, set colors
+and attributes, and include plugin values or your own command output. Center
+content yields to a physical camera notch.
 
 ## Turn a label into an action
 
@@ -52,8 +54,9 @@ like a mapping; the `$FLASH_STATUS_LINK` a [popup command](popups.md)
 receives is text, not an open.
 
 `#[popup=name]label#[nopopup]` connects a label to a [popup](popups.md).
-Plugin summaries may already carry links, actions and detail popups. Inspect
-the live [plugins](/plugins) page to see which are available and healthy.
+Plugin summaries may already carry links, actions and detail popups. In
+[browser help](help.md) (`:help`), the [plugins](/plugins) view shows which
+status plugins are available and healthy.
 
 Next: the [format language](status-format.md), [desktop widgets](widgets.md),
 [status plugin values](status-plugins.md), and a

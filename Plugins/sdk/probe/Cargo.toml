@@ -1,0 +1,21 @@
+[package]
+name = "flash-plugin-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone wire probe binary exercised by SDK and host integration tests."
+
+[lib]
+name = "flash_plugin_probe"
+
+[[bin]]
+name = "flash-plugin-probe"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+flash_plugin = { path = "../flash-plugin" }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "macros"] }

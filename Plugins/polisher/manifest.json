@@ -1,0 +1,56 @@
+{
+  "id": "polisher",
+  "name": "Transcript Polisher",
+  "version": "1.0.0",
+  "description": "Bilingual EN/FR dictation transcript post-processor calling the llm.v1 service.",
+  "detect": "universal",
+  "binary": "flash-plugin-polisher",
+  "capabilities": [],
+  "settings": {
+    "temperature": {
+      "type": "number",
+      "min": 0,
+      "max": 2,
+      "default": 0.1,
+      "description": "Sampling temperature passed to llm.v1."
+    },
+    "top_p": {
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "default": 0.9,
+      "description": "Nucleus sampling top_p passed to llm.v1."
+    },
+    "context_window": {
+      "type": "integer",
+      "min": 256,
+      "max": 131072,
+      "default": 2048,
+      "description": "Context window passed to llm.v1."
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "min": 50,
+      "max": 30000,
+      "default": 5000,
+      "description": "Default timeout in milliseconds for transcript polishing."
+    }
+  },
+  "services": [
+    {
+      "interface": "dictation.postprocess.v1",
+      "effect": "read_only",
+      "visibility": "internal",
+      "description": "Clean dictation transcripts via llm.v1 with lossless fallback."
+    }
+  ],
+  "modules": [
+    {
+      "id": "polish",
+      "on_service": [
+        "dictation.postprocess.v1"
+      ],
+      "idle_ttl_ms": 60000
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Flash and Alfred
 
+> **Quick verdict:** Looking for a free, open-source Alfred alternative for macOS? Choose **Flash** if you want a dotfile-driven launcher (`flashlight`), built-in clipboard history, snippets, browser tabs, calculator, window moves, and system-wide keyboard hints without a Powerpack licence. Keep **Alfred** if you depend on its visual workflow editor, deep Full Disk Access file search, or older macOS versions — its free core pairs easily with Flash.
+
 [Alfred](https://www.alfredapp.com) is "An award-winning app for macOS
 which boosts your efficiency with hotkeys, keywords, text expansion and
 more". The core launcher is free; the Powerpack (clipboard history,
@@ -12,13 +14,13 @@ hint tool.
 | --- | --- | --- |
 | License, price | Closed; free core, Powerpack one-time | MIT, free |
 | Platforms | macOS 10.14+ | macOS 13+ |
-| Permissions | Accessibility (snippets, key events), Full Disk Access (file search), Contacts, Automation, sometimes Input Monitoring | Accessibility; Automation per browser for tab lists; Contacts, Reminders and Automation of Notes only once you search them; Screen Recording only for `:screenshot screen` |
+| Permissions | Accessibility (snippets, key events), Full Disk Access (file search), Contacts, Automation, sometimes Input Monitoring | Accessibility; Automation per browser for tab lists; Contacts, Reminders and Automation of Notes only once you search them; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
 | Launcher | Apps, files, web search, calculator; workflows from a gallery of hundreds | flashlight: apps, files, browser tabs, tmux windows, emoji, math, units, currency, plugin data |
 | Hints, modes | None | Hints in every app, NORMAL mode |
 | Clipboard, snippets | Powerpack | Built-in clipboard history (`!clip`) and the snippets plugin |
 | Windows | None built in | Named positions, proportional frames, placement rules |
 | Configuration | Preferences window, visual workflow editor | One TOML file |
-| Maintenance | 5.8.1, September 2026 | 1.0.0, October 2026 |
+| Maintenance | 5.8.1, September 2026 | 2.0.0, November 2026 |
 
 ## Where Alfred is stronger
 
@@ -61,9 +63,23 @@ hint tool.
 | File search, web search | Keep Alfred's free core |
 | Workflows | Keep Alfred, or a Flash plugin for the ones that feed search |
 
+A starter `flash.toml` covering Alfred's launcher, clipboard history, snippets,
+and app-hotkey habits:
+
+```toml
+[mode.all.mappings]
+"alt+space" = ["flash", "mode", "flashlight"]
+"cmd+ctrl+v" = ["flash", "mode", "flashlight", "--query=!clip", "--restore-mode"]
+"cmd+ctrl+s" = ["flash", "mode", "flashlight", "--query=@snippets", "--restore-mode"]
+"cmd+ctrl+m" = ["flash", "mode", "flashlight", "--query=@menus", "--restore-mode"]
+"cmd+ctrl+t" = ["flash", "app", "open", "--name=Terminal"]
+```
+
 Alfred's free core and Flash coexist without conflict.
 
 *Checked 2026-10-14 against
 [alfredapp.com](https://www.alfredapp.com), its
 [permissions page](https://www.alfredapp.com/help/getting-started/permissions/)
 and [changelog](https://www.alfredapp.com/changelog/).*
+
+**Related alternatives:** [Raycast](raycast.md) · [Spotlight](spotlight.md) · [LaunchBar](launchbar.md) · [Maccy](maccy.md) · [Albert](albert.md)

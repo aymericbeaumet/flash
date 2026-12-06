@@ -4,10 +4,10 @@
   import { now } from "./lib/clock.svelte";
   import CommandsPanel from "./lib/CommandsPanel.svelte";
   import { docsStore } from "./lib/docs.svelte";
+  import DocsNav from "./lib/DocsNav.svelte";
   import DocsPanel from "./lib/DocsPanel.svelte";
   import { ago, clockTime } from "./lib/format";
   import HomePanel from "./lib/HomePanel.svelte";
-  import FreshMark from "./lib/FreshMark.svelte";
   import Icon from "./lib/Icon.svelte";
   import LivePageHeader from "./lib/LivePageHeader.svelte";
   import LogList from "./lib/LogList.svelte";
@@ -15,9 +15,7 @@
   import { renderMarkdown } from "./lib/markdown";
   import { monitorCounts } from "./lib/monitors";
   import MonitorsPanel from "./lib/MonitorsPanel.svelte";
-  import { markGuideRead } from "./lib/onboarding";
   import PluginsPanel from "./lib/PluginsPanel.svelte";
-  import { freshness, loadSeen } from "./lib/reading";
   import RuntimePanel from "./lib/RuntimePanel.svelte";
   import TelemetryPanel from "./lib/TelemetryPanel.svelte";
   import { configToast, doneToast, failedToast } from "./lib/toast";
@@ -35,8 +33,15 @@
    * pages, which read Flash's state from its stream.
    */
   const sections: Section[] = [
-    { id: "home", href: "/", label: "Home", group: "Explore", key: "h" },
-    { id: "docs", href: paths.docs(), label: "Documentation", group: "Explore", key: "d" },
+    { id: "home", href: "/", label: "Home", group: "This Mac", key: "h" },
+    {
+      id: "docs",
+      href: paths.docs(),
+      label: "Documentation",
+      group: "This Mac",
+      key: "d",
+      listed: false,
+    },
     {
       id: "mappings",
       href: paths.mappings(),
@@ -53,6 +58,7 @@
     { id: "clipboard", href: "/clipboard", label: "Clipboard", group: "Inspect", key: "b" },
   ];
   const route = $derived(router.route);
+  let sidebarTab = $state<"live" | "docs">(router.route.page === "docs" ? "docs" : "live");
   let content = $state<HTMLElement>();
   const docs = $derived(store.state.docs ?? []);
   const plugins = $derived(store.state.plugins ?? []);
@@ -85,7 +91,6 @@
       : undefined,
   );
   const section = $derived(sections.find((candidate) => candidate.id === route.page));
-  const hasFresh = $derived(freshness(docsStore.readable(docs), loadSeen()).size > 0);
   // How long the page has been without its stream; the clock ticks only then.
   const offlineFor = $derived(store.connected ? 0 : now() - store.offlineSince);
   // A first connection gets a moment before the page calls Flash unreachable.
@@ -130,15 +135,16 @@
   $effect(() =>
     untrack(() => {
       store.start();
-      // A live page needs the manual only for the sidebar's reading marks:
-      // it loads once the page is idle, or as soon as a manual page or a
-      // search asks for it (below).
-      if (router.route.page !== "docs" && router.route.page !== "search") docsStore.loadWhenIdle();
       return () => store.stop();
     }),
   );
   $effect(() => {
-    if (route.page === "docs" || route.page === "search") void docsStore.load();
+    if (route.page === "docs") sidebarTab = "docs";
+    else if (route.page !== "search" && route.page !== "not-found") sidebarTab = "live";
+  });
+  $effect(() => {
+    if (route.page === "docs" || route.page === "search" || sidebarTab === "docs")
+      void docsStore.load();
   });
   // Configuration diagnostics that appear, change or clear while the page is
   // open reach the reader on any page; the runtime page lists them in full.
@@ -167,10 +173,6 @@
     void docsStore.bundle;
     void tick().then(() => router.revealAnchor());
   });
-  // The home page's checklist counts the guides this browser has opened.
-  $effect(() => {
-    if (currentPage) markGuideRead(currentPage.path);
-  });
 
   /** A manual page renders while its link is pointed at or focused; the click then only mounts it. */
   function prepare(url: URL) {
@@ -195,14 +197,41 @@
   <title>{title}</title>
 </svelte:head>
 
+{#snippet sidebarHeader()}
+  <div class="segmented sidebar-switch" role="group" aria-label="Sidebar view">
+    <button
+      type="button"
+      class:active={sidebarTab === "live"}
+      aria-pressed={sidebarTab === "live"}
+      onclick={() => (sidebarTab = "live")}
+      ><Icon name="state" size={14} /><span>Live</span
+      >{#if monitorAlarm && sidebarTab !== "live"}<span
+          class="nav-alarm nav-alarm-{monitorAlarm.state}"
+          title="{monitorAlarm.count} {monitorAlarm.state === 'error' ? 'in error' : 'warning'}"
+          >{monitorAlarm.count}</span
+        >{/if}</button
+    >
+    <button
+      type="button"
+      class:active={sidebarTab === "docs"}
+      aria-pressed={sidebarTab === "docs"}
+      onclick={() => (sidebarTab = "docs")}><Icon name="docs" size={14} /><span>Docs</span></button
+    >
+  </div>
+{/snippet}
+
+{#snippet docsSidebar()}<DocsNav
+    index={manual}
+    guides={docs}
+    active={currentPage?.path ?? currentGuide?.name}
+  />{/snippet}
+
 {#snippet badge(item: Section)}{#if item.id === "plugins"}<span class="nav-count"
       >{plugins.length}</span
     >{/if}{#if item.id === "monitors" && monitorAlarm}<span
       class="nav-alarm nav-alarm-{monitorAlarm.state}"
       title="{monitorAlarm.count} {monitorAlarm.state === 'error' ? 'in error' : 'warning'}"
       >{monitorAlarm.count}</span
-    >{/if}{#if item.id === "docs" && hasFresh}<span class="nav-fresh"
-      ><FreshMark state="new" label="New or updated pages since your last visit" /></span
     >{/if}{/snippet}
 
 {#snippet status()}<a
@@ -215,7 +244,14 @@
     >{#if store.connected}<i></i>Live{:else}<Icon name="warning" size={16} /><span
         >{offline ? "Offline" : "Connecting"}</span
       >{/if}</a
-  >{/snippet}
+  >{#if route.page === "docs" && manual?.site.repository}<a
+      href={manual.site.repository}
+      class="connection repository"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Flash on GitHub"
+      title="Flash on GitHub"><Icon name="github" size={17} /></a
+    >{/if}{/snippet}
 
 {#snippet banner()}<span class="sr-only" role="status"
     >{store.connected
@@ -323,6 +359,8 @@
   lost="This address is not part of Flash's help. Start from its home page, browse the documentation, or search above."
   host={{ icon: "shield", label: "Served by Flash on this Mac" }}
   version={store.state.runtime?.version}
+  {sidebarHeader}
+  sidebar={sidebarTab === "docs" ? docsSidebar : undefined}
   {badge}
   {status}
   {banner}
@@ -332,6 +370,23 @@
 />
 
 <style>
+  .sidebar-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .sidebar-switch button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 3px 8px;
+    font-weight: 500;
+  }
+  .sidebar-switch .nav-alarm {
+    margin-left: 0;
+  }
   .nav-count {
     margin-left: auto;
     font: 12px var(--mono);
@@ -355,13 +410,9 @@
     background: var(--amber-soft);
     box-shadow: inset 0 0 0 1px rgba(227, 165, 63, 0.4);
   }
-  .nav-fresh {
-    margin-left: auto;
-  }
   /* The shell shows a link's shortcut in the badge's place while it is pointed at. */
-  :global(.sidebar nav a:hover) .nav-count,
-  :global(.sidebar nav a:hover) .nav-fresh,
-  :global(.sidebar nav a:hover) .nav-alarm {
+  :global(.sidebar-scroll > nav.live-nav a:hover) .nav-count,
+  :global(.sidebar-scroll > nav.live-nav a:hover) .nav-alarm {
     display: none;
   }
   .offline-banner {

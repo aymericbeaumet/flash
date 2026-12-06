@@ -38,7 +38,7 @@ universal binary for macOS 10.15 and later.
 
 ## Flash features you might like
 
-- `#[spark]#{flash.plugin.sysinfo.cpu_history}#[nospark]` for eul's graphs.
+- `#[spark]#{flash.sysinfo.cpu_history}#[nospark]` for eul's graphs.
 - `nettop` or btop in a terminal popup for per-process traffic.
 - The [system panel widget](../examples/widgets/README.md) for eul's
   macOS widgets.
@@ -47,18 +47,18 @@ universal binary for macOS 10.15 and later.
 
 | eul | Flash |
 | --- | --- |
-| CPU component | `#{p-3:flash.plugin.sysinfo.cpu_label}` |
-| Memory component | `#{p-3:flash.plugin.sysinfo.memory_label}` |
-| Battery component | `#{flash.plugin.sysinfo.power_label}` |
-| Disk component | `#{p-3:flash.plugin.sysinfo.disks_label}` |
-| Network component, top list | `#{p-4:flash.plugin.sysinfo.network_label}`; `nettop` in a popup |
+| CPU component | `#{p-3:flash.sysinfo.cpu_label}` |
+| Memory component | `#{p-3:flash.sysinfo.memory_label}` |
+| Battery component | `#{flash.sysinfo.power_label}` |
+| Disk component | `#{p-3:flash.sysinfo.disks_label}` |
+| Network component, top list | `#{p-4:flash.sysinfo.network_label}`; `nettop` in a popup |
 | CPU temperature, fans | Not available; [Stats](stats.md) or [iStat Menus](istat-menus.md) read them |
 | Widgets | `[widgets.<name>]` |
 | No alerts | `[monitors.<name>]` |
 
 ```toml
 [monitors.load]
-value = "#{flash.plugin.sysinfo.cpu_load}"
+value = "#{flash.sysinfo.cpu_load}"
 warning = 8
 error = 16
 message = "Load average high"

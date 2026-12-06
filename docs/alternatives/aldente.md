@@ -2,17 +2,21 @@
 
 [AlDente](https://apphousekitchen.com/) ("Don't overcook your MacBook
 battery") is a "macOS menu bar app to limit the maximum charging percentage
-and improve your MacBook's battery lifespan": it holds the battery at a
-level you choose while the Mac stays plugged in, and discharges it to that
-level on the adapter. It began as an open-source project; its repository now
-says "AlDente is no longer open source", and AppHouseKitchen develops it as
-proprietary software. The Charge Limiter and Discharge are free; AlDente Pro
-(€11.49 a year, €23.99 once, or through Setapp, each licence for up to three
-user accounts) adds Heat Protection, Sailing Mode, Top Up, Calibration Mode,
-schedules, MagSafe LED control and Apple Shortcuts actions. Version 1.39
-(8 September 2026) rebuilt charge control for macOS 27, and 1.39.4 followed
-on 23 September; it runs on macOS 12 to 27, on Apple silicon and Intel
-MacBooks, and writes its limits to the SMC through a privileged helper.
+and improve your MacBook's battery lifespan": it holds the battery at a level
+you choose while the Mac stays plugged in, and discharges it to that level on
+the adapter.
+
+It began as an open-source project; its repository now says "AlDente is no
+longer open source", and AppHouseKitchen develops it as proprietary software.
+The Charge Limiter and Discharge are free; AlDente Pro (€11.49 a year, €23.99
+once, or through Setapp, each licence for up to three user accounts) adds Heat
+Protection, Sailing Mode, Top Up, Calibration Mode, schedules, MagSafe LED
+control and Apple Shortcuts actions.
+
+Version 1.39 (8 September 2026) rebuilt charge control for macOS 27, and
+1.39.4 followed on 23 September; it runs on macOS 12 to 27, on Apple silicon
+and Intel MacBooks, and writes its limits to the SMC through a privileged
+helper.
 
 Flash does not control charging and will not: its `sysinfo` plugin reads
 the battery and keeps hardware control out of scope. Nothing on this page
@@ -63,14 +67,14 @@ replaces AlDente. It is about what Flash shows and does around it.
 
 ## Flash features you might like
 
-- `#{flash.plugin.sysinfo.power_state}` reads `ac` when the battery sits on
+- `#{flash.sysinfo.power_state}` reads `ac` when the battery sits on
   the adapter without charging, which is what AlDente's limit looks like
-  from macOS: `#{?#{==:#{flash.plugin.sysinfo.power_state},ac},HELD ,}`
+  from macOS: `#{?#{==:#{flash.sysinfo.power_state},ac},HELD ,}`
   shows it in the bar.
 - A mapping can run a shortcut, so an AlDente Pro action you saved in
   Shortcuts (Top Up before a trip) or macOS 26.4's own Set Battery Charge
   Limit action is a key away; `@shortcuts` in the flashlight finds the rest.
-- `#{flash.plugin.processes.top_cpu}` in a widget or a text popup for the apps
+- `#{flash.processes.top_cpu}` in a widget or a text popup for the apps
   drawing the most, and `@processes` to stop one after a confirmation.
 - A monitor on `core:clock.minute` with `at` and `days` runs a shortcut at
   set times ([runs and events](../monitors.md#runs-and-events)).
@@ -83,17 +87,17 @@ reach AlDente's actions.
 | AlDente | Flash |
 | --- | --- |
 | Charge limit, discharge, heat protection, sailing mode, calibration | Keep AlDente; on Apple silicon, macOS 26.4's Charge Limit if 80 % to 100 % is enough |
-| Menu-bar percentage and live status icon | `#{flash.plugin.sysinfo.power_label}` and `power_state` in `[statusbar] template` |
+| Menu-bar percentage and live status icon | `#{flash.sysinfo.power_label}` and `power_state` in `[statusbar] template` |
 | Hardware battery percentage | Not available: Flash shows the charge macOS reports |
 | Power flow | The adapter's watts in `:sysinfo power`; no flow diagram |
-| Apps using significant energy | `#{flash.plugin.processes.top_cpu}`, `@processes` |
+| Apps using significant energy | `#{flash.processes.top_cpu}`, `@processes` |
 | Shortcuts actions | `["shortcuts", "run", "<your shortcut>"]` on a key, or `@shortcuts` |
 | Schedules | Keep AlDente's, or a monitor on `core:clock.minute` running a shortcut |
 
 ```toml
 [statusbar]
 enabled = true
-template = "#[align=right]#[label]BAT#[default] #{flash.plugin.sysinfo.power_label} #{?#{==:#{flash.plugin.sysinfo.power_state},ac},HELD ,}%H:%M"
+template = "#[align=right]#[label]BAT#[default] #{flash.sysinfo.power_label} #{?#{==:#{flash.sysinfo.power_state},ac},HELD ,}%H:%M"
 
 [mode.all.mappings]
 "cmd+ctrl+[" = ["flash", "mode", "normal"]  # turns Flash's modes on; once per config
@@ -112,7 +116,7 @@ battery and reaches AlDente's actions from the keyboard. They share no keys
 and never touch the same state, since Flash only reads. Expect the charge to
 sit still while AlDente holds the limit; that is `ac`, not a fault. AlDente's
 menu-bar icon and popover live in the native menu bar, which Flash
-auto-hides while its own bar is on; `mouse menubar` puts a label on the icon.
+auto-hides while its own bar is on; `mouse target --scope=system` puts a label on the icon.
 
 *Checked 2026-10-23 against AlDente's
 [README](https://github.com/AppHouseKitchen/AlDente-Battery_Care_and_Monitoring),

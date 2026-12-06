@@ -1,495 +1,346 @@
 # Rust plugin SDK (`flash_plugin`)
 
-The blessed way to write a Flash plugin. One crate, one dependency line:
+The single-crate, zero-`unsafe` Protocol v1 runtime, direct binary codec, host
+RPC client, and procedural macros for standalone Flash Rust plugin binaries.
+Wire types, codecs, and constants are generated ahead of time from
+`protocol/v1.json` into `Plugins/sdk/flash-plugin/src/generated.rs`
+(`mise run build:protocol`), while `Plugins/sdk/flash-plugin-macros` (re-exported
+directly by `flash_plugin`) supplies four compile-time attributes and derives:
+
+- `#[flash_plugin::main]` / `#[flash_plugin::main(sync)]` — generates a
+  standalone `fn main()` entrypoint and automatically embeds a verified
+  `FLSHMETA` v1 manifest envelope from `<CARGO_MANIFEST_DIR>/manifest.json`
+  inside the binary with zero `unsafe`.
+- `flash_plugin::metadata!("manifest.json")` — constructs the `FLSHMETA` v1
+  magic-framed, SHA-256-verified byte slice directly for custom entrypoints.
+- `#[flash_plugin::commands]` + `#[command("topic subcommand")]` — generates
+  typed `dispatch_command` / `perform_command` routers with compile-time
+  two-word command validation.
+- `#[derive(FlashSettings)]` — generates typed `from_config` decoders over
+  `&BTreeMap<String, BinaryValue>`.
 
 ```toml
-# Bundled plugins (in this repo):
-flash_plugin = { path = "../_flash_plugin_rust" }
+# Bundled plugins (inside the Plugins/ workspace):
+[lints]
+workspace = true
 
-# External plugins — pin a rev, same as every third-party surface in Flash:
-flash_plugin = { git = "https://github.com/aymericbeaumet/flash", rev = "<sha>" }
+[dependencies]
+flash_plugin = { path = "../sdk/flash-plugin" }
+
+# External third-party plugins — pin a full commit SHA:
+flash_plugin = { git = "https://github.com/aymericbeaumet/flash", rev = "<40-char-sha>" }
 ```
 
-The proc-macro crate and the bounded-subprocess layer are internal details of
-`flash_plugin`; never name them. Scaffold a new bundled plugin with
-`mise run new:plugin -- <id> "<Name>" "<description>"` — it generates the
-manifest, a hermetic standalone crate (path dep on the SDK, per-crate build
-profiles, the canonical `clippy.toml` copy, a committed `Cargo.lock`), and a
-working `:<id> ping` command, requiring zero manual edits to reach green.
-No Cargo workspace keeps those crates aligned, so the plugin gate does: its
-`lint` lane rejects build profiles, shared dependency requirements or locked
-versions that differ between crates, and
-`mise run update:plugin-dependency -- <dependency> <requirement>` changes one
-dependency in every crate that declares it
-([dependency updates](development.md#dependency-updates)).
+All bundled Rust plugins and SDK crates live in one Cargo workspace at
+`Plugins/Cargo.toml`
+(`Plugins/sdk/{flash-plugin,flash-plugin-macros,probe}`, `Plugins/crates/{flash-ai-common,flash-app-items-common,flash-browser-common,flash-terminal-common}`,
+plus the 36 official plugin crates) with a single `Plugins/Cargo.lock`,
+`[workspace.lints.rust] unsafe_code =
+"forbid"` inherited by every crate via `[lints] workspace =
+true`, a root `Plugins/clippy.toml`, and two workspace profiles (`plugin-dev` with `opt-level
+= 2`, `lto = "thin"`, `panic = "abort"`; `release` with `opt-level =
+"z"`, `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "abort"` —
+isolating faults at OS process boundaries).
+
+Each official plugin builds as an independent standalone binary
+(`Plugins/<id>/flash-plugin-<id>`, declared with
+`"binary": "flash-plugin-<id>"` in `manifest.json` and carrying embedded
+`FLSHMETA` v1 metadata), connecting back to the host's one-shot `AF_UNIX`
+Protocol v1 socket (`FLASH_PLUGIN_SOCK`, verified via `LOCAL_PEERPID`).
+Third-party Rust crates are compiled from source via `RustPluginBuilder`
+(`cargo build --release --locked`, audited with `/usr/bin/otool -L` to link
+only `/System/Library/` and `/usr/lib/`, and SHA-256 pinned).
+
+Scaffold a new plugin with
+`mise run new:plugin -- <id> "<Name>" "<description>"` — it generates
+`manifest.json` (`"binary": "flash-plugin-<id>"`), a `Cargo.toml` inheriting
+`[lints] workspace = true`, `src/lib.rs`, and `src/main.rs` exporting
+`#[flash_plugin::main]`.
 
 ## Authoring shape
 
+Implement the async [`Plugin`](#async-plugin-trait) trait, route commands with
+`#[flash_plugin::commands]`, and generate `fn main()` with
+`#[flash_plugin::main]` (default async `Plugin` on a `current_thread` Tokio
+runtime via `flash_plugin::run`, or `#[flash_plugin::main(sync)]` for blocking
+zero-Tokio `SyncPlugin` via `flash_plugin::run_sync`):
+
 ```rust
-use flash_plugin::{CommandRequest, Context, PerformResponse, run};
+use flash_plugin::{CallCtx, CommandView, PerformOutcome, Plugin};
 
-struct MyPlugin;
+#[derive(Default)]
+pub struct MyPlugin;
 
-flash_plugin::plugin!(MyPlugin); // reads manifest.json at compile time
-
-impl FlashPlugin for MyPlugin {
-    async fn on_command(&self, ctx: Context, command: CommandRequest) -> PerformResponse {
-        match command.subcommand.as_str() {
-            "ping" => PerformResponse::ok().message("pong"),
-            other => PerformResponse::fail(format!("unknown subcommand: {other}")),
-        }
+#[flash_plugin::commands]
+impl MyPlugin {
+    #[command("myplugin ping")]
+    async fn ping(&self, _call: CallCtx, _cmd: CommandView<'_>) -> PerformOutcome {
+        PerformOutcome::ok().message("pong")
     }
 }
 
-fn main() {
-    run(MyPlugin);
+impl Plugin for MyPlugin {
+    fn id(&self) -> &'static str {
+        "myplugin"
+    }
+
+    async fn perform(&self, call: CallCtx, params: flash_plugin::PerformParams) -> PerformOutcome {
+        self.dispatch_command(call, params).await
+    }
 }
 ```
 
-`plugin!` generates a `FlashPlugin` trait whose *required* methods follow the
-manifest: pushed `sources` ⇒ `on_start` (runs AFTER the immediate initialize
-reply; build the catalog and `ctx.publish(...)` when ready), live `sources`
-(`"live": "per_query"` or `"per_scope"`) ⇒ `on_search` (a `SearchRequest`
-naming the `source` and the `query` typed after its scope, answered with
-`SearchResponse::rows(...)`; publish nothing for a live source), `query` ⇒ a
-synchronous `evaluate`, `commands` / `bangs` ⇒ `on_command`, which also
-receives the core commands the manifest declares under Flash's topics (a
-`CommandRequest` whose `context` is then the focused app; match on
-`(command.command, command.subcommand)` and read its arguments by name and
-type: `integer("index")` for `--index=3`, `value("device")` for a string or
-an enum, `flag("force")` for a flag, `positional()` for an own command's
-one bare word, a `_` in a name written `-`. An own command's are the `args`
-its `commands[]` entry declares: the host has already held the words to
-that declaration and `plugin!` checks its shape at build time, so a handler
-parses nothing and answers `usage:` only for what the host cannot know;
-`query()` is a bang's words. An own
-command's `count` is the NORMAL count typed before its key, 1 without one,
-and `confirmed` says the user answered a question before the command: the
-`confirm` its manifest entry declares, or an `alert confirm` around it),
-`navigation` ⇒ `on_navigate`, `hints` ⇒ `on_hints`. Optional: `on_event`,
-`on_resolve`, `on_text_grid` (a hint provider's visible text as a
-`TextGridResponse` of `TextGridLine::text` / `TextGridLine::format` lines,
-for letter search, with `.cell(TextGridCell { .. })` when the terminal pads
-or centres its grid; the default is no grid), `on_shutdown` (runs on stdin EOF
-before exit). Forgetting a required handler is a compile error, not a runtime
-surprise. A manifest `"lifecycle": "publish_then_exit"` makes `on_start` the
-whole run: publish from it and return, and the runtime runs `on_shutdown`,
-writes every frame the run emitted and exits 0 on its own, without waiting
-for stdin to close; the host keeps the catalog and spawns the plugin again
-only when its settings, a `watch_settings` file or its plugin definition
-change, or you run `plugins reload`. The macro rejects
-that lifecycle beside any surface a live child serves, as the host does
-([process model](plugin-protocol.md#process-model-and-lifecycle)), and holds
-`live` to the host's rules: one of its two values, the same on every source
-of the manifest or on none, never on a `locations` source. The
-`emojis` and `snippets` plugins are the examples. On the wire,
-resolve/command/navigate all arrive as the single `perform` method —
-the SDK routes kinds to your handlers, and every one of them answers with the
-`PerformResponse` trichotomy: `ok()` (+ `.target_pid()` / `.navigation_url()`
-/ `.message()` / `.alert()`), `unhandled()` ("not my context" — the host may
-fall back), or `fail(msg)` ("mine, but it broke" — the host must not fall
-back; a command's caller reads `msg`). `.message()` is a command's output and
-`.alert(PerformAlert::message("caffeinate on"))` or
-`.alert(PerformAlert::value("volume", "38%").widest_value("100%"))` the
-centred alert Flash shows wherever the command ran. Tests read
-a built response back with `is_ok()` / `is_unhandled()` / `error_message()` /
-`toast_message()`.
+In `src/main.rs` (or directly on a `Default` struct):
 
-## Context
+```rust
+#[flash_plugin::main]
+fn plugin() -> flash_plugin_myplugin::MyPlugin {
+    flash_plugin_myplugin::MyPlugin
+}
+```
 
-Handed to every handler; cheap to clone. Key surface:
+Plugins can also call `flash_plugin::run(MyPlugin)` or
+`flash_plugin::run_sync(MyPlugin)` directly in `fn main()`.
 
-- Catalog: `publish(candidates)` pushes the complete replacement row set to
-  the host-owned store (rows carry a first-class `source` naming a manifest
-  `sources[].name`; `Candidate::confirm("Restart this Mac?")` makes the
-  host ask before it acts on the row, so its `on_resolve` runs only once the
-  user answered `y`, and a plugin never asks itself); `publish_source(name, candidates)` replaces that one
-  source's rows and leaves the others as last published, so rows that
-  change often and rows that rarely do live in separate sources and a
-  publish stays proportional to the change. Publish an authoritative empty
-  `Vec` when the source is truly empty; on transient failure simply don't
-  publish — the host keeps the last-good catalog, across restarts. The
-  testing `Harness` reads them back with `drain_published_rows()` (the last
-  catalog) and `drain_publishes()` (every publish as `(source, rows)`).
-- Live rows: a live source publishes nothing, so the host shows what its
-  last `search` answered. `source_changed(name)` (the `changed`
-  notification) says those rows are stale; the host then searches again if
-  a flashlight query still shows the source, at most twice a second, and
-  does nothing otherwise. Call it when rows change after a reply, never on
-  a cadence.
-- Dirs: `data_dir`, `home_dir()`, `config_dir()`, `cache_dir()`,
-  `share_dir()`, `bin_dir()` — all under the plugin's own data dir.
-  `FLASH_PLUGIN_DATA_DIR` is required; there is no cwd fallback.
-- Network: `fetch(url)` has the host GET an HTTPS URL the manifest allows
-  (`fetch_urls`, `fetch_settings`) and returns the body of a 2xx response;
-  any other status is `Err("HTTP <status>")`, and a refusal or a transport
-  failure is the host's message. The plugin needs the `network_fetch`
-  capability and no network access.
-- Settings: `config_str(key)` / `config_json(key)` read the plugin's
-  `[plugins.<id>]` table as the host resolved it against the manifest's
-  `settings`: a value of the declared type, or the declared default when no
-  file sets the key. A plugin repeats neither the check nor the default; a
-  key that is absent has no default and is not set.
-- Events: `running_applications()` is the host-maintained app snapshot (fed
-  by `core:apps.changed`, delivered right after initialize). `RefreshGate`
-  serializes refresh producers against it. A `static AppWatch` answers whether an event
-  can change what the plugin reads from its apps — focus into, within or out
-  of one, one launching or quitting, their running instances changing, a
-  flashlight session opening — so an app-scripting plugin refreshes on those
-  alone (the browsers plugin). `core:ax.changed` carries
-  `Event::notification`, one of `flash_plugin::ax_notifications`; match it
-  with `Event::is_ax_change(&[…])` so a refresh follows only the
-  notifications that can change what you read (`AXTitleChanged`,
-  `AXWindowCreated`, …) and never a keystroke's `AXValueChanged`. A
-  `static Settle<K>` coalesces a burst of such events into one refresh:
-  `Settle::new(settle, max_wait, priority)` and `schedule(&ctx, key,
-  refresh)` run `refresh` with every key the burst named (the apps whose
-  windows changed) once it has been quiet for its settle period, or at its
-  ceiling when it never is. The wait is one host deadline at `priority`,
-  re-armed for the remainder when later events extended the burst, and it
-  costs nothing between bursts (the browsers and terminals plugins). With `settle == max_wait` it is a plain window: the first event
-  opens it and the rest join one refresh.
-  `core:status.observed` carries
-  `Event::segments`: the complete set of this plugin's status segments a
-  surface shows, possibly empty (the protocol's
-  [status observation](plugin-protocol.md#status-observation)). Listen for it
-  to scope work that only feeds a segment to the time it is shown:
-  `ObservedCadences::interval(&ctx, period, priority, tick)` registers
-  cadences that tick only while a segment is
-  observed — `observe(segments)` cancels or re-arms them and returns true
-  when they were just re-armed, so you sample at once; `observed()` tells a
-  command to sample first, since nothing sampled meanwhile (the `sysinfo`
-  plugin's cpu, memory and disks domains, each over its own segments).
-- Status values: `status(segments)` takes anything `Into<StatusSegment>` —
-  a plain string is ready-made markup, build `StatusValue::text(visible)`
-  and attach a hover document with `.with_preview(Preview)`, or publish a
-  host-rotated `StatusCarousel::new(lines, cycle)` whose
-  lines each carry their own preview (the feed plugin). `with_prefix` pins
-  markup that does not rotate; a status-bar name belongs in the template
-  (`#[label]`), not in that prefix. `Markup::text`
-  is the only entry for externally sourced text (it doubles literal `#`);
-  `Markup::raw` inserts intentional markup, `Markup::colored`/`styled`
-  wrap content in a `Style` (`Color::TITLE`, `MUTED`, `ACCENT`, `ALERT`,
-  `WARN`, `INBOUND`, `OUTBOUND`, or any palette/RGB value), `Markup::link`
-  escapes marker delimiters in URLs, and `Markup::plain` strips markers for
-  command replies. `Preview` is a line builder — `title`, `note`, `section`,
-  `row(label, value)` (label padded to 14 visible characters, muted),
-  `blank`, `table(Table)`, `raw` — or `Preview::from_markup` for a
-  preformatted body; `render`/`render_plain` produce the document. The
-  `status` module also carries the shared formatters (`bytes_iec`,
-  `bytes_iec_compact`, `rate_iec`, `rate_cells4`, `percent2`,
-  `sparkline_percent`, `sparkline_scaled`, `sparkline_padded`,
-  `duration_hours_minutes`, `duration_compact`, `duration_uptime`,
-  `progress_bar`), the `Published<T>` publish-if-changed gate, and the
-  bounded `History<N>` sample window.
-- Subprocess: `run_command(&ctx, argv, timeout)` —
-  bounded capture (4 MiB stdout / 256 KiB stderr caps, process-group kill on
-  timeout), cwd = data dir, scrubbed env with the plugin `bin/` on PATH.
-  Use `run_command_with_slow_threshold` only when the command deliberately
-  waits while sampling; it preserves timeout warnings while moving that call's
-  default one-second slow warning. `.into_perform()` turns a capture into a
-  `PerformResponse`.
-- Process table: `ctx.processes(None)` reads the figures of every process
-  the user may measure (`ProcessEntry`: pid, start, CPU time, resident
-  memory), `ctx.processes(Some(&pids))` those of at most
-  `MAX_PROCESS_PIDS` pids with their names, and `ctx.process_tree(pid)` one
-  process and its descendants with their thread and socket counts, disk
-  I/O and the root's path and start (`host.process_table`, the
-  `process_table` capability). Each reply carries `at`, the host's
-  monotonic clock: a CPU share is the CPU time gained between two reads
-  over the difference of their `at`. The host never reads a process's
-  arguments or environment. No sandbox profile opens another process, so a
-  sandboxed plugin has no other way to one.
-- Process tree, unsandboxed plugins only: `flash_plugin::sys::process_parents()`
-  lists every `(pid, ppid)` through libproc, so `terminals` forks no `ps`
-  to map a terminal to its tmux client. Under a sandbox profile it answers
-  an error. The SDK carries only the native bindings more than one plugin
-  needs; a reader one plugin uses lives in that plugin (the `sysinfo`
-  monitors' Mach, sysctl and IOKit samplers are `Plugins/sysinfo/src/sys/`).
-- AppleScript: `ctx.applescript(&AppleScriptOperation::…, timeout)` returns
-  `Result<String, String>` through `host.applescript`. Named operations cover
-  browser tab listing/selection/moves, listing/running shortcuts, sending
-  Return to a chat's focused browser and asking a running media player what
-  it plays (`NowPlaying`). The host owns every script template and
-  escapes string values; no plugin-supplied source is accepted. Declare
-  `apple_events` together with `apple_events_targets`: supported browser IDs
-  for browser operations, `com.apple.shortcuts.events` for shortcuts,
-  `com.apple.systemevents` for chat submit, or the players asked. The resident owns the OSA runtime,
-  so plugin senders can remain sandboxed. Generated source is limited to
-  64 KiB, results to 1 MiB, timeouts to 30 seconds, and outstanding requests
-  to four per plugin. Complete OSA lifetimes execute one at a time in the
-  resident, with queueing included in the request deadline. The returned text
-  has no trailing newline; diagnostics record counts,
-  durations and error numbers, never operation values or results. An open
-  Automation prompt can hold an execution slot after its caller's deadline.
-- Host RPC: `call_host(method, params)` / `call_host_timeout` never error —
-  the result object carries `{"ok": false, "error": ...}` sentinels for
-  capability NAKs, timeouts, and host death. Typed wrappers exist for the
-  full `host.*` surface (`fetch`, `open_url` (`Ok` names the app the URL
-  went to, when the host can tell; `Err` carries the host's error),
-  `open_url_if_handled` (the same, but a URL no application is registered
-  for opens nothing and is an `Err`: try an app's own link before the web
-  one), `open_app`, `activate`,
-  `normal_mode_target` (pid, bundle id and the focused window's id),
-  `wifi_ssid(request_authorization)`, `post_keys`,
-  `ax_snapshot`/`ax_perform`/`ax_set`/`ax_select_child`, `ping`).
-  `post_keys` and `ax_snapshot` take their params as the protocol spells
-  them, and so does a bare `call_host`: the host refuses a key the method
-  does not define (`invalid host.post_keys params`). A snapshot walks an
-  app's windows (`{"pid": …}`) or, with `"root":
-  ax_snapshot_roots::MENU_BAR` and no `pid`, the menu bar of the app that
-  owns it, whose `pid` the result then carries beside `nodes` (the `menus`
-  plugin, `Plugins/menus/src/bar.rs`). `ax_perform`
-  answers whether the action ran; call `call_host("host.ax_perform", …)`
-  to read why it did not (`stale ax handle`).
-  `wifi_ssid(false)` is a passive authorized-only read; pass `true` only from
-  an explicit user action. A newly started permission prompt replies `None`
-  immediately, so retry after the user grants access.
-  The `audio_devices` capability has its own typed calls, each a `Result`
-  whose `Err` is the host's error: `audio_devices(AudioDirection::Output)`
-  lists `AudioDevice { uid, name, is_default }`, `select_audio_device(direction,
-  uid)` changes the default, `step_output_volume(ticks)` moves the output
-  that many volume-key ticks (clamped to `MAX_VOLUME_TICKS` either way) and
-  answers the percent, `toggle_output_mute()` answers whether it is muted,
-  and `output_volume()` reads `OutputVolume { percent, muted }`.
-  The `system_actions` capability has `system_action(SystemAction::Sleep)`:
-  the host asks macOS for the action and the call answers
-  `Ok(SystemActionOutcome::Done)`, `Ok(Pending)` when macOS has not
-  answered within eight seconds and the host is still at it (a full Trash,
-  an Automation prompt left open), or `Err` with the host's reason. A
-  destructive action (`SystemAction::is_destructive`: restart, shut down,
-  log out, empty the Trash) is honoured only inside a perform the user
-  confirmed, once: call it from the `on_command` or `on_resolve` of a
-  command or row that declares `confirm`. Anywhere else it fails with
-  `CONFIRMATION_REQUIRED_ERROR`.
-  The `process_signal` capability has `signal_process(pid,
-  ProcessSignal::Term)`: the host sends SIGTERM to that process and the call
-  answers `Ok(())`, or `Err` with the kernel's reason (`No such process`,
-  `Operation not permitted`) or the host's refusal. Every signal needs a
-  perform the user confirmed, once, like a destructive system action, and
-  the host never signals itself, launchd or a process group.
-  The `calendar_events` capability reads the user's calendar through the
-  host, which keeps EventKit and the Calendars grant: `calendar_access()`
-  answers `GrantAccess::Granted`, `Denied` or `Undetermined` without
-  asking; `request_calendar_access(timeout)` asks macOS first when Flash
-  never asked, and the host shows that prompt only while the user is using
-  the plugin (a perform or a search in flight, or a surface showing one of
-  its segments), answering `USER_REQUEST_REQUIRED_ERROR` anywhere else: call
-  it from `on_command`, or when `core:status.observed` first lists a segment.
-  `calendar_events(start, end, &calendars)` lists the occurrences of a
-  window of whole Unix seconds, at most `MAX_CALENDAR_WINDOW_SECONDS` (14
-  days) long, in the calendars titled so (none: every calendar), and never
-  asks: it answers `CalendarListing::NoAccess(access)` without the grant,
-  else `Events { events, truncated }` in start order. A `CalendarEvent`
-  carries its id, title, `start` and `end` in Unix seconds, `all_day`, its
-  calendar's title, `declined`, `canceled`, its `url` and `location`, and
-  `links`, the link-shaped runs of its notes: the notes themselves never
-  reach a plugin. Listen for `host_events::CALENDAR_CHANGED` to read again
-  when the database changes or the user answers the prompt.
-  The `notes`, `reminders` and `contacts` capabilities read one Apple app
-  each through the host, which keeps the app's grant, under the same
-  `GrantAccess` and the same asking rule: `app_items_access(app)`,
-  `request_app_items_access(app, timeout)` (call it from `on_search` or
-  `on_command`), `app_items(app)` and `show_app_item(app, id)`, with `app`
-  one of `AppItems::Notes`, `Reminders` or `Contacts`. A listing never asks:
-  it answers `AppItemListing::NoAccess(access)` without the grant, else
-  `Items { items, truncated }` in the app's own order. An `AppItem` is an
-  `id` and a `title` (a note's name, a reminder's title, the name Contacts
-  shows a card by), plus a reminder's `list`, `list_index` and `created`:
-  nothing else of an item reaches a plugin.
-- `ItemCatalog` keeps such a listing as flashlight rows: one per plugin,
-  built from an `ItemCatalogSpec` (the app, its bundle id, the source name,
-  the row kind and the function that shapes and orders the rows), and handed
-  `on_event`, `on_search` (`search`), `on_resolve` (`resolve`) and
-  `on_command` (`command`: `open` and `refresh`). It answers a search from
-  its last good rows, lists only while the app runs, and relists when the
-  app launches, when focus leaves it, when the flashlight opens (the app
-  focused, or the listing a minute old) and on `refresh`. An event relists
-  what Flash may already read; only a query or `refresh` has the host ask
-  macOS. Rows that change after a search answered (a slow listing landing,
-  the one that follows the user's answer to macOS's prompt, the app
-  quitting) are announced with `source_changed`, so the scope on screen
-  redraws; rows a waiting search is about to answer with are not. The
-  manifest declares one live `per_scope` source and listens to
-  `core:apps.launched`, `core:apps.terminated`, `core:focus.changed` and
-  `core:session.opened`: events beside live sources keep no process, so
-  nothing runs until the first query or command (`Plugins/notes`).
-- Host clock: a plugin never arms a timer or sleeps to schedule work.
-  `ctx.interval(period, priority, callback)` registers a cadence with the
-  host, which drives every poller in Flash — core watchers included — from one
-  clock, and runs the callback when it is due; `ctx.after(delay, priority,
-  callback)` registers a one-shot deadline (a debounce, a backoff, an expiry)
-  and returns a `Deadline` you can `cancel`; `ctx.wait(delay, priority).await`
-  is the awaitable form, for a wait inside one piece of work (a retry
-  backoff in a loop, a measurement window, a beat for another app to react),
-  and dropping it releases its deadline. Every registration republishes the
-  plugin's whole `poll` set. `PollPriority` is how late the host may deliver:
-  `High` (25 ms) for a value on screen that the user watches change, `Normal`
-  (100 ms) for ordinary sampling, settles and refreshes, `Low` (1 s) for
-  remote pulls, retries and backoffs; pick the loosest one nobody would
-  notice, since slack is what lets wake-ups coalesce. A period outside the
-  protocol bounds (a cadence under 50 ms, anything over a day, a 65th
-  registration) is refused with a warning before it reaches the host. The
-  `PollHandle` an `interval` returns can `set_period` (a retry backoff, an
-  idle backend) or `cancel`; dropping it leaves the cadence running. A
-  cancelled handle re-arms with `set_period`, so keep one handle to toggle a
-  cadence with observation instead of registering a new one each time: the
-  `sysinfo` plugin arms its network traffic sample when `core:status.observed`
-  first lists a rate segment such as `network_down_bps`, cancels it when none
-  is listed, and
-  clears the rates nobody shows. A callback that overruns its period simply misses
-  ticks, and no tick arrives while the displays sleep or the session is
-  locked (one catch-up tick follows). Tests play the host with
-  `Harness::drain_poll_registrations` and `Harness::deliver_poll_tick`.
-  Prefer `on_event`: the host exposes an event for every source
-  it can observe (`flash_plugin::host_events` names them all; for example
-  `NETWORK_CHANGED` for interface, address and route changes and
-  `VOLUMES_CHANGED` for mounts), and a cadence is the answer only when nothing
-  else can tell you the value changed.
-- Telemetry: `log` / `log_fields` ride the wire as `log` notifications
-  (content-free); a line logged while serving a request carries that
-  request's `trace` id automatically (tasks the handler spawns itself don't); `status(segments)` feeds `#{flash.plugin.<id>.<segment>}`.
-  A preview travels inside the segment string as a percent-encoded
-  `#[popup=inline:…]` marker, so the visible text and its hover document
-  publish atomically. The host rejects an encoded body above 16384 bytes
-  (`MAX_INLINE_PREVIEW_ENCODED_BYTES`, the contract's
-  `quotas.inline_preview_bytes`); `StatusValue::render` reports that
-  as `PreviewTooLarge`, and `status` then logs a content-free warning
-  (segment name and encoded size only) and publishes the visible text alone
-  rather than losing the segment.
-- Deadlines: an `on_hints` / `on_text_grid` / `on_search` handler still
-  running a tenth of the request's `deadline_ms` (at most 50 ms) before it is
-  dropped, with
-  the subprocesses and host calls it awaits, and the request answers
-  `deadline exceeded`. Bound inner waits below that budget (for host calls,
-  `call_host_timeout`) to answer partially instead.
-- Timers: none of your own — `interval`, `after` and `wait` above, all on
-  the host clock; plugins may `tokio::spawn` freely.
+### Async `Plugin` trait
 
-## Async rules (enforced)
+Every method except `id` has a default no-op implementation:
 
-Each plugin uses one current-thread Tokio executor. Events preserve wire order
-and each `interval` callback is non-overlapping, but startup and request
-callbacks are independent tasks and may overlap; coordinate shared refreshes
-explicitly (`RefreshGate::try_run` keeps an interactive request from queueing
-behind slow background work). Async I/O and `spawn_blocking` still make
-progress without multiplying resident worker threads across every plugin
-process. One blocking syscall stalls every in-flight operation. Blocking I/O is banned
-outright by each crate's
-`clippy.toml` (`std::fs::*`, `std::process::Command`) with no `#[allow]`
-escape: use `tokio::fs`, `tokio::process`, and `tokio::time::timeout` to
-bound one awaited operation. Scheduling is the host's: `tokio::time::sleep`,
-`sleep_until` and `interval` are rejected by the guardrails (`mise run guardrails`)
-outside test code, along with any `interval`/`after`/`wait`/`Settle::new`
-call that does not name its `PollPriority`. The SDK builds the
-runtime in `run()` — never build your own. Do async startup work in
-`on_start` (it runs after the initialize reply, so nothing you do there can
-slow the handshake); resolve lazily with `tokio::sync::OnceCell` when
-needed. A synchronous `evaluate` body over 10 ms is a bug — the host warns
-at 40 ms round-trip against the 50 ms deadline.
+- `id(&self) -> &'static str` — matches `manifest.json` `id`.
+- `on_restore(&self, ctx: Context, snapshot: Vec<u8>)` — optional state restore
+  invoked right after `plugin.mount` delivers a reload snapshot from the prior
+  generation, before `on_start`.
+- `on_start(&self, ctx: Context)` — runs asynchronously *after* `plugin.mount`
+  has replied (and after `on_restore`, if a snapshot was present), so startup
+  work never slows mounting.
+- `on_snapshot(&self, ctx: Context) -> Option<Vec<u8>>` — optional bounded
+  opaque binary state export (`<= 256 KiB`) invoked by `plugin.snapshot`
+  immediately before a blue-green reload.
+- `on_event(&self, ctx: Context, event: Event)` — receives host events matching
+  the manifest `listen` globs and any dynamic `ctx.subscribe(...)` rules.
+  (`core:poll:<name>` ticks dispatch automatically to registered timers;
+  `core:log_level.changed` updates the atomic log level automatically.)
+- `on_config(&self, ctx: Context, config: BTreeMap<String, BinaryValue>)` —
+  called when plugin settings arrive in `plugin.mount` or update via
+  `core:config.changed`. Decode typed config structs cleanly with
+  `#[derive(FlashSettings)]`.
+- `on_observed(&self, ctx: Context, segments: Vec<String>)` — called on
+  `core:status.observed` with the plugin's currently visible segment names.
+- `evaluate(&self, query: &str) -> Vec<Item>` — synchronous CPU-only
+  per-keystroke evaluator (`items.query` with `source: None`, 50 ms deadline).
+- `query(&self, call: CallCtx, params: ItemsQueryParams) -> Result<Vec<Item>, String>`
+  — unified `items.query` handler (defaults to calling `evaluate` when
+  `params.source` is `None`; override for live sources with `params.source`).
+- `hints(&self, call: CallCtx, params: HintsCollectParams) -> HintsCollectReply`
+  — live hint targets in global NSScreen coordinates.
+- `text_grid(&self, call: CallCtx, params: HintsTextGridParams) -> Option<HintsTextGridReply>`
+  — live cell-grid text capture for letter search (`s`).
+- `validate_hint(&self, call: CallCtx, params: HintsValidateParams) -> Option<HintsValidateReply>`
+  — fast commit-time single-target revalidation (`hints.validate`). Returning
+  `None` replies `reply_unhandled` so the host falls back to `hints.collect`.
+- `perform(&self, call: CallCtx, params: PerformParams) -> PerformOutcome` —
+  handles `PerformParams::Resolve`, `PerformParams::Command`, and
+  `PerformParams::Navigate` with the universal trichotomy:
+  - `PerformOutcome::ok()` (+ `.target_pid()`, `.navigation_url()`,
+    `.message()`, `.alert(Alert::message(...) | Alert::value(...).widest_value(...))`)
+  - `PerformOutcome::unhandled()` — not my context; host may fall back
+  - `PerformOutcome::fail(msg)` — mine, but it broke; host must not fall back
+- `doctor_check(&self, call: CallCtx) -> DoctorCheckReply` — self-diagnostic
+  check (`doctor.check`) integrated into `flash resident doctor`.
+- `on_service_call(&self, call: CallCtx, params: ServiceCallParams) -> Option<Result<ServiceCallReply, String>>`
+  — host-mediated peer service handler (`service.call`); returning `None`
+  replies `reply_unhandled`.
+- `on_shutdown(&self, ctx: Context)` — runs on `shutdown(SHUT_WR)` EOF before
+  exit.
 
-The runtime owns finite admission queues, pinned in `protocol.json`:
+`CommandView::from_params(&params)` borrows a `PerformParams::Command` and
+exposes typed accessors for host-validated arguments: `name()`, `query()`,
+`value(flag)`, `integer(flag)`, `flag(flag)`, `positional()`, `count`,
+`context`, `confirmed`, `variant()` (`Option<SubmitVariant>`), and
+`target_pid()`.
 
-- Input collects at most 10 MiB before a newline. Oversized records are
-  discarded through the next newline; EOF discards partial JSON and shuts down.
-- At most 16 request handlers retain at most 32 MiB of encoded input between
-  them. Excess requests receive `plugin request capacity exceeded`; ping and
-  host-RPC response intake continue. Cancellation releases pending host calls;
-  at most 64 host calls may await a response.
-- Output holds at most 64 frames and 16 MiB, including the frame currently
-  being written. Async responses wait for capacity before allocating their
-  encoded buffer. Synchronous notifications may be dropped with a content-free
-  diagnostic. Reader-owned control replies never wait for stdout: if their
-  queue is exhausted the transport closes so the host can recover.
-- Ordinary events have a 256-frame/16-MiB backlog. Under overload, each of
-  `apps.changed`, `focus.changed`, `window.focus.changed`, `ax.changed`,
-  `config.changed`, `power.changed`, `network.changed`,
-  `volumes.changed`, and `status.observed` (all prefixed
-  `core:`; `protocol.json` `host_events.replacement`) retains one latest
-  replacement slot per coalescing key — the event name, plus the app and
-  notification for `ax.changed` — each bounded by the frame cap, at most 256
-  keys at once. Intermediate replacements can coalesce; the final value,
-  including an empty app list or an empty observed set, reaches the
-  serialized event handler. This avoids blocking the stdin reader while a
-  handler awaits a host RPC.
+### Standalone binaries, embedded `FLSHMETA` v1 metadata, and `SyncPlugin`
 
-EOF cancels request/event workers and gives shutdown callbacks plus output
-draining one shared 750-ms deadline. Handlers must still avoid blocking the
-executor. Wire PIDs are positive signed 32-bit integers; booleans and floating
-JSON numbers never stand in for integer identifiers. Perform failures emit
-only their failure outcome, even when success-only builder methods were chained.
-Optional wire fields accept null as absent. Hint targets require a nonempty
-`id`, the canonical nested frame, finite frame edges, and declared fields only.
-Perform navigation URLs must be absolute; invalid builder values become errors.
+Official and third-party Rust plugins declare `"binary": "flash-plugin-<id>"`
+in `manifest.json` and run as isolated OS processes connecting to the host's
+one-shot mode-`0600` `AF_UNIX` socket (`FLASH_PLUGIN_SOCK`).
+
+- **`#[flash_plugin::main]` (`flash_plugin::run`):** runs an async `Plugin` on a
+  single-threaded `current_thread` Tokio runtime with buffered 64 KiB `AF_UNIX`
+  reads, direct zero-AST Protocol v1 binary framing, and vectored `writev`
+  writes — 100% safe Rust with zero raw file descriptors and zero `unsafe`. It
+  also embeds `<CARGO_MANIFEST_DIR>/manifest.json` safely inside the compiled
+  binary as a SHA-256-verified `FLSHMETA` v1 envelope so `BinaryMetadataReader`
+  can inspect or load the plugin even when `manifest.json` is absent.
+- **`#[flash_plugin::main(sync)]` (`flash_plugin::run_sync`):** simple blocking
+  plugins that need no async runtime can implement `SyncPlugin` (`id`,
+  `on_start`, `on_event`, `evaluate`, `query`, `perform`, `on_shutdown`) and
+  connect directly over blocking `std::os::unix::net::UnixStream` without
+  initializing Tokio.
+
+## `Context` and `CallCtx`
+
+`Context` is `Arc`-backed and cheap to clone across tasks. Request handlers
+(`query`, `hints`, `text_grid`, `validate_hint`, `perform`, `doctor_check`,
+`on_service_call`) receive `CallCtx`, which dereferences directly to `Context`
+and adds request-scoped cancellation and tracing:
+
+- `call.is_cancelled()` / `call.cancelled().await` — fires when the host sends
+  `Frame::Cancel` or the request reaches `deadline_ms`.
+- `call.trace()` — active interaction trace ID (also propagated automatically
+  through Tokio task-local storage into `ctx.log*` and `ctx.host().*`).
+- `call.deadline()` / `call.remaining()` — remaining wall-clock budget.
+
+Key `Context` surfaces:
+
+- **Incremental catalogs (`CatalogTable`):** `ctx.catalog_publish(source, items)`
+  diffs `items` against a hash-only `HashMap<id, u64>` (FNV-1a 64-bit, never
+  retaining a duplicate `Vec<Item>`). It emits `state_set` on key
+  `catalog:<source>` for the first publish or diffs larger than
+  `PATCH_MAX_OPS` (2,048), emits minimal `state_patch` (`upsert` + `remove`)
+  deltas on subsequent changes, and suppresses no-ops completely.
+  `ctx.catalog_clear(source)` publishes an authoritative empty catalog. Build
+  rows with `ItemBuilder::new(id, title)` (`.source()`, `.subtitle()`,
+  `.url()`, `.metadata()`, `.kind()`, `.location()`, `.current_location()`,
+  `.finishes_command()`, `.navigation_url()`, `.bundle_id()`, `.pid()`,
+  `.payload()`, `.payload_json()`, `.aliases()`, `.keywords()`, `.copy_text()`,
+  `.insert_text()`, `.open_url_effect()`, `.confirm()`, `.priority()`,
+  `.order()`, `.icon(ItemIcon)`, `.frecency_key()`, and
+  `.variant(SubmitVariant, ItemVariant)`) or
+  `Item::copy_answer(id, title, subtitle)` via `ItemExt`.
+- **Status (`StatusPublisher`):** `ctx.status(entries)` deduplicates by hash
+  and emits `state_set` on key `"status"` only for changed segments.
+  `ctx.observed_segments()` and `ctx.is_segment_observed(name)` inspect the
+  latest `core:status.observed` set. `Markup`, `Preview`, `Style`, `Color`,
+  `Table`, `History`, `Published`, `StatusCarousel`, `StatusSegment`, and
+  IEC/rate/duration/sparkline formatters are built directly into `flash_plugin`
+  for styled text and inline hover previews (bounded by
+  `MAX_INLINE_PREVIEW_ENCODED_BYTES` = 16,384 bytes).
+- **Dynamic host-side event filtering (`EventFilter`):**
+  `ctx.subscribe(EventFilter::new().event(...).ax(pid, bundle_id, notifications))`
+  (or `ctx.subscribe_rules(rules)`) emits `Frame::Sub` (deduplicated against
+  the last sent rule set) so the host drops unmatched events (for instance,
+  noisy `AXValueChanged` notifications or unrelated PIDs) before serialization.
+  `ctx.running_applications()` reads the host-maintained app snapshot, and
+  `AppWatch` filters app/focus events to a plugin's target bundle IDs.
+- **Host clock (`HostClock`):** plugins never arm local timers or sleep to
+  schedule work.
+  - `ctx.every(period, TimerPriority::High | Normal | Low, cb) -> TimerHandle`
+    registers a repeating timer (`set_period`, `cancel`).
+  - `ctx.after(delay, priority, cb) -> Deadline` registers a one-shot deadline
+    (`is_pending`, `cancel`).
+  - `ctx.wait(delay, priority).await` awaits a one-shot host-clock delay and
+    cancels automatically if dropped early.
+  - `ObservedCadences` gates repeating timers behind `core:status.observed`
+    (`every`, `observe`, `observed`).
+  - `Settle<K>` implements trailing-edge debounce with a max-wait ceiling on
+    the host clock (`new`, `schedule`, `schedule_arc`).
+  - `SingleFlight` (alias for `RefreshGate`) serializes overlapping refreshes
+    (`run`, `try_run`) and snapshots `running_applications()` after acquiring
+    the lock.
+  Every timer update publishes the plugin's active timer map via `state_set`
+  key `"timers"`; ticks arrive as `event` `core:poll:<name>` and dispatch
+  straight to the registered closure.
+- **Pre-gated atomic logging:** `ctx.log_enabled(level)` checks an `AtomicU8`
+  populated from `plugin.mount` and `core:log_level.changed`. When a level is
+  suppressed, `ctx.log`, `ctx.log_fields`, `ctx.error`/`warn`/`info`/`debug`/`trace`,
+  and zero-allocation `ctx.log_lazy` / `debug_lazy` / `trace_lazy` return
+  immediately without formatting or emitting a `log` frame.
+- **Typed host RPCs (`ctx.host()`):** borrows `HostClient<'_>` covering all
+  twelve Protocol v1 host RPCs (`open_url`, `open_url_if_handled`, `open_app`,
+  `open`, `fetch`, `fetch_with`, `fetch_text`, `activate`, `focused`,
+  `post_keys`, `ax_snapshot(AxSnapshotRequest)`, `ax_perform`, `ax_set`,
+  `ax_select_child`, `ae(HostAeParams)`, `wifi`, `power_acquire`,
+  `power_release`, `process_parents`, `process_list`, `process_tree`,
+  `hardware_cpu`, `hardware_gpu`, `hardware_memory`, `hardware_storage`,
+  `hardware_interfaces`, `hardware_routes`, `hardware_power`, `service_call`,
+  `emit`, `status_read`, and `call_raw`). See
+  [Plugin host RPCs](plugin-host-rpcs.md).
+- **Config, host context & directories:** `ctx.data_dir()`, `ctx.cache_dir()`,
+  `ctx.host_context_value(key)`, `ctx.browser_engines()`
+  (`BTreeMap<String, String>` from `host_context["browser_engines"]`),
+  `ctx.terminal_emulators()` (`Vec<String>` from
+  `host_context["terminal_emulators"]`), `ctx.config_value(key)`
+  (`Option<BinaryValue>`), `ctx.config_str(key)`,
+  `ctx.config_bool(key)`, `ctx.config_i64(key)`, `ctx.config_f64(key)`,
+  `ctx.config_json::<T>(key)`, `ctx.config_all()`
+  (`BTreeMap<String, BinaryValue>`), or derive `#[derive(FlashSettings)]`.
+- **Bounded subprocesses:** `run_command(&ctx, argv, timeout)` and
+  `run_command_with_slow_threshold` run a child with 2 MiB stdout/stderr caps,
+  process-group termination on timeout, and a `slow subprocess` warning past
+  the threshold.
+
+## Async rules and admission limits
+
+`flash_plugin::run` builds a single-threaded `current_thread` Tokio runtime.
+Zero `unsafe` code is enforced workspace-wide (`[workspace.lints.rust]
+unsafe_code = "forbid"`, `[lints] workspace = true`, plus lexical checks in
+`mise run guardrails` and `mise run test:plugins -- --lane lint`), blocking I/O
+is banned via `Plugins/clippy.toml` (`std::fs::*`, `std::process::Command`),
+and the host-clock rule is enforced via `mise run guardrails` (no
+`tokio::time::sleep`, `sleep_until`, or `interval` outside tests). Keep
+`evaluate` synchronous and CPU-only (< 10 ms against the 50 ms deadline).
+
+Per-plugin admission bounds are generated from `protocol/v1.json`
+`transport_limits`:
+
+- Frame cap: 10 MiB (`FRAME_BYTES`) in both directions.
+- Concurrent host requests per plugin: 16 (`PLUGIN_REQUESTS`, 32 MiB budget);
+  excess requests receive `plugin request capacity exceeded`.
+- Concurrent outbound host RPCs: 64 (`PLUGIN_HOST_CALLS`).
+- Outbound write queue: 64 frames / 16 MiB, flushed in batches with vectored
+  `writev`.
+- Event mailbox: 256 frames / 16 MiB plus 256 coalescing replacement slots for
+  state-signal events (`host_events.replacement` in `protocol/v1.json`).
 
 ## Testing
 
-`flash_plugin::testing::Harness` drives handlers with no host process, no
-binaries, and no framing:
+`flash_plugin::testing::TestHarness` tests plugin logic in-process with zero
+sockets or subprocesses:
 
 ```rust
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flash_plugin::testing::Harness;
+    use flash_plugin::testing::TestHarness;
 
     #[tokio::test]
-    async fn refresh_publishes_the_catalog() {
-        let harness = Harness::new("shortcuts");
+    async fn refresh_publishes_catalog() {
+        let mut harness = TestHarness::new("shortcuts");
         let ctx = harness.context();
-        assert!(refresh_candidates(&ctx).await);
-        assert!(!harness.drain_published_rows().is_empty());
+        // call your handler, inspect emitted frames:
+        let _catalogs = harness.drain_catalog();
     }
 }
 ```
 
-`Harness::with_config` injects a `[plugins.<id>]` settings object; `drain()`
-returns every emitted frame decoded to JSON (publishes, status, logs);
-`drain_published_rows()` shortcuts to the last catalog; `drain_status()`
-returns each status notification's rendered segment map in order;
-`set_running_applications` seeds the app snapshot. Script the host side of
-an RPC with `next_host_request()`, which yields `(id, method, params)` of the
-plugin's next `host.*` call, and `reply_host(id, result)`, which wakes the
-awaiting handler with that result — spawn the handler as a task first so the
-test can answer while it waits. Add tokio to `[dev-dependencies]` for async
-tests.
+`TestHarness` helpers: `with_json_config`, `with_config`, `context()`,
+`call_ctx()`, `data_dir()`, `drain()`, `next_frame()`, `next_host_call()`,
+`reply_host_ok(id, &val)`, `reply_host_raw(id, bytes)`, `reply_host_err(id, msg)`,
+`deliver_timer_tick(name)`, `drain_status()`, `drain_timers()`, `drain_subs()`,
+and `drain_catalog()`.
 
-`flash_plugin::testing::WireHarness` runs the real serve loop over in-memory
-NDJSON streams, so a test speaks to the plugin exactly as the host does:
-`WireHarness::new(plugin)` (or `with_config`), `send(json!({…}))`, `recv()`
-for the next frame, `recv_response(id)` / `recv_notification(method)` to skip
-past unrelated frames, `close_stdin()` for the EOF shutdown signal, and
-`finished()` to await the loop and collect what it still wrote (shutdown logs
-included). Use `Harness` for plugin behaviour and `WireHarness` only where
-framing, request routing or shutdown ordering is what the test is about: the
-SDK's own runtime tests and the probe crate (`Plugins/_flash_plugin_rust/probe`)
-hold the protocol conformance suite, so a plugin crate rarely needs one.
+`flash_plugin::testing::WireHarness` runs the full Protocol v1 serve loop over
+an in-memory duplex stream speaking 16-byte direct binary frames via
+`WireHarness::standalone(plugin)`, with `send`, `recv`, `recv_reply`, and
+`close`.
 
-The SDK and the host XCTest suites consume the shared malformed and boundary
-corpus at `Plugins/_flash_plugin_rust/fixtures/wire-values.fixture` and the
-whole-frame corpus in `Plugins/_flash_plugin_rust/conformance/`
-([how both ends read it](plugin-protocol.md#conformance-workflow));
-`Plugins/_flash_plugin_rust/protocol.json` pins the constants both assert
-against.
-
-If a plugin will not load, run `:doctor`. It checks manifest loading,
-runtime state, executable resolution, and whether the generated Seatbelt
-profile compiles. Use `:plugins reload` after correcting the problem or to
-restart a process parked by its restart budget.
+Protocol wire conformance lives in `protocol/conformance.json` and runs in
+both Rust (`Plugins/sdk/flash-plugin/src/conformance.rs` and `Plugins/sdk/probe`)
+and Swift (`Tests/FlashTests/Plugins/PluginSchemaTests.swift`). Run the full
+Rust gate with `mise run test:plugins`, or test a single workspace package with
+`mise run test:plugin flash-plugin-tmux` (or `mise run test:plugin flash_plugin`).
 
 ## Iteration loop
 
 ```bash
-mise run build:plugins -- <id>   # build + sign + stage just this plugin
+mise run build:plugins -- <id>               # rebuild + sign that plugin's standalone binary
+mise run test:plugin flash-plugin-<id>       # unit tests for one workspace package
+mise run test:plugins -- --lane all          # full lint, units and dev binary builds
 ```
 
-The staged `mv -f` lands as a rename in the plugin root; the host watches only
-that root directory (`manifest.json` and the binary live there — source edits
-under `src/` change nothing the host loads) and restarts only that plugin
-(~300 ms debounce) while the other plugins keep their published catalogs. If
-watching is disabled, run `:plugins reload`.
-`mise run test:plugin <id>` needs no built binaries at all. mise points
-`CARGO_TARGET_DIR` at `build/plugin-target` for every task, so no
-`Plugins/<id>/target/` tree appears in the checkout; set it yourself for a
-cargo run outside mise. Debug any plugin by running its binary in a
-terminal and typing NDJSON at it — no host required.
+`mise.toml` sets `CARGO_TARGET_DIR = build/plugin-target`, keeping build
+artifacts outside the watched `Plugins/` tree. `build:plugins` swaps signed
+`Plugins/<id>/flash-plugin-<id>` binaries atomically, which the dev resident
+detects and reloads automatically (~300 ms debounce) while retaining catalogs
+across reloads.

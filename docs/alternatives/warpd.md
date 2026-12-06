@@ -1,21 +1,22 @@
 # Flash and warpd
 
-[warpd](https://github.com/rvaiya/warpd) is "A modal keyboard-driven
-virtual pointer" in MIT-licensed C for Linux (X11 and wlroots) and macOS,
-with a Windows alpha, about 3,700 stars. It knows nothing about elements: its
-hint mode "indiscriminately covers the entire screen" with labels, its grid
-bisects the screen, and its normal mode moves the pointer with `hjkl` and
-counts. The last macOS release was v1.3.5 in November 2022 and the last tag
-a Windows alpha in April 2023; the last commit was June 2023, and a February
-2026 issue asking whether it is maintained has no reply.
+[warpd](https://github.com/rvaiya/warpd) is "A modal keyboard-driven virtual
+pointer" in MIT-licensed C for Linux (X11 and wlroots) and macOS, with a
+Windows alpha, about 3,700 stars. It knows nothing about elements: its hint
+mode "indiscriminately covers the entire screen" with labels, its grid bisects
+the screen, and its normal mode moves the pointer with `hjkl` and counts.
+
+The last macOS release was v1.3.5 in November 2022 and the last tag a Windows
+alpha in April 2023; the last commit was June 2023, and a February 2026 issue
+asking whether it is maintained has no reply.
 
 | | warpd | Flash |
 | --- | --- | --- |
 | License, price | MIT, free | MIT, free |
 | Platforms | Linux X11 and wlroots, macOS, Windows alpha | macOS 13+ |
-| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; Screen Recording only for `:screenshot screen` |
-| Targets | Pixels: uniform hint labels, grid, history hints; no element detection | Accessibility elements; keyboard grid; bisect |
-| Pointer modes | Normal (vi pointer with counts), hint, two-stage hint, grid, screen selection; drag with `v`, scroll with `e`/`r` | Hints, search, grid, bisect, pointer mode, screens, drag, select, words, path, sticky |
+| Permissions | Accessibility | Accessibility; Automation per browser for tab lists; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
+| Targets | Pixels: uniform hint labels, grid, history hints; no element detection | Accessibility elements; optional local Vision OCR fallback; keyboard grid; bisect |
+| Pointer modes | Normal (vi pointer with counts), hint, two-stage hint, grid, screen selection; drag with `v`, scroll with `e`/`r` | Hints (`f` + live `/` search), text/word jump (`s`), grid or bisect (`F`), hover-then-rehint, pointer mode, screens, drag, select, multi |
 | Configuration | `~/.config/warpd/config`; CLI flags; built to be scripted | One TOML file; `flash <topic> <action>` CLI |
 | Maintenance | v1.3.5 for macOS, November 2022; no commit since June 2023 | 2.0.0, November 2026 |
 
@@ -44,9 +45,8 @@ a Windows alpha in April 2023; the last commit was June 2023, and a February
 - `mouse pointer` is warpd's normal mode on macOS, with warpd's own keys:
   `hjkl` (or the arrows) move, `m` `,` `.` click left, middle and right,
   `v` toggles a drag, and Shift moves by 2 points ([commands](../commands.md)).
-- `mouse grid --bisect` halves the screen the way warpd's grid does.
-- `mouse screens` is screen selection; `mouse position --action=hints` are
-  history hints.
+- `[hints] grid_style = "bisect"` makes `mouse grid` halve the screen the way warpd's grid does.
+- `mouse screens` (NORMAL `gm`) is screen selection; `ctrl+o` / `ctrl+i` traverse Flash's window-level movement history.
 
 ## From warpd on X11 or Wayland
 
@@ -68,32 +68,32 @@ warpd's own macOS build:
   [kanata](kanata.md) take that job there, and Flash reads the keys they
   send ([keyboard tools](README.md#automation-and-keyboard)).
 - **Scripts.** `warpd --move '<x> <y>'` has no Flash counterpart: Flash
-  moves the pointer to targets, grid cells, a window's or screen's edges
-  (`mouse warp`) and saved positions, never to raw coordinates.
+  moves the pointer to targets, text matches, grid cells and displays, never
+  to raw coordinates.
 
 ## Moving from warpd
 
 | warpd | Flash |
 | --- | --- |
 | `warpd --hint` | `["flash", "mouse", "target"]` for elements, `mouse grid` for positions |
-| `warpd --grid` | `["flash", "mouse", "grid", "--bisect"]` |
+| `warpd --grid` | `[hints] grid_style = "bisect"` with `["flash", "mouse", "grid"]` |
 | `warpd --normal` | `["flash", "mouse", "pointer"]` |
 | `--oneshot --click` | `flash mouse target` then type; `flash mouse repeat` re-clicks the last point |
-| History hints | `mouse position --action=save`, then `--action=hints` |
 | Screen selection | `["flash", "mouse", "screens"]` |
 | `e` / `r` scroll | NORMAL `ctrl+e` / `ctrl+y`; `ctrl+d` / `ctrl+u` in a page |
-| `v`, then `c` (`copy_and_exit`) | `mode hold` (⌘⌃H), move, then `y` copies the selection |
+| `v`, then `c` (`copy_and_exit`) | `v` (`mode hold` outside text), move, then `y` copies the selection |
 | `hint_chars` | `[hints] keys` |
 | `speed`, `acceleration`, `max_speed` | `[hints] pointer_step`, `pointer_acceleration`, `pointer_max_step`, in points |
 
 ```toml
 [hints]
+grid_style = "bisect"
 pointer_step = 10
 pointer_max_step = 120
 
 [mode.all.mappings]
 "alt+ctrl+x" = ["flash", "mouse", "target"]
-"alt+ctrl+g" = ["flash", "mouse", "grid", "--bisect"]
+"alt+ctrl+g" = ["flash", "mouse", "grid"]
 "alt+ctrl+c" = ["flash", "mouse", "pointer"]
 "alt+ctrl+s" = ["flash", "mouse", "screens"]
 ```

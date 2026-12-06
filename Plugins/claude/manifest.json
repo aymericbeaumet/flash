@@ -1,0 +1,72 @@
+{
+  "id": "claude",
+  "name": "Claude",
+  "version": "1.0.0",
+  "description": "Prompt Claude Desktop or claude.ai via !claude and publish Claude's weekly quota as flash.claude.quota.",
+  "detect": {
+    "any": [
+      { "bundle": "com.anthropic.claudefordesktop" },
+      { "cli": "claude" }
+    ]
+  },
+  "sandbox": false,
+  "binary": "flash-plugin-claude",
+  "capabilities": [
+    "open",
+    "app_control",
+    "input_paste",
+    "apple_events"
+  ],
+  "apple_events_targets": [
+    "com.apple.systemevents"
+  ],
+  "bangs": [
+    {
+      "token": "claude",
+      "description": "Prompt Claude (desktop app, ⇧↩ draft, ⌥↩ web)",
+      "bypasses_initial_barrier": true,
+      "icon": {
+        "kind": "bundles",
+        "bundle_ids": ["com.anthropic.claudefordesktop"],
+        "fallback_scheme": "https"
+      }
+    }
+  ],
+  "commands": [
+    {
+      "command": "claude",
+      "subcommand": "usage",
+      "description": "Show Claude weekly quota remaining"
+    },
+    {
+      "command": "claude",
+      "subcommand": "refresh",
+      "description": "Refresh Claude weekly quota now"
+    }
+  ],
+  "status": ["quota"],
+  "modules": [
+    {
+      "id": "prompt",
+      "on_bang": ["claude"],
+      "idle_ttl_ms": 60000
+    },
+    {
+      "id": "quota",
+      "on_status": ["quota"]
+    }
+  ],
+  "listen": [
+    "core:status.observed"
+  ],
+  "help": {
+    "topics": [
+      {
+        "name": "claude",
+        "title": "Claude",
+        "summary": "Prompt Claude Desktop or claude.ai (!claude) and track Claude Code weekly quota (#{flash.claude.quota}).",
+        "body": "# Claude\n\nPrompt Claude from the flashlight with `!claude <prompt>` (`Enter` sends in Claude Desktop, `Shift-Enter` drafts without submitting, `Option-Enter` opens `claude.ai`).\n\nPublish your Claude Code weekly quota in the status bar with `#{flash.claude.quota}`. Credentials are read strictly read-only from Claude Code's login Keychain entry (`Claude Code-credentials`) or `~/.claude/.credentials.json`; Flash never refreshes or writes tokens.\n"
+      }
+    ]
+  }
+}

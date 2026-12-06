@@ -1,30 +1,42 @@
 {
   "id": "calendar",
   "name": "Calendar",
-  "version": "0.1.0",
-  "description": "The next meeting from your calendars: its title, countdown, times and meeting link as status segments (`next`, `next_title`, `next_in`, `next_minutes`, `next_start`, `next_end`, `next_ongoing`, `next_link`), `calendar join`, which opens its meeting link, and `calendar next`, which shows it.",
-  "exec": [
-    "./flash-plugin-calendar"
+  "version": "1.0.0",
+  "description": "Your next calendar event as status segments (`flash.calendar.next`, `next_title`, `next_in`, `next_minutes`, `next_start`, `next_end`, `next_ongoing`, `next_link`, `next_service`) and `calendar next` / `calendar join`.",
+  "detect": "universal",
+  "binary": "flash-plugin-calendar",
+  "capabilities": [
+    "calendar",
+    "open"
+  ],
+  "listen": [
+    "core:status.observed",
+    "core:calendar.changed"
   ],
   "settings": {
     "calendars": {
       "type": "string_array",
-      "description": "Calendar titles to read, as Calendar shows them; empty reads every calendar.",
+      "description": "Calendar titles to include (empty reads every calendar).",
       "default": []
     },
     "all_day": {
       "type": "boolean",
-      "description": "Count all-day events.",
+      "description": "Include all-day events.",
       "default": false
     },
     "declined": {
       "type": "boolean",
-      "description": "Count events you declined.",
+      "description": "Include declined events.",
+      "default": false
+    },
+    "link_only": {
+      "type": "boolean",
+      "description": "Skip events without a joinable meeting link.",
       "default": false
     },
     "lookahead_hours": {
       "type": "integer",
-      "description": "How far ahead the next event may start, in hours.",
+      "description": "Hours ahead to look for the next event (1–168).",
       "default": 24,
       "min": 1,
       "max": 168
@@ -42,10 +54,6 @@
       "description": "Show the next calendar event"
     }
   ],
-  "listen": [
-    "core:status.observed",
-    "core:calendar.changed"
-  ],
   "status": [
     "next",
     "next_title",
@@ -54,10 +62,28 @@
     "next_start",
     "next_end",
     "next_ongoing",
-    "next_link"
+    "next_link",
+    "next_service"
   ],
-  "capabilities": [
-    "calendar_events",
-    "open"
+  "modules": [
+    {
+      "id": "status",
+      "on_status": [
+        "next",
+        "next_title",
+        "next_in",
+        "next_minutes",
+        "next_start",
+        "next_end",
+        "next_ongoing",
+        "next_link",
+        "next_service"
+      ]
+    },
+    {
+      "id": "commands",
+      "on_command": ["calendar join", "calendar next"],
+      "idle_ttl_ms": 60000
+    }
   ]
 }

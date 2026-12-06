@@ -2,9 +2,10 @@
 
 [Contexts](https://contexts.co) is a "Radically simpler & faster window
 switcher for Mac" by Usman Khalid. Its heart is search: press Control-Space,
-type a few letters of an app or a window title, and the window comes
-forward. Around that sit a window-level Command-Tab, Fast Search (hold Fn,
-type, release), and a Sidebar that lists every window grouped by Space.
+type a few letters of an app or a window title, and the window comes forward.
+Around that sit a window-level Command-Tab, Fast Search (hold Fn, type,
+release), and a Sidebar that lists every window grouped by Space.
+
 Contexts is closed source, $9.99 for a licence with a free trial. The current
 version, 3.9.0 from August 2022, added native Apple silicon support; its page
 lists macOS Ventura, Sonoma and Sequoia (13 to 15), and nothing has shipped
@@ -73,7 +74,7 @@ pick from, with the flashlight's `@windows` search and the
 | Command-Backquote | `window next` (`]w`), `window previous` (`[w`) |
 | Remembered search shortcuts | Frecency: rows you open often and lately rank higher |
 | Command-W, Command-Q in the switcher | Switch, then `window close` or `app quit` |
-| Minimize, hide in the switcher | Switch, then `window minimize`; hiding an app is not a Flash command |
+| Minimize, hide in the switcher | Switch, then `window minimize` or `app hide` (also `app hide_others`, `app show_all`, `app raise`) |
 | Sidebar, filter by Space, trackpad gesture | Not available |
 
 ```toml

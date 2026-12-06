@@ -1,125 +1,48 @@
 //! The bang table: DuckDuckGo's list first, Kagi's community list for the
 //! triggers DuckDuckGo lacks, each bang resolved locally to its site's URL.
 //!
-//! Both lists stay the compact text they are stored as, one bang per line:
-//! the vendored Kagi snapshot inside the binary and the cached DuckDuckGo
-//! copy read from the data directory. Each list adds only an index of
-//! trigger positions sorted by lowercase trigger, so a lookup is a binary
-//! search and no bang is copied out of its text until it is resolved or
-//! listed.
-//!
-//! DuckDuckGo's semantics follow its own redirects: the query is
-//! percent-encoded with only `A-Z a-z 0-9 ! ( ) * . _ ~` kept (a space is
-//! `%20`), a template without `{{{s}}}` opens as written, and an empty query
-//! opens the bang's domain. A relative DuckDuckGo template (`/?q=…`) is one of
-//! DuckDuckGo's own searches and resolves against `https://duckduckgo.com`.
-//! Kagi's entries carry their own format flags (`fmt`, all enabled when
-//! absent) and, for three bangs, a query pattern whose captures fill `$1`,
-//! `$2`, …; Kagi's relative templates are Kagi searches that need a Kagi
-//! account, so they are left out.
+//! Kagi's snapshot is AOT-indexed at build time (`build.rs` -> `kagi_keys.bin`)
+//! so `KAGI` lives entirely in `.rodata` with zero startup parse or heap allocation.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::sync::LazyLock;
 
-use flash_plugin::{Candidate, Priority};
+use flash_plugin::{Item, ItemBuilder, ItemPriority};
 use serde::Deserialize;
+
+include!(concat!(env!("OUT_DIR"), "/kagi_meta.rs"));
 
 pub const SOURCE: &str = "searchproviders.bangs";
 const PLACEHOLDER: &str = "{{{s}}}";
 const DUCKDUCKGO_ORIGIN: &str = "https://duckduckgo.com";
-/// Triggers one list indexes at most. DuckDuckGo lists ~13.6k and Kagi
-/// ~13.6k counting aliases; the bound leaves room for both to grow.
 pub const MAX_BANGS: usize = 32_768;
-/// The flashlight lists the best-ranked bangs, up to the protocol's catalog
-/// quota (`catalog_rows`). Every bang resolves whether listed or not.
 pub const MAX_CATALOG_ROWS: usize = 10_000;
-/// The largest list text read or downloaded: bang.js is ~2.2 MB, its cache
-/// ~1.6 MB and the Kagi snapshot ~1.4 MB.
 pub const MAX_LIST_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TRIGGER_BYTES: usize = 64;
 const MAX_TEMPLATE_BYTES: usize = 4_096;
 const MAX_TEXT_BYTES: usize = 256;
 
-/// The vendored Kagi snapshot, indexed once per process.
-pub static KAGI: LazyLock<List> = LazyLock::new(|| List::kagi(include_str!("../kagi-bangs.tsv")));
+const KAGI_TEXT: &str = include_str!("../kagi-bangs.tsv");
+const KAGI_KEYS_BIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/kagi_keys.bin"));
+
+/// The vendored Kagi snapshot, pre-indexed at build time in `.rodata` (zero startup work).
+pub static KAGI: List = List::kagi_aot();
 
 /// No list: the DuckDuckGo side before its first download.
 pub static EMPTY: List = List::empty();
 
-/// Triggers another owner answers, so this plugin neither lists nor serves
-/// them: Flash's own `!f` (file search), the `browsers` plugin's browser
-/// history and bookmark bangs, and every AI chat bang of `aiproviders`. A
-/// test keeps this list equal to those manifests.
-pub const RESERVED: &[&str] = &[
-    // Flash core
-    "f",
-    // browsers
-    "cb",
-    "ch",
-    "fb",
-    "fh",
-    // aiproviders
-    "ai",
-    "aichat",
-    "cgpt",
-    "chat",
-    "chatgpt",
-    "claude",
-    "copilot",
-    "ddg-ai",
-    "ddg-chat",
-    "deepseek",
-    "duckai",
-    "felo",
-    "gai",
-    "gemini",
-    "googleai",
-    "grok",
-    "huggingchat",
-    "ithy",
-    "kagiassistant",
-    "kimi",
-    "lechat",
-    "lmarena",
-    "lumo",
-    "metaai",
-    "mistral",
-    "perplexity",
-    "phind",
-    "piai",
-    "poeai",
-    "pplx",
-    "ppx",
-    "protonlumo",
-    "qwen",
-    "t3",
-    "v0",
-    "youai",
-    "zai",
-    "гии",
-];
-
-/// How a bang turns a query into a URL: Kagi's `fmt` flags plus
-/// DuckDuckGo's empty-query rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format(u8);
 
 impl Format {
-    /// An empty query opens the template's origin (`open_base_path`).
     const BASE_PATH: u8 = 1;
-    /// An empty query opens the snap domain (`open_snap_domain`).
     const SNAP_DOMAIN: u8 = 2;
-    /// The query is percent-encoded (`url_encode_placeholder`).
     const ENCODE: u8 = 4;
-    /// A space is `+`, not `%20` (`url_encode_space_to_plus`).
     const PLUS: u8 = 8;
-    /// An empty query opens the bang's domain (DuckDuckGo).
     const DOMAIN: u8 = 16;
 
     pub const DUCKDUCKGO: Format = Format(Self::ENCODE | Self::DOMAIN);
 
-    /// The vendored snapshot's letters: `b`, `d`, `e`, `p`, or `-` for none.
     fn kagi(letters: &str) -> Option<Format> {
         if letters == "-" {
             return Some(Format(0));
@@ -144,7 +67,6 @@ impl Format {
     }
 }
 
-/// One bang, borrowed from its list's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bang<'a> {
     pub trigger: &'a str,
@@ -154,14 +76,11 @@ pub struct Bang<'a> {
     pub snap: &'a str,
     pub category: &'a str,
     pub subcategory: &'a str,
-    /// Kagi's query pattern (`x`); empty for a plain `{{{s}}}` template.
     pub pattern: &'a str,
     pub format: Format,
-    /// DuckDuckGo's popularity rank; 0 when unranked or from Kagi.
     pub rank: u64,
 }
 
-/// A trigger lowercased the one way every comparison here uses.
 fn fold(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars().flat_map(char::to_lowercase)
 }
@@ -170,7 +89,6 @@ fn cmp_folded(left: &str, right: &str) -> Ordering {
     fold(left).cmp(fold(right))
 }
 
-/// `[&str; N]` from exactly `N` tab-separated fields.
 fn fields<const N: usize>(line: &str) -> Option<[&str; N]> {
     let mut out = [""; N];
     let mut parts = line.split('\t');
@@ -180,8 +98,6 @@ fn fields<const N: usize>(line: &str) -> Option<[&str; N]> {
     parts.next().is_none().then_some(out)
 }
 
-/// Data lines of a `#`-commented table with their byte offsets. No trigger
-/// starts with `#`.
 fn records(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let base = text.as_ptr() as usize;
     text.lines()
@@ -189,8 +105,6 @@ fn records(text: &str) -> impl Iterator<Item = (usize, &str)> {
         .map(move |line| (line.as_ptr() as usize - base, line))
 }
 
-/// A Kagi snapshot line — trigger, aliases, format flags, template, name,
-/// domain, snap domain, category, subcategory, pattern — and its aliases.
 fn kagi_record(line: &str) -> Option<(Bang<'_>, &str)> {
     let [
         trigger,
@@ -219,8 +133,6 @@ fn kagi_record(line: &str) -> Option<(Bang<'_>, &str)> {
     Some((bang, aliases))
 }
 
-/// A DuckDuckGo cache line: trigger, rank, template, name, domain, category,
-/// subcategory.
 fn duckduckgo_record(line: &str) -> Option<Bang<'_>> {
     let [trigger, rank, template, name, domain, category, subcategory] = fields(line)?;
     Some(Bang {
@@ -241,19 +153,15 @@ fn plain_text(value: &str, limit: usize) -> bool {
     value.len() <= limit && !value.chars().any(char::is_control)
 }
 
-/// A trigger the flashlight can type: no whitespace or `!`, which end a
-/// bang, and no leading `#`, which starts a comment line.
 fn valid_trigger(trigger: &str) -> bool {
     !trigger.is_empty()
         && trigger.len() <= MAX_TRIGGER_BYTES
         && !trigger.starts_with('#')
-        && !trigger.chars().any(|character| {
-            character.is_whitespace() || character.is_control() || character == '!'
-        })
+        && !trigger
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '!')
 }
 
-/// A bang the table can hold: a typeable trigger and an absolute http(s)
-/// template.
 fn valid(bang: &Bang) -> bool {
     valid_trigger(bang.trigger)
         && plain_text(bang.template, MAX_TEMPLATE_BYTES)
@@ -270,20 +178,12 @@ fn valid(bang: &Bang) -> bool {
         .all(|value| plain_text(value, MAX_TEXT_BYTES))
 }
 
-fn reserved(trigger: &str) -> bool {
-    RESERVED
-        .iter()
-        .any(|owned| cmp_folded(owned, trigger) == Ordering::Equal)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     DuckDuckGo,
     Kagi,
 }
 
-/// Where one trigger sits in a list's text: the trigger itself (a record's
-/// first field or one of a Kagi record's aliases) and its record's line.
 #[derive(Clone, Copy, Debug)]
 struct Key {
     start: u32,
@@ -291,15 +191,43 @@ struct Key {
     line: u32,
 }
 
-/// One bang list: its text and the triggers it serves, sorted by lowercase
-/// trigger.
+#[derive(Debug)]
+enum KeyStore {
+    Static(&'static [u8]),
+    Owned(Vec<Key>),
+}
+
+impl KeyStore {
+    const ENTRY_BYTES: usize = 12;
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Static(bytes) => bytes.len() / Self::ENTRY_BYTES,
+            Self::Owned(keys) => keys.len(),
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<Key> {
+        match self {
+            Self::Static(bytes) => {
+                let off = index.checked_mul(Self::ENTRY_BYTES)?;
+                let chunk = bytes.get(off..off + Self::ENTRY_BYTES)?;
+                Some(Key {
+                    start: u32::from_le_bytes(chunk[0..4].try_into().ok()?),
+                    len: u32::from_le_bytes(chunk[4..8].try_into().ok()?),
+                    line: u32::from_le_bytes(chunk[8..12].try_into().ok()?),
+                })
+            }
+            Self::Owned(keys) => keys.get(index).copied(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct List {
     text: Cow<'static, str>,
     shape: Shape,
-    keys: Vec<Key>,
-    /// Triggers left out: a malformed or invalid record, a reserved or
-    /// repeated trigger, or one past [`MAX_BANGS`].
+    keys: KeyStore,
     dropped: usize,
 }
 
@@ -308,73 +236,49 @@ impl List {
         List {
             text: Cow::Borrowed(""),
             shape: Shape::DuckDuckGo,
-            keys: Vec::new(),
+            keys: KeyStore::Static(&[]),
             dropped: 0,
         }
     }
 
-    pub fn kagi(text: &'static str) -> List {
-        List::index(Cow::Borrowed(text), Shape::Kagi)
+    const fn kagi_aot() -> List {
+        List {
+            text: Cow::Borrowed(KAGI_TEXT),
+            shape: Shape::Kagi,
+            keys: KeyStore::Static(KAGI_KEYS_BIN),
+            dropped: KAGI_DROPPED,
+        }
     }
 
-    /// A DuckDuckGo cache text, as [`duckduckgo_cache`] renders it.
     pub fn duckduckgo(text: String) -> List {
-        List::index(Cow::Owned(text), Shape::DuckDuckGo)
-    }
-
-    fn index(text: Cow<'static, str>, shape: Shape) -> List {
         let mut keys = Vec::new();
         let mut dropped = 0;
         let body: &str = &text;
         let base = body.as_ptr() as usize;
         let offset = |part: &str| u32::try_from(part.as_ptr() as usize - base).ok();
-        let mut add = |trigger: &str, line: usize| -> bool {
+        for (line, record) in records(body) {
+            let Some(bang) = duckduckgo_record(record) else {
+                dropped += 1;
+                continue;
+            };
+            if !valid(&bang) {
+                dropped += 1;
+                continue;
+            }
             let key = (|| {
                 Some(Key {
-                    start: offset(trigger)?,
-                    len: u32::try_from(trigger.len()).ok()?,
+                    start: offset(bang.trigger)?,
+                    len: u32::try_from(bang.trigger.len()).ok()?,
                     line: u32::try_from(line).ok()?,
                 })
             })();
             match key {
-                Some(key) if valid_trigger(trigger) && !reserved(trigger) => {
+                Some(key) if valid_trigger(bang.trigger) => {
                     keys.push(key);
-                    true
                 }
-                _ => false,
-            }
-        };
-        for (line, record) in records(body) {
-            let (bang, aliases) = match shape {
-                Shape::DuckDuckGo => match duckduckgo_record(record) {
-                    Some(bang) => (bang, ""),
-                    None => {
-                        dropped += 1;
-                        continue;
-                    }
-                },
-                Shape::Kagi => match kagi_record(record) {
-                    Some(parsed) => parsed,
-                    None => {
-                        dropped += 1;
-                        continue;
-                    }
-                },
-            };
-            let triggers =
-                std::iter::once(bang.trigger).chain(aliases.split(' ').filter(|a| !a.is_empty()));
-            if !valid(&bang) {
-                dropped += triggers.count();
-                continue;
-            }
-            for trigger in triggers {
-                if !add(trigger, line) {
-                    dropped += 1;
-                }
+                _ => dropped += 1,
             }
         }
-        // A stable sort keeps the first of a repeated trigger first; the
-        // cache is written sorted, so this is one linear pass there.
         let key_text = |key: &Key| &body[key.start as usize..(key.start + key.len) as usize];
         keys.sort_by(|left, right| cmp_folded(key_text(left), key_text(right)));
         let before = keys.len();
@@ -386,9 +290,9 @@ impl List {
         }
         keys.shrink_to_fit();
         List {
-            text,
-            shape,
-            keys,
+            text: Cow::Owned(text),
+            shape: Shape::DuckDuckGo,
+            keys: KeyStore::Owned(keys),
             dropped,
         }
     }
@@ -401,11 +305,11 @@ impl List {
         self.dropped
     }
 
-    fn key_text(&self, key: &Key) -> &str {
+    fn key_text(&self, key: Key) -> &str {
         &self.text[key.start as usize..(key.start + key.len) as usize]
     }
 
-    fn bang(&self, key: &Key) -> Option<Bang<'_>> {
+    fn bang(&self, key: Key) -> Option<Bang<'_>> {
         let line = self.text[key.line as usize..].lines().next()?;
         let mut bang = match self.shape {
             Shape::DuckDuckGo => duckduckgo_record(line)?,
@@ -416,33 +320,37 @@ impl List {
     }
 
     fn position(&self, trigger: &str) -> Option<usize> {
-        self.keys
-            .binary_search_by(|key| cmp_folded(self.key_text(key), trigger))
-            .ok()
+        let mut lo = 0usize;
+        let mut hi = self.keys.len();
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let key = self.keys.get(mid)?;
+            match cmp_folded(self.key_text(key), trigger) {
+                Ordering::Less => lo = mid + 1,
+                Ordering::Greater => hi = mid,
+                Ordering::Equal => return Some(mid),
+            }
+        }
+        None
     }
 
     pub fn get(&self, trigger: &str) -> Option<Bang<'_>> {
-        self.bang(&self.keys[self.position(trigger)?])
+        let key = self.keys.get(self.position(trigger)?)?;
+        self.bang(key)
     }
 
     fn bangs(&self) -> impl Iterator<Item = Bang<'_>> {
-        self.keys.iter().filter_map(|key| self.bang(key))
+        (0..self.keys.len()).filter_map(|i| self.bang(self.keys.get(i)?))
     }
 }
 
-/// What a table serves and left out, for the content-free start log.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub duckduckgo: usize,
-    /// Kagi triggers DuckDuckGo lacks.
     pub kagi: usize,
-    /// Malformed, invalid (Kagi's relative searches included), reserved,
-    /// repeated or over the bound.
     pub dropped: usize,
 }
 
-/// DuckDuckGo's bangs win; Kagi's fill only the triggers DuckDuckGo lacks.
-/// Triggers match case-insensitively.
 #[derive(Debug)]
 pub struct Table {
     duckduckgo: List,
@@ -460,7 +368,6 @@ impl Table {
         Table { duckduckgo, kagi }
     }
 
-    /// Kagi's bangs whose trigger DuckDuckGo does not define.
     fn kagi_fills(&self) -> impl Iterator<Item = Bang<'_>> {
         self.kagi
             .bangs()
@@ -488,9 +395,7 @@ impl Table {
         url(&self.get(trigger).ok_or("unknown bang")?, query)
     }
 
-    /// The flashlight rows: the best-ranked bangs first (DuckDuckGo's rank,
-    /// then the shorter trigger), at most [`MAX_CATALOG_ROWS`].
-    pub fn catalog(&self) -> Vec<Candidate> {
+    pub fn catalog(&self) -> Vec<Item> {
         let mut order: Vec<Bang> = self.duckduckgo.bangs().chain(self.kagi_fills()).collect();
         order.sort_by(|left, right| {
             right
@@ -504,15 +409,16 @@ impl Table {
     }
 }
 
-fn row(bang: &Bang) -> Candidate {
-    Candidate::new(SOURCE, format!("!{}", bang.trigger))
+fn row(bang: &Bang) -> Item {
+    ItemBuilder::new(bang.trigger, format!("!{}", bang.trigger))
+        .source(SOURCE)
         .kind("bang")
         .subtitle(subtitle(bang))
         .payload(bang.trigger)
         .priority(priority(bang.rank))
+        .build()
 }
 
-/// `GitHub · Tech › Programming`: the site, then its category.
 fn subtitle(bang: &Bang) -> String {
     let site = if bang.name.is_empty() {
         bang.domain
@@ -531,15 +437,12 @@ fn subtitle(bang: &Bang) -> String {
     }
 }
 
-/// DuckDuckGo's rank as the row's tiebreak salience, so `!g` outranks an
-/// equally matching obscure bang.
-fn priority(rank: u64) -> Priority {
+fn priority(rank: u64) -> ItemPriority {
     match rank {
-        100_000.. => Priority::Urgent,
-        10_000.. => Priority::Important,
-        1_000.. => Priority::High,
-        1.. => Priority::Normal,
-        0 => Priority::Low,
+        100_000.. => ItemPriority::Urgent,
+        10_000.. => ItemPriority::Important,
+        1.. => ItemPriority::Normal,
+        0 => ItemPriority::Low,
     }
 }
 
@@ -566,10 +469,6 @@ struct DuckDuckGoEntry<'a> {
 const CACHE_HEADER: &str = "# DuckDuckGo bangs (https://duckduckgo.com/bang.js) fetched at ";
 const CACHE_COLUMNS: &str = "# trigger, rank, URL template, site name, domain, category, subcategory; sorted by lowercase trigger\n";
 
-/// DuckDuckGo's `bang.js` (a JSON array of `{t, u, s, d, c, sc, r}`) as the
-/// data-dir cache text, and how many bangs it holds: valid bangs only, one
-/// per line, sorted by lowercase trigger with the first of a repeated one
-/// kept.
 pub fn duckduckgo_cache(json: &str, fetched_at: u64) -> Result<(String, usize), &'static str> {
     let entries: Vec<DuckDuckGoEntry> =
         serde_json::from_str(json).map_err(|_| "not a bang list")?;
@@ -623,8 +522,6 @@ pub fn duckduckgo_cache(json: &str, fetched_at: u64) -> Result<(String, usize), 
     Ok((out, rows.len()))
 }
 
-/// When a cache text was fetched; `None` without its header, which leaves
-/// the cache unread.
 pub fn cache_fetched_at(text: &str) -> Option<u64> {
     text.lines()
         .next()?
@@ -633,9 +530,8 @@ pub fn cache_fetched_at(text: &str) -> Option<u64> {
         .ok()
 }
 
-// -- Resolution ---------------------------------------------------------------
+// -- Resolution (zero regex-lite!) --------------------------------------------
 
-/// The URL `!<bang> <query>` opens.
 pub fn url(bang: &Bang, query: &str) -> Result<String, &'static str> {
     let query = query.trim();
     let url = if query.is_empty() {
@@ -666,7 +562,6 @@ fn empty_query_url(bang: &Bang) -> String {
     bang.template.replace(PLACEHOLDER, "")
 }
 
-/// `https://host[:port]` of an absolute template.
 fn origin(template: &str) -> Option<&str> {
     let start = template.find("://")? + 3;
     let end = template[start..]
@@ -675,23 +570,91 @@ fn origin(template: &str) -> Option<&str> {
     (end > start).then(|| &template[..end])
 }
 
+/// Zero-dependency pattern matcher covering Kagi's query-pattern bangs (`ktr`, `rsr`, `mankier`, `xec`).
+fn match_kagi_pattern<'a>(pattern: &str, query: &'a str) -> Option<Vec<&'a str>> {
+    match pattern {
+        r"(\w+)\s+(.*)" => {
+            let mut idx = 0usize;
+            for (i, ch) in query.char_indices() {
+                if ch.is_ascii_alphanumeric() || ch == '_' {
+                    idx = i + ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            if idx == 0 {
+                return None;
+            }
+            let first = &query[..idx];
+            let rest = &query[idx..];
+            let trimmed = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+            if trimmed.len() == rest.len() {
+                return None;
+            }
+            Some(vec![first, trimmed])
+        }
+        r"^(?:(\d\w*)\s+)?(.+)$" => {
+            if query.is_empty() {
+                return None;
+            }
+            let mut parts = query.splitn(2, |c: char| c.is_ascii_whitespace());
+            if let (Some(head), Some(tail)) = (parts.next(), parts.next()) {
+                let tail = tail.trim_start_matches(|c: char| c.is_ascii_whitespace());
+                let is_section = head.as_bytes().first().is_some_and(u8::is_ascii_digit)
+                    && head.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+                if is_section && !tail.is_empty() {
+                    return Some(vec![head, tail]);
+                }
+            }
+            Some(vec!["", query])
+        }
+        r"([A-Z]{3})\s+([A-Z]{3})\s+(\d+(?:\.\d+)?)" => {
+            let mut tokens = query.split_ascii_whitespace();
+            let from = tokens.next()?;
+            let to = tokens.next()?;
+            let amt = tokens.next()?;
+            if from.len() == 3
+                && from.bytes().all(|b| b.is_ascii_uppercase())
+                && to.len() == 3
+                && to.bytes().all(|b| b.is_ascii_uppercase())
+                && is_decimal(amt)
+            {
+                Some(vec![from, to, amt])
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn is_decimal(s: &str) -> bool {
+    let mut parts = s.split('.');
+    let Some(int) = parts.next() else {
+        return false;
+    };
+    if int.is_empty() || !int.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(frac) => {
+            !frac.is_empty() && frac.bytes().all(|b| b.is_ascii_digit()) && parts.next().is_none()
+        }
+    }
+}
+
 fn pattern_url(bang: &Bang, query: &str) -> Result<String, &'static str> {
-    let pattern = regex_lite::Regex::new(bang.pattern).map_err(|_| "invalid bang pattern")?;
-    let captures = pattern
-        .captures(query)
+    let captures = match_kagi_pattern(bang.pattern, query)
         .ok_or("the query does not match the bang's pattern")?;
     let mut url = bang.template.to_string();
-    // Highest group first, so `$1` never rewrites the start of `$10`.
-    for group in (1..captures.len()).rev() {
-        let value = captures.get(group).map_or("", |found| found.as_str());
+    for group in (1..=captures.len()).rev() {
+        let value = captures[group - 1];
         url = url.replace(&format!("${group}"), &encode(value, bang.format));
     }
     Ok(url)
 }
 
-/// The query as the template receives it. Encoded, only DuckDuckGo's
-/// unreserved set passes; unencoded, only spaces change, and [`escape_url`]
-/// still escapes what a URL cannot hold.
 fn encode(query: &str, format: Format) -> String {
     let mut out = Vec::with_capacity(query.len() * 3);
     for &byte in query.as_bytes() {
@@ -712,13 +675,9 @@ fn encode(query: &str, format: Format) -> String {
             _ => out.extend_from_slice(format!("%{byte:02X}").as_bytes()),
         }
     }
-    // Only ASCII bytes were substituted, so the UTF-8 sequences are intact.
     String::from_utf8(out).unwrap_or_default()
 }
 
-/// Percent-encode the bytes a URL cannot carry literally: spaces and
-/// controls, `"<>\^`{|}`, and non-ASCII (templates such as
-/// `…/übersetzung?q=` hold them raw).
 fn escape_url(url: &str) -> String {
     let mut out = String::with_capacity(url.len());
     for &byte in url.as_bytes() {
@@ -740,10 +699,8 @@ fn escape_url(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flash_plugin::ItemExt;
 
-    const KAGI_TEXT: &str = include_str!("../kagi-bangs.tsv");
-
-    /// Real entries from DuckDuckGo's bang.js, covering each template shape.
     const DUCKDUCKGO_SAMPLE: &str = r#"[
       {"c":"Online Services","d":"www.google.com","r":1750254,"s":"Google","sc":"Google","t":"g","u":"https://www.google.com/search?q={{{s}}}"},
       {"c":"Online Services","d":"en.wikipedia.org","r":184304,"s":"Wikipedia","sc":"Search","t":"w","u":"https://en.wikipedia.org/wiki/Special:Search?search={{{s}}}"},
@@ -786,8 +743,6 @@ mod tests {
     #[test]
     fn duckduckgo_bangs_resolve_to_the_site_like_duckduckgo_does() {
         let table = sample();
-        // Observed on DuckDuckGo: `!g café (x) ~*!'` keeps `!()*._~` and
-        // encodes everything else, `-` and `'` included, a space as %20.
         assert_eq!(
             resolve(&table, "g", "café (x) ~*!' a&b=c/d?e+f foo-bar"),
             "https://www.google.com/search?q=caf%C3%A9%20(x)%20~*!%27%20a%26b%3Dc%2Fd%3Fe%2Bf%20foo%2Dbar"
@@ -814,8 +769,7 @@ mod tests {
         );
         assert_eq!(
             resolve(&table, "G", "x"),
-            "https://www.google.com/search?q=x",
-            "triggers match case-insensitively"
+            "https://www.google.com/search?q=x"
         );
         assert_eq!(
             resolve(&table, "aud2eur", "12"),
@@ -823,23 +777,19 @@ mod tests {
         );
         assert_eq!(
             resolve(&table, "ALLOCINÉ", "amélie"),
-            "http://www.allocine.fr/recherche/?q=am%C3%A9lie",
-            "non-ASCII triggers fold case too"
+            "http://www.allocine.fr/recherche/?q=am%C3%A9lie"
         );
     }
 
     #[test]
     fn duckduckgo_edge_templates_follow_its_redirects() {
         let table = sample();
-        // An empty query opens the bang's domain.
         assert_eq!(resolve(&table, "g", ""), "https://www.google.com");
         assert_eq!(resolve(&table, "mx", "  "), "https://mxtoolbox.com");
-        // A template without `{{{s}}}` opens as written.
         assert_eq!(
             resolve(&table, "climed", "foo"),
             "http://www.climedweb.com/wp/?s="
         );
-        // DuckDuckGo's own searches resolve against duckduckgo.com.
         assert_eq!(
             resolve(&table, "appstore", "x y"),
             "https://duckduckgo.com/?q=site%3Aitunes.apple.com%2Fus%2Fapp%2F+x%20y"
@@ -848,7 +798,6 @@ mod tests {
             resolve(&table, "bang", ""),
             "https://duckduckgo.com/bang?q="
         );
-        // A raw space or non-ASCII byte in a template is escaped.
         assert_eq!(
             resolve(&table, "aapt", "x"),
             "http://www.aptoide.com/search/view?search_top=%20x%20&x=0&y=0"
@@ -865,25 +814,33 @@ mod tests {
     }
 
     #[test]
-    fn kagi_bangs_follow_their_format_flags() {
+    fn kagi_bangs_follow_their_format_flags_and_patterns_without_regex() {
         let table = Table::new(List::empty(), &KAGI);
-        // Kagi's default: encoded, a space as `+`.
         assert_eq!(
             resolve(&table, "gh", "async await"),
             "https://github.com/search?q=async+await"
         );
-        // Aliases resolve like their bang.
         assert_eq!(
             resolve(&table, "github", "x"),
             "https://github.com/search?q=x"
         );
-        // An empty query opens the snap domain, else the base path.
         assert_eq!(resolve(&table, "hn", ""), "https://news.ycombinator.com");
         assert_eq!(resolve(&table, "gh", ""), "https://github.com/");
-        // Query patterns fill `$1`, `$2`, … with encoded captures.
         assert_eq!(
             resolve(&table, "rsr", "rust async await"),
             "https://reddit.com/r/rust/search?q=async+await&restrict_sr=on"
+        );
+        assert_eq!(
+            resolve(&table, "ktr", "fr hello world"),
+            "https://translate.kagi.com/fr/hello%20world"
+        );
+        assert_eq!(
+            resolve(&table, "mankier", "2 open"),
+            "https://www.mankier.com/?q=open&sections=2"
+        );
+        assert_eq!(
+            resolve(&table, "mankier", "grep"),
+            "https://www.mankier.com/?q=grep&sections="
         );
         assert_eq!(
             resolve(&table, "xec", "USD EUR 12.5"),
@@ -894,10 +851,8 @@ mod tests {
             Err("the query does not match the bang's pattern")
         );
         assert_eq!(resolve(&table, "rsr", ""), "https://reddit.com/");
-        // Kagi's relative templates are Kagi searches: left out.
         assert!(table.get("4chan").is_none());
         assert!(table.get("deepwiki").is_none());
-        // Non-ASCII triggers resolve folded.
         assert!(table.get("ДРОМ").is_some());
     }
 
@@ -932,25 +887,21 @@ mod tests {
     #[test]
     fn duckduckgo_wins_and_kagi_fills_the_triggers_it_lacks() {
         let table = sample();
-        // Both lists define `gh`: DuckDuckGo's template wins.
         assert_eq!(
             table.get("gh").map(|bang| bang.template),
             Some("https://github.com/search?utf8=%E2%9C%93&q={{{s}}}")
         );
-        // Only Kagi defines the alias `github`.
         assert_eq!(
             table.get("github").map(|bang| bang.template),
             Some("https://github.com/search?q={{{s}}}")
         );
         let duckduckgo_only = Table::new(duckduckgo(DUCKDUCKGO_SAMPLE), &EMPTY).counts();
-        // 20 entries: three are invalid and left out of the cache, and `ai`,
-        // `fb` and `f` belong to other owners.
         assert_eq!(
             duckduckgo_only,
             Counts {
-                duckduckgo: 14,
+                duckduckgo: 17,
                 kagi: 0,
-                dropped: 3
+                dropped: 0
             }
         );
         let served = [
@@ -962,6 +913,9 @@ mod tests {
             "appstore",
             "climed",
             "abcya",
+            "ai",
+            "fb",
+            "f",
             "mx",
             "aapt",
             "archlinuxfr",
@@ -985,90 +939,25 @@ mod tests {
         );
         let counts = sample().counts();
         assert_eq!(counts.duckduckgo, served.len());
-        assert_eq!(
-            counts.kagi,
-            KAGI.len() - shadowed.len(),
-            "Kagi fills every trigger the sample lacks"
-        );
+        assert_eq!(counts.kagi, KAGI.len() - shadowed.len());
     }
 
     #[test]
-    fn reserved_triggers_are_neither_listed_nor_served() {
-        let table = sample();
-        for trigger in RESERVED {
-            assert!(table.get(trigger).is_none(), "!{trigger} is reserved");
-            assert!(
-                table.get(&trigger.to_uppercase()).is_none(),
-                "!{trigger} is reserved in any case"
-            );
-        }
-        assert!(
-            table
-                .catalog()
-                .iter()
-                .all(|row| !reserved(row.payload_str().unwrap()))
-        );
-    }
-
-    /// The reserved list is exactly Flash's own `!f` plus every token the
-    /// other bundled plugins declare, so a trigger has one owner.
-    #[test]
-    fn reserved_triggers_match_the_other_bundled_owners() {
-        fn tokens(manifest: &str) -> Vec<String> {
-            let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
-            manifest["bangs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|item| item["token"].as_str().unwrap().to_string())
-                .collect()
-        }
-        let mut owned = vec!["f".to_string()];
-        owned.extend(tokens(include_str!("../../browsers/manifest.json")));
-        owned.extend(tokens(include_str!("../../aiproviders/manifest.json")));
-        owned.sort();
-        let mut reserved: Vec<String> = RESERVED.iter().map(|token| token.to_string()).collect();
-        reserved.sort();
-        assert_eq!(reserved, owned);
-        assert_eq!(
-            tokens(include_str!("../manifest.json")),
-            ["*"],
-            "this plugin claims only the catch-all"
-        );
-    }
-
-    /// Every AI chat bang either list carries in its AI category belongs to
-    /// `aiproviders`, which pre-fills and submits the chat. OpenRouter's model
-    /// search is listed there but opens no chat, so it stays a search bang.
-    #[test]
-    fn the_ai_chatbot_category_belongs_to_aiproviders() {
-        let searches = ["opr", "openrouter"];
-        let chatbots: Vec<&str> = KAGI_TEXT
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .filter_map(|line| kagi_record(line))
-            .filter(|(bang, _)| bang.subcategory == "AI Chatbots")
-            .flat_map(|(bang, aliases)| {
-                std::iter::once(bang.trigger).chain(aliases.split(' ').filter(|a| !a.is_empty()))
-            })
-            .filter(|trigger| !searches.contains(trigger))
+    fn manifest_registers_as_wildcard_only_and_host_owns_exact_bang_exclusion() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../manifest.json")).unwrap();
+        let tokens: Vec<&str> = manifest["bangs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["token"].as_str().unwrap())
             .collect();
-        assert_eq!(chatbots.len(), 19, "{chatbots:?}");
-        for trigger in chatbots {
-            assert!(reserved(trigger), "!{trigger} is an AI chat bang");
-        }
-        for search in searches {
-            assert!(KAGI.get(search).is_some(), "!{search} stays a search bang");
-        }
+        assert_eq!(tokens, ["*"]);
     }
 
     #[test]
     fn the_vendored_snapshot_is_complete_sorted_and_bounded() {
-        assert!(
-            KAGI_TEXT.len() < 2 * 1024 * 1024,
-            "{} bytes",
-            KAGI_TEXT.len()
-        );
+        assert!(KAGI_TEXT.len() < 2 * 1024 * 1024);
         assert!(KAGI_TEXT.contains("at commit af28e0bd9169fc76ada4db54536e4d72c5350a4a"));
         let triggers: Vec<&str> = records(KAGI_TEXT)
             .map(|(_, line)| line.split('\t').next().unwrap())
@@ -1077,14 +966,13 @@ mod tests {
         assert!(
             triggers
                 .windows(2)
-                .all(|pair| cmp_folded(pair[0], pair[1]).is_lt()),
-            "the snapshot is sorted by lowercase trigger"
+                .all(|pair| cmp_folded(pair[0], pair[1]).is_lt())
         );
         let aliases: usize = records(KAGI_TEXT)
             .filter_map(|(_, line)| kagi_record(line))
             .map(|(_, aliases)| aliases.split(' ').filter(|a| !a.is_empty()).count())
             .sum();
-        assert_eq!(triggers.len() + aliases, 13_641, "every trigger and alias");
+        assert_eq!(triggers.len() + aliases, 13_641);
         assert_eq!(KAGI.len() + KAGI.dropped(), 13_641);
         assert!(KAGI.len() > 13_000 && KAGI.len() <= MAX_BANGS);
     }
@@ -1097,26 +985,24 @@ mod tests {
         let titles: Vec<&str> = rows.iter().take(4).map(|row| row.title.as_str()).collect();
         assert_eq!(titles, ["!g", "!yt", "!w", "!i"]);
         let google = &rows[0];
-        assert_eq!(google.source, SOURCE);
+        assert_eq!(google.source.as_deref(), Some(SOURCE));
         assert_eq!(google.meta("kind"), Some("bang"));
         assert_eq!(
-            google.meta("subtitle"),
+            google.subtitle.as_deref(),
             Some("Google · Online Services › Google")
         );
         assert_eq!(google.payload_str(), Some("g"));
-        assert_eq!(google.meta("priority"), Some("urgent"));
-        let encoded = serde_json::to_vec(&rows).unwrap();
-        assert!(
-            encoded.len() < 4 * 1024 * 1024,
-            "{} bytes exceed the catalog quota",
-            encoded.len()
-        );
+        assert_eq!(google.priority, Some(ItemPriority::Urgent));
+        let encoded = flash_plugin::BinaryEncode::encode_binary(&flash_plugin::ItemsQueryReply {
+            items: rows,
+        });
+        assert!(encoded.len() < 4 * 1024 * 1024);
     }
 
     #[test]
     fn the_cache_is_sorted_valid_and_reloads() {
         let (cache, count) = duckduckgo_cache(DUCKDUCKGO_SAMPLE, 1_700_000_000).unwrap();
-        assert_eq!(count, 17, "the tab, space and ftp entries are left out");
+        assert_eq!(count, 17);
         assert_eq!(cache_fetched_at(&cache), Some(1_700_000_000));
         let triggers: Vec<&str> = records(&cache)
             .map(|(_, line)| line.split('\t').next().unwrap())
@@ -1128,13 +1014,12 @@ mod tests {
                 .all(|pair| cmp_folded(pair[0], pair[1]).is_lt())
         );
         assert!(cache.contains("\nappstore\t9\thttps://duckduckgo.com/?q=site%3A"));
-        assert!(!cache.contains("bang=true \t"), "templates are trimmed");
+        assert!(!cache.contains("bang=true \t"));
         assert_eq!(cache_fetched_at("g\t1\thttps://x/{{{s}}}\t\t\t\t\n"), None);
         assert_eq!(
             duckduckgo_cache("{\"not\":\"a list\"}", 0),
             Err("not a bang list")
         );
-        // A repeated trigger keeps its first entry.
         let (repeated, count) = duckduckgo_cache(
             r#"[{"t":"x","u":"https://one.test/{{{s}}}","r":1},{"t":"X","u":"https://two.test/{{{s}}}","r":2}]"#,
             0,
@@ -1168,10 +1053,9 @@ mod tests {
             subtitle(&table.get("gh").unwrap()),
             "GitHub · Tech › Programming"
         );
-        assert_eq!(priority(0), Priority::Low);
-        assert_eq!(priority(735), Priority::Normal);
-        assert_eq!(priority(4_389), Priority::High);
-        assert_eq!(priority(13_881), Priority::Important);
-        assert_eq!(priority(1_750_254), Priority::Urgent);
+        assert_eq!(priority(0), ItemPriority::Low);
+        assert_eq!(priority(735), ItemPriority::Normal);
+        assert_eq!(priority(13_881), ItemPriority::Important);
+        assert_eq!(priority(1_750_254), ItemPriority::Urgent);
     }
 }

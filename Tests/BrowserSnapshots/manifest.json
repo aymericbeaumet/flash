@@ -41,6 +41,18 @@
       "file": "commerce-listing-089.html",
       "kind": "realistic",
       "category": "commerce-listing"
+    },
+    {
+      "name": "slack-workspace-090",
+      "file": "slack-workspace-090.html",
+      "kind": "realistic",
+      "category": "webapp-slack"
+    },
+    {
+      "name": "vimium-parity-095",
+      "file": "vimium-parity-095.html",
+      "kind": "synthetic",
+      "category": "vimium-parity"
     }
   ]
 }

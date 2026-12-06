@@ -15,22 +15,25 @@ silicon and still supports OS X 10.11.
 | Metrics | CPU, GPU and VRAM, memory, disks, network with WAN and LAN addresses, battery and Bluetooth batteries, per-app CPU and memory | CPU and GPU use, load, memory, disk space and I/O, default-route network, battery and its health, top processes, the focused app's process tree, any command's output |
 | Sensors, fans | 40+ temperature sensors and fan speeds with the Sensors plugin | Battery temperature only |
 | History | Per-app CPU history; CSV export | 20-sample charts per plugin; a named source keeps up to 512 numbers |
-| Alerts | "Notifications, alerts, and actions" on CPU, memory, GPU, disks, network and sensors; an alert can run a terminal command or a workflow | `[monitors.<name>]` warning and error thresholds on any numeric value; Flash's centred alert, no action |
+| Alerts | "Notifications, alerts, and actions" on CPU, memory, GPU, disks, network and sensors; an alert can run a terminal command or a workflow | `[monitors.<name>]` warning and error thresholds on any numeric value; centred alert, optional Notification Center (`notify = true`), `run` command actions with persistent `cooldown` |
 | Surfaces | Menu-bar items, Notification Center widgets, a main window, a web page over the LAN | Flash's own bar, desktop widgets, popups |
-| Scripting | JSON REST API with IP and passkey filters | Named sources and `#()` jobs feed it; plugins over JSON lines |
+| Scripting | JSON REST API with IP and passkey filters | Named sources and `#()` jobs feed it; plugins over Protocol v1 binary |
 | Configuration | Preferences window | One TOML file |
 | Maintenance | 7.1.3; active | 2.0.0, November 2026 |
 
 ## Where iStatistica is stronger
 
-- **Actions on alerts.** An alert can run a terminal command or an Automator
-  workflow, which is how its own blog sends e-mail on high load. A Flash
-  monitor shows an alert and nothing else.
+- **Built-in workflow actions.** An alert can trigger an Automator workflow or
+  a shell command from the preferences window, which is how its own blog sends
+  e-mail on high load. Flash monitors can also run any command (`run = [...]`)
+  with a persistent `cooldown` kept across restarts, configured in TOML rather
+  than a UI.
 - **Sensors and fans** through its plugin, and GPU memory figures.
 - **Remote reading.** A web page and a JSON REST API serve the figures to
   other devices on the network; Flash listens on loopback only.
-- **macOS notifications and widgets**, and a main window with a RAM map and
-  force-quit for apps.
+- **Notification Center widgets**, and a main window with a RAM map and
+  force-quit for apps. (Flash draws desktop widgets and posts to Notification
+  Center with `notify = true` on a monitor.)
 - **Price of entry and reach.** Ten dollars once, back to OS X 10.11.
 
 ## Where Flash is stronger
@@ -47,7 +50,7 @@ silicon and still supports OS X 10.11.
 
 ## Flash features you might like
 
-- `#{flash.plugin.processes.focused_app_details}` for the per-app view: CPU,
+- `#{flash.processes.focused_app_details}` for the per-app view: CPU,
   memory, sockets, threads and disk I/O summed over an app and its helpers
   ([process values](../status-format.md#process-values)).
 - `[statusbar.sources.<name>]` with `history = N` to chart any command
@@ -59,18 +62,18 @@ silicon and still supports OS X 10.11.
 
 | iStatistica | Flash |
 | --- | --- |
-| CPU, memory, disk, network menu items | `#{p-3:flash.plugin.sysinfo.cpu_label}`, `memory.label`, `disks.label`, `#{p-4:flash.plugin.sysinfo.network_label}` |
-| Battery menu item | `#{flash.plugin.sysinfo.power_label}`; health and cycles in `:sysinfo power` |
-| Apps monitor | `#{flash.plugin.processes.top_cpu}`, `#{flash.plugin.processes.top_mem}`, or btop in a popup |
+| CPU, memory, disk, network menu items | `#{p-3:flash.sysinfo.cpu_label}`, `memory.label`, `disks.label`, `#{p-4:flash.sysinfo.network_label}` |
+| Battery menu item | `#{flash.sysinfo.power_label}`; health and cycles in `:sysinfo power` |
+| Apps monitor | `#{flash.processes.top_cpu}`, `#{flash.processes.top_mem}`, or btop in a popup |
 | Sensors plugin | Not available; keep iStatistica, or a named source running a sensor CLI |
 | Alert on CPU, memory, disk | `[monitors.<name>]` |
-| "Run terminal command" action | Not available; a monitor only alerts |
+| "Run terminal command" action | `run = ["..."]` on `[monitors.<name>]`, with optional persistent `cooldown` |
 | CSV export, REST API | Not available |
 | Notification Center widgets | `[widgets.<name>]` on the desktop |
 
 ```toml
 [monitors.disk_writes]
-value = "#{flash.plugin.sysinfo.disks_write_bps}"
+value = "#{flash.sysinfo.disks_write_bps}"
 warning = 200000000
 error = 500000000
 message = "Heavy disk writes"
@@ -78,8 +81,8 @@ message = "Heavy disk writes"
 [widgets.system]
 anchor = "top_right"
 template = """
-CPU #[meter=20]#{flash.plugin.sysinfo.cpu_percent}#[nometer] #[spark]#{flash.plugin.sysinfo.cpu_history}#[nospark]
-#{flash.plugin.processes.top_cpu}
+CPU #[meter=20]#{flash.sysinfo.cpu_percent}#[nometer] #[spark]#{flash.sysinfo.cpu_history}#[nospark]
+#{flash.processes.top_cpu}
 """
 ```
 

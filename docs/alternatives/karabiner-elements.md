@@ -1,5 +1,7 @@
 # Flash and Karabiner-Elements
 
+> **Quick verdict:** Flash is a complement to Karabiner-Elements on macOS, not a low-level key remapper. Keep **Karabiner-Elements** when you need to rewrite hardware keys (like Caps Lock to Escape/Hyper or home-row mods) below macOS; use **Flash** above it to turn incoming keys into modes, layers, sequences, app-aware commands, keyboard hints, and window moves with no virtual HID driver or Input Monitoring needed.
+
 [Karabiner-Elements](https://karabiner-elements.pqrs.org) is "A powerful and
 stable keyboard customizer for macOS". It works below every app: it seizes the
 keyboard and sends what your rules say through a virtual HID keyboard and
@@ -144,3 +146,5 @@ This is the usual arrangement, and the two do not get in each other's way:
 and [configuration file](https://karabiner-elements.pqrs.org/docs/manual/misc/configuration-file-path/)
 documentation, and the [releases](https://github.com/pqrs-org/Karabiner-Elements/releases)
 on GitHub.*
+
+**Related alternatives:** [kanata](kanata.md) · [KMonad](kmonad.md) · [Hyperkey](hyperkey.md) · [skhd](skhd.md) · [Leader Key](leader-key.md)

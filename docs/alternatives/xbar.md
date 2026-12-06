@@ -1,15 +1,16 @@
 # Flash and xbar
 
 [xbar](https://github.com/matryer/xbar), "the BitBar reboot", lets you "put
-the output from any script or program into your macOS Menu Bar". Each
-plugin is an executable whose filename carries its refresh interval
+the output from any script or program into your macOS Menu Bar". Each plugin
+is an executable whose filename carries its refresh interval
 (`weather.15m.sh`), whose first lines become the menu-bar title and whose
-lines after `---` become the dropdown. Mat Ryer and Lea Anthony rewrote it
-from BitBar in Go with Wails; it is MIT-licensed, about 18,000 GitHub stars,
-for macOS 10.15 and later. The app has not shipped since v2.1.7-beta on
-29 October 2021, and its code was last touched in September 2024, but the
-[plugin catalogue](https://xbarapp.com) is alive: new plugins were merged on
-20 October 2026.
+lines after `---` become the dropdown.
+
+Mat Ryer and Lea Anthony rewrote it from BitBar in Go with Wails; it is
+MIT-licensed, about 18,000 GitHub stars, for macOS 10.15 and later. The app
+has not shipped since v2.1.7-beta on 29 October 2021, and its code was last
+touched in September 2024, but the [plugin catalogue](https://xbarapp.com) is
+alive: new plugins were merged on 20 October 2026.
 
 That catalogue is the part Flash can take over. A Flash
 [status bar](../statusbar.md) source with `output = "xbar"` runs an xbar
@@ -67,8 +68,8 @@ plugin unchanged and keeps its title; the dropdown is what you give up.
 - `flash status set --name=<source> --value=<text>` from a hook, so a
   plugin that polled every ten seconds to notice a change can stop polling
   ([pushed status values](../commands.md#pushed-status-values)).
-- The built-in system values (`#{flash.plugin.sysinfo.cpu_label}`, memory,
-  disks, network, battery) and `#{flash.plugin.calendar.next}` cover what many
+- The built-in system values (`#{flash.sysinfo.cpu_label}`, memory,
+  disks, network, battery) and `#{flash.calendar.next}` cover what many
   xbar System and Time plugins print ([status plugins](../status-plugins.md)).
 - `output = "i3blocks"` and `"waybar"` for scripts written for those bars.
 
@@ -108,14 +109,15 @@ size = "60%x50%"
 
 ## Using both
 
-Nothing conflicts, but every plugin xbar still runs is a second process
-doing what Flash's source does, so remove a plugin from xbar's folder once
-Flash shows it, or point Flash at a copy. While Flash's bar is on, the
-native menu bar auto-hides, so xbar's items show only when you reach the
-top edge or run `mouse menubar`. If you want to keep native items and their
-menus on a maintained app, [SwiftBar](swiftbar.md) runs the same plugins;
-Flash then covers the keyboard, and its bar can stay off
-(`[statusbar] enabled = false`).
+Nothing conflicts, but every plugin xbar still runs is a second process doing
+what Flash's source does, so remove a plugin from xbar's folder once Flash
+shows it, or point Flash at a copy.
+
+While Flash's bar is on, the native menu bar auto-hides, so xbar's items show
+only when you reach the top edge or run `mouse target --scope=system`. If you
+want to keep native items and their menus on a maintained app,
+[SwiftBar](swiftbar.md) runs the same plugins; Flash then covers the keyboard,
+and its bar can stay off (`[statusbar] enabled = false`).
 
 *Checked 2026-10-23 against xbar's
 [README](https://github.com/matryer/xbar),

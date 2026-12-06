@@ -8,10 +8,11 @@ set -euo pipefail
 #              and the bundled plugins, then zipped + checksummed. Always
 #              cleans first so every artifact is rebuilt from scratch.
 #   --dev      incremental build for the current arch only — debug Swift
-#              build, plugins under the `plugin-dev` cargo profile
-#              (opt-level=1, line-tables-only), no clean, no universal
-#              lipo. Plugins are symlinked from the live tree and the
-#              bundle is signed with the dev identity.
+#              build, standalone official plugin binaries under the
+#              `plugin-dev` cargo profile (opt-level=2, lto=thin,
+#              line-tables-only), no clean, no universal lipo. Plugins are
+#              symlinked from the live tree and the bundle is signed with the
+#              dev identity.
 #
 # The three independent toolchains — Rust plugins, the Swift app, and the
 # Svelte inspector — build in parallel to use every core. In dev all three are

@@ -315,19 +315,41 @@ do {
     recorder.pass("disabled Electron button is not hinted")
   }
 
-  if targets.contains(where: { $0.role == "AXMenuItem" && $0.accessibilityLabel == "Second" }) {
-    recorder.fail("unselected Electron option was hinted while the select was collapsed")
+  if targets.contains(where: {
+    $0.role == "AXMenuItem"
+      && ($0.accessibilityLabel == "First" || $0.accessibilityLabel == "Second")
+  }) {
+    recorder.fail("collapsed select option was hinted alongside its AXPopUpButton")
   } else {
-    recorder.pass("unselected Electron option is not hinted while the select is collapsed")
+    recorder.pass("collapsed select options are not hinted alongside their AXPopUpButton")
   }
 
-  if let primary = targets.first(where: { $0.accessibilityLabel == "Electron Primary" }),
-    performHostClick(primary)
-  {
-    try waitForState(path: args.statePath, key: "primary", value: 1, timeout: 4)
-    recorder.pass("host click on Electron button updated fixture state")
-  } else {
-    recorder.fail("could not click Electron Primary target")
+  let clickChecks: [(label: String, stateKey: String)] = [
+    ("Electron Primary", "primary"),
+    ("Workspace Beta", "workspaceBeta"),
+    ("Account Menu", "accountMenu"),
+    ("# engineering", "channelEngineering"),
+  ]
+  for check in clickChecks {
+    guard let target = targets.first(where: { $0.accessibilityLabel == check.label }) else {
+      recorder.fail("could not find target \(check.label) for host click")
+      continue
+    }
+    let preferred = CGPoint(x: target.frame.midX, y: target.frame.midY)
+    if let resolved = target.resolveClickPoint?(preferred) {
+      recorder.pass("commit-time resolveClickPoint accepted \(check.label) at \(resolved)")
+    } else {
+      recorder.fail("commit-time resolveClickPoint cancelled click on \(check.label)")
+      continue
+    }
+    app.activate()
+    Thread.sleep(forTimeInterval: 0.05)
+    if performHostClick(target) {
+      try waitForState(path: args.statePath, key: check.stateKey, value: 1, timeout: 4)
+      recorder.pass("host click on \(check.label) updated fixture state")
+    } else {
+      recorder.fail("could not click \(check.label) target")
+    }
   }
 
   if let timingsPath = args.timingsPath {

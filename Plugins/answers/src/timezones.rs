@@ -1,70 +1,42 @@
-//! World-clock answers over Jiff's bundled IANA database.
+//! World-clock answers over an AOT-compiled static sorted timezone alias table
+//! and lazy on-demand `/usr/share/zoneinfo` zone loading (zero startup parse,
+//! zero bundled tzdb).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
-use flash_plugin::{Context, QueryAnswer};
+use flash_plugin::{Context, Item, ItemExt, LogLevel};
 use jiff::Timestamp;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 
 use crate::Engine;
 
+include!(concat!(env!("OUT_DIR"), "/tz_aliases.rs"));
+
 const MAX_ANSWERS: usize = 4;
 
 pub(crate) struct Timezones {
-    aliases: BTreeMap<String, String>,
-    zones: HashMap<String, TimeZone>,
+    db: TimeZoneDatabase,
     local_zone: TimeZone,
 }
 
 impl Timezones {
     pub(crate) fn new() -> Self {
-        Self::from_database(TimeZoneDatabase::bundled(), TimeZone::system())
-    }
-
-    fn from_database(database: TimeZoneDatabase, local_zone: TimeZone) -> Self {
-        assert!(
-            !database.is_definitively_empty(),
-            "timezones requires Jiff's bundled IANA database"
-        );
-        let mut names: Vec<String> = database.available().map(|name| name.to_string()).collect();
-        names.sort();
-
-        let mut aliases = BTreeMap::new();
-        let mut zones = HashMap::new();
-        for name in names {
-            if (name.starts_with("Etc/") || name.starts_with("SystemV/")) && name != "Etc/UTC" {
-                continue;
-            }
-            let Ok(zone) = database.get(&name) else {
-                continue;
-            };
-            let full = name.to_ascii_lowercase().replace('_', " ");
-            let city = full.rsplit('/').next().unwrap_or(&full);
-            aliases.entry(full.clone()).or_insert_with(|| name.clone());
-            aliases
-                .entry(city.to_string())
-                .or_insert_with(|| name.clone());
-            zones.insert(name, zone);
-        }
-        aliases
-            .entry("utc".to_string())
-            .or_insert_with(|| "Etc/UTC".to_string());
         Self {
-            aliases,
-            zones,
-            local_zone,
+            db: TimeZoneDatabase::from_dir("/usr/share/zoneinfo")
+                .unwrap_or_else(|_| TimeZoneDatabase::from_env()),
+            local_zone: TimeZone::system(),
         }
     }
 
     pub(crate) fn log_index(&self, ctx: &Context) {
         ctx.log_fields(
-            "debug",
-            "[answers] zone index warmed",
-            BTreeMap::from([("count".to_string(), self.zones.len().to_string())]),
+            LogLevel::Debug,
+            "[answers] zone index ready",
+            BTreeMap::from([("count".to_string(), TZ_ZONE_COUNT.to_string())]),
         );
     }
 
-    fn answers_at(&self, query: &str, now: Timestamp) -> Vec<QueryAnswer> {
+    fn answers_at(&self, query: &str, now: Timestamp) -> Vec<Item> {
         let query = query.trim().to_ascii_lowercase();
         if query != "time" && !query.starts_with("time ") {
             return Vec::new();
@@ -75,8 +47,8 @@ impl Timezones {
         }
         if place.is_empty() {
             let mut answers = vec![answer(now, "local", &self.local_zone)];
-            if let Some(utc) = self.zones.get("Etc/UTC") {
-                answers.push(answer(now, "Etc/UTC", utc));
+            if let Ok(utc) = self.db.get("Etc/UTC") {
+                answers.push(answer(now, "Etc/UTC", &utc));
             }
             return answers;
         }
@@ -86,25 +58,31 @@ impl Timezones {
         self.matches(place)
             .into_iter()
             .take(MAX_ANSWERS)
-            .filter_map(|name| self.zones.get(name).map(|zone| answer(now, name, zone)))
+            .filter_map(|name| self.db.get(name).ok().map(|zone| answer(now, name, &zone)))
             .collect()
     }
 
-    /// Exact alias first, then lexicographically ordered prefix aliases, with
-    /// the first occurrence of each canonical zone retained.
-    fn matches(&self, place: &str) -> Vec<&str> {
+    /// Exact alias first, then lexicographically ordered prefix aliases via
+    /// O(log N) binary search over the static AOT table.
+    fn matches(&self, place: &str) -> Vec<&'static str> {
         let mut matches = Vec::new();
         let mut seen = HashSet::new();
-        if let Some(name) = self.aliases.get(place) {
-            seen.insert(name.as_str());
-            matches.push(name.as_str());
+        let idx = TZ_ALIASES.partition_point(|(alias, _)| *alias < place);
+        if let Some(&(alias, canonical)) = TZ_ALIASES.get(idx)
+            && alias == place
+            && seen.insert(canonical)
+        {
+            matches.push(canonical);
         }
-        for (alias, name) in self.aliases.range(place.to_string()..) {
+        for &(alias, canonical) in &TZ_ALIASES[idx..] {
             if !alias.starts_with(place) {
                 break;
             }
-            if alias != place && seen.insert(name.as_str()) {
-                matches.push(name.as_str());
+            if alias != place && seen.insert(canonical) {
+                matches.push(canonical);
+                if matches.len() >= MAX_ANSWERS {
+                    break;
+                }
             }
         }
         matches
@@ -112,12 +90,12 @@ impl Timezones {
 }
 
 impl Engine for Timezones {
-    fn answers(&self, query: &str) -> Vec<QueryAnswer> {
+    fn answers(&self, query: &str) -> Vec<Item> {
         self.answers_at(query, Timestamp::now())
     }
 }
 
-fn answer(now: Timestamp, label: &str, zone: &TimeZone) -> QueryAnswer {
+fn answer(now: Timestamp, label: &str, zone: &TimeZone) -> Item {
     let zoned = now.to_zoned_datetime(zone.clone());
     let title = format!("{} — {label}", zoned.strftime("%H:%M %a"));
     let compact_offset = zoned.strftime("%z").to_string();
@@ -125,7 +103,7 @@ fn answer(now: Timestamp, label: &str, zone: &TimeZone) -> QueryAnswer {
         Some((hours, minutes)) => format!("{hours}:{minutes}"),
         None => compact_offset,
     };
-    QueryAnswer::copy_text(title, Some(format!("UTC{offset}")))
+    Item::copy_answer(format!("tz:{label}"), title, Some(format!("UTC{offset}")))
 }
 
 #[cfg(test)]
@@ -133,9 +111,12 @@ mod tests {
     use super::*;
 
     fn timezones() -> Timezones {
-        let database = TimeZoneDatabase::bundled();
-        let paris = database.get("Europe/Paris").unwrap();
-        Timezones::from_database(database, paris)
+        let db = TimeZoneDatabase::from_dir("/usr/share/zoneinfo").unwrap();
+        let paris = db.get("Europe/Paris").unwrap();
+        Timezones {
+            db,
+            local_zone: paris,
+        }
     }
 
     #[test]

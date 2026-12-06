@@ -1,15 +1,17 @@
 # Flash and Tridactyl
 
 [Tridactyl](https://github.com/tridactyl/tridactyl) sets out to "Replace
-Firefox's default control mechanism with one modelled on the one true
-editor, Vim." It carries on the Vimperator and Pentadactyl tradition inside a
-modern Firefox extension: a normal mode, hint modes, and an ex command line
-through which every one of its functions runs, with `:bind`, `:set`, a
-`.tridactylrc`, autocmds, and an optional native messenger that edits text
-areas in your editor and reaches `about:` pages. It is Apache-2.0 and free,
-about 6,400 stars, with stable 1.25.1 on 8 September 2026 after a large
-1.25.0 on 28 August, and commits landing in October 2026. It runs wherever
-desktop Firefox does (Firefox Add-ons lists 94 and later).
+Firefox's default control mechanism with one modelled on the one true editor,
+Vim." It carries on the Vimperator and Pentadactyl tradition inside a modern
+Firefox extension: a normal mode, hint modes, and an ex command line through
+which every one of its functions runs, with `:bind`, `:set`, a `.tridactylrc`,
+autocmds, and an optional native messenger that edits text areas in your
+editor and reaches `about:` pages.
+
+It is Apache-2.0 and free, about 6,400 stars, with stable 1.25.1 on 8
+September 2026 after a large 1.25.0 on 28 August, and commits landing in
+October 2026. It runs wherever desktop Firefox does (Firefox Add-ons lists 94
+and later).
 
 Tridactyl and Flash only meet in Firefox, and they meet from opposite sides:
 Tridactyl from inside the page, Flash from outside the browser, through
@@ -40,8 +42,12 @@ macOS Accessibility.
   Firefox's interface, and autocmds such as `DocFocus` and `ModeEnter` that
   run commands per page or per mode. Flash sees Firefox as one app among
   others and reaches none of those internals.
-- **Text areas in your editor.** With the native messenger, a text area
-  opens in Vim or any editor and comes back filled. Flash edits no text.
+- **Text areas in your external editor.** With the native messenger, a text
+  area opens in real Vim (or any editor) with all your plugins and comes back
+  filled. Flash brings Vim motions, operators (`d`/`c`/`y`/`>`/`<`/`gu`/`gU`/`g~`),
+  text objects, counts, registers, and `VISUAL` edits right inside engaged
+  macOS text fields using native app keys (keeping undo intact), but it does
+  not spawn your full editor or Vim plugins ([Coming from Vim](../vim.md)).
 - **A command language.** `:composite` chains commands, every key is an ex
   command you can rebind, and `:help`, `:apropos` and `:tutor` teach them in
   the browser. Flash's mappings run one command each.

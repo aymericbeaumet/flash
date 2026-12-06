@@ -6,6 +6,24 @@ zoom into its cell. Repeat until the last step clicks. Every step uses the
 same layout. The grid stops at the Dock, and at the menu bar when the Flash
 bar is hidden.
 
+## Quick start
+
+Bind `mouse grid` in `~/.config/flash/flash.toml` to click any coordinate on
+screen — even inside games, canvases, or remote desktops with no Accessibility
+tree. Set `grid_style = "bisect"` if you prefer recursive halving over the
+default 4×5 matrix (`"grid"`):
+
+```toml
+[hints]
+grid_style = "bisect" # or "grid" (the default 4x5 left-hand keyboard matrix)
+
+[mode.all.mappings]
+"cmd+shift+alt+space" = ["flash", "mouse", "grid"]
+```
+
+Press your shortcut (or `F` in NORMAL), narrow to your target, press `Return`
+to click early, `Tab` to jump to the next display, or `Escape` to cancel.
+
 ```text
 1 2 3 4 5
 q w e r t
@@ -38,11 +56,11 @@ starts again after each click, a click into an input included, until Escape
 or a menu takes the keyboard, so it takes no `--secondary`.
 `--zoom-to-depth=N` begins around the pointer.
 
-`flash mouse grid --bisect` keeps a half with the keys at the QWERTY h/j/k/l
-positions of `[keyboard] layout` (h/j/k/l on QWERTY, h/n/e/i on Colemak,
-d/h/t/n on Dvorak, c/t/s/r on Bépo) and a quadrant with the keys at y/u and
-b/n. Bépo's top-left quadrant is the dead key `^`. Return commits
-immediately; otherwise it commits when the region is small enough.
+With `[hints] grid_style = "bisect"`, `flash mouse grid` keeps a half with the
+keys at the QWERTY h/j/k/l positions of `[keyboard] layout` (h/j/k/l on QWERTY,
+h/n/e/i on Colemak, d/h/t/n on Dvorak, c/t/s/r on Bépo) and a quadrant with the
+keys at y/u and b/n. Bépo's top-left quadrant is the dead key `^`. Return
+commits immediately; otherwise it commits when the region is small enough.
 
 ## Pick a display
 
@@ -75,7 +93,7 @@ key that hops between two displays and comes back where you left each:
 
 ## Select, drag or steer the pointer
 
-`mode hold` (⌘⌃H by default; `--secondary` for the right button) grabs what
+`mode hold` (`v` outside engaged text in NORMAL; `--secondary` for the right button) grabs what
 is under the pointer (HOLD): `h` `j` `k` `l` nudge it, `w` / `b` jump by word
 and `f` picks where it goes. On selected text, `y` copies and clears the
 highlight; `p` pastes over it. Return drops and Escape puts it back. `mouse pointer`
@@ -84,4 +102,5 @@ opens keyboard pointer control.
 [Normal mode](normal-mode.md#mouse-grid) details the grid and
 [HOLD](hold-mode.md); the
 [command reference](commands.md#command-reference) has the exact flags, and
-the live [key mappings](/mappings) the shortcuts in effect on this Mac.
+`?` in NORMAL opens [key mappings](/mappings) in [browser help](help.md) with
+the active shortcuts.

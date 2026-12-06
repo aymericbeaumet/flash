@@ -1,14 +1,15 @@
 # Flash and Magnet
 
-[Magnet](https://magnet.crowdcafe.com) promises to "Organize Your
-Workspace": drag a window to a corner for a quarter, to a side for a half,
-to the top to maximize and to the bottom for thirds, or press a
-`ctrl+option` shortcut for the same tiles. It has been "Improving
-workspaces since 2012", is sold only on the Mac App Store by Bootcode
-(Crowd Cafe) for $4.99, with a perpetual licence, no subscription and no
-in-app purchases, and supports up to six external displays and vertical
-ones. Version 3.0.7 shipped in April 2025 and needs macOS 13 or later. It is
-closed source.
+[Magnet](https://magnet.crowdcafe.com) promises to "Organize Your Workspace":
+drag a window to a corner for a quarter, to a side for a half, to the top to
+maximize and to the bottom for thirds, or press a `ctrl+option` shortcut for
+the same tiles.
+
+It has been "Improving workspaces since 2012", is sold only on the Mac App
+Store by Bootcode (Crowd Cafe) for $4.99, with a perpetual licence, no
+subscription and no in-app purchases, and supports up to six external displays
+and vertical ones. Version 3.0.7 shipped in April 2025 and needs macOS 13 or
+later. It is closed source.
 
 | | Magnet | Flash |
 | --- | --- | --- |
@@ -110,7 +111,7 @@ hotkey another app still holds.
 Many people will want both: Magnet for dragging, the green button and
 restore, Flash for the keyboard. Clear Magnet's shortcuts and keep its
 trigger areas, or keep Magnet's shortcuts and give Flash a layer instead of
-the `ctrl+option` chords. Leave Flash's `[tiling]` off: a tiled window goes back to its tile
+the `ctrl+option` chords. Leave Flash's `tiling` plugin disabled: a tiled window goes back to its tile
 after Magnet moves it.
 
 *Checked 2026-10-23 against [magnet.crowdcafe.com](https://magnet.crowdcafe.com)

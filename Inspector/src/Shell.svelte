@@ -35,7 +35,8 @@
     lost,
     host,
     version,
-    note,
+    sidebarHeader,
+    sidebar,
     badge,
     status,
     banner,
@@ -68,8 +69,10 @@
     host?: { icon: string; label: string; href?: string };
     /** The running Flash's version. */
     version?: string;
-    /** A note closing the sidebar's navigation. */
-    note?: { label: string; body: Snippet };
+    /** Optional controls pinned directly beneath the brand in the sidebar. */
+    sidebarHeader?: Snippet;
+    /** Replaces the default section list inside the scrollable sidebar body. */
+    sidebar?: Snippet;
     /** What a section's link shows beside its label. */
     badge?: Snippet<[Section]>;
     /** The top bar's mark, a `.connection` link. */
@@ -84,7 +87,8 @@
     content?: HTMLElement;
   } = $props();
 
-  const groups = $derived([...new Set(sections.map((item) => item.group))]);
+  const listedSections = $derived(sections.filter((item) => item.listed !== false));
+  const groups = $derived([...new Set(listedSections.map((item) => item.group))]);
   const homePage = $derived(sections.find((item) => item.id === "home"));
   const route = $derived(router.route);
   let search = $state("");
@@ -244,32 +248,37 @@
       onclick={() => (mobileNav = false)}
     ></button>{/if}
   <aside class="sidebar" class:expanded={mobileNav} id="sidebar">
-    <a href={home.href} class="brand" aria-label={home.label}
-      ><span class="brand-mark"><Icon name="bolt" size={20} /></span><span class="brand-text"
-        >Flash</span
-      ></a
-    >
-    <nav aria-label="Main navigation">
-      {#each groups as group}
-        <div class="nav-group"
-          ><div class="nav-label">{group}</div>
-          {#each sections.filter((candidate) => candidate.group === group) as item}
-            <a
-              href={item.href}
-              class:active={route.page === item.id}
-              aria-current={route.page === item.id ? "page" : undefined}
-              ><Icon name={item.id} size={16} /><span>{item.label}</span>{@render badge?.(item)}<kbd
-                class="nav-key"
-                aria-hidden="true">g {item.key}</kbd
-              ></a
-            >
+    <div class="sidebar-top">
+      <a href={home.href} class="brand" aria-label={home.label}
+        ><span class="brand-mark"><Icon name="bolt" size={20} /></span><span class="brand-text"
+          >Flash</span
+        ></a
+      >
+      {@render sidebarHeader?.()}
+    </div>
+    <div class="sidebar-scroll">
+      {#if sidebar}
+        {@render sidebar()}
+      {:else}
+        <nav class="live-nav" aria-label="Main navigation">
+          {#each groups as group}
+            <div class="nav-group"
+              ><div class="nav-label">{group}</div>
+              {#each listedSections.filter((candidate) => candidate.group === group) as item}
+                <a
+                  href={item.href}
+                  class:active={route.page === item.id}
+                  aria-current={route.page === item.id ? "page" : undefined}
+                  ><Icon name={item.id} size={16} /><span>{item.label}</span>{@render badge?.(
+                    item,
+                  )}<kbd class="nav-key" aria-hidden="true">g {item.key}</kbd></a
+                >
+              {/each}
+            </div>
           {/each}
-        </div>
-      {/each}
-      {#if note}<div class="nav-group live-note"
-          ><div class="nav-label">{note.label}</div><p>{@render note.body()}</p></div
-        >{/if}
-    </nav>
+        </nav>
+      {/if}
+    </div>
     <div class="sidebar-footer"
       >{#if host?.href}<a
           class="local-mark"
@@ -378,9 +387,11 @@
       {:else if route.page === "not-found"}<div class="page"
           ><PageHeader id="not-found" title="Page not found" purpose={lost} /><p
             class="not-found-links"
-            >{#if homePage}<a href={homePage.href}>Home →</a>{/if}<a href={paths.docs()}
-              >Documentation →</a
-            ></p
+            >{#if homePage && homePage.href !== paths.docs()}<a href={homePage.href}
+                >{homePage.label} →</a
+              >{/if}<a href={paths.docs()}
+              >{homePage?.href === paths.docs() ? "Overview →" : "Documentation →"}</a
+            ><a href={paths.search()}>Search →</a></p
           ></div
         >
       {:else}{@render page()}{/if}
@@ -419,392 +430,475 @@
 <Toaster fallback={() => content} bind:space={toastSpace} />
 
 <style>
-  .workspace {
-    display: grid;
-    grid-template-columns: 248px minmax(0, 1fr);
-    height: 100dvh;
-  }
-  .sidebar {
-    background: var(--sidebar);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    padding: 18px 12px 16px;
-    overflow: auto;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    color: var(--text);
-    font-size: 18px;
-    font-weight: 650;
-    line-height: 1.15;
-    padding: 0 6px;
-    text-decoration: none;
-    letter-spacing: -0.01em;
-  }
-  .brand:hover {
-    color: var(--text);
-    text-decoration: none;
-  }
-  /* A brass plate with a rivet in each corner. */
-  .brand-mark {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 36px;
-    height: 36px;
-    color: var(--accent);
-    border: 1px solid var(--accent-dim);
-    border-radius: 6px;
-    background:
-      radial-gradient(circle at 4px 4px, var(--accent-dim) 1.2px, transparent 1.8px),
-      radial-gradient(circle at calc(100% - 4px) 4px, var(--accent-dim) 1.2px, transparent 1.8px),
-      radial-gradient(circle at 4px calc(100% - 4px), var(--accent-dim) 1.2px, transparent 1.8px),
-      radial-gradient(
-        circle at calc(100% - 4px) calc(100% - 4px),
-        var(--accent-dim) 1.2px,
-        transparent 1.8px
-      ),
-      var(--raised);
-    box-shadow: var(--engrave);
-  }
-  .sidebar nav {
-    margin-top: 26px;
-  }
-  .nav-group {
-    margin-bottom: 18px;
-  }
-  .nav-label {
-    padding: 0 10px;
-    margin-bottom: 4px;
-    font: 500 12px var(--mono);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--faint);
-  }
-  .sidebar nav a {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 36px;
-    padding: 6px 10px;
-    margin: 1px 0;
-    border-radius: 5px;
-    color: var(--muted);
-    font-size: 13px;
-    font-weight: 500;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-  .sidebar nav a > span:nth-child(2) {
-    min-width: 0;
-  }
-  .sidebar nav a:hover {
-    background: var(--raised);
-    color: var(--text);
-    text-decoration: none;
-  }
-  .sidebar nav a.active {
-    background: var(--raised);
-    color: var(--text);
-    font-weight: 600;
-    box-shadow:
-      inset 2px 0 0 var(--accent),
-      var(--engrave);
-  }
-  .sidebar nav a.active :global(svg) {
-    color: var(--accent);
-  }
-  .nav-key {
-    display: none;
-    flex: none;
-    margin-left: auto;
-    font-size: 12px;
-    padding: 0 4px;
-    color: var(--muted);
-  }
-  .sidebar nav a:hover .nav-key,
-  .sidebar nav a:focus-visible .nav-key {
-    display: inline-block;
-  }
-  .sidebar-footer {
-    display: flex;
-    flex-direction: column;
-    margin-top: auto;
-    padding: 14px 10px 0;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .local-mark {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--muted);
-    margin-bottom: 4px;
-  }
-  a.local-mark:hover {
-    color: var(--accent);
-  }
-  .live-note p {
-    padding: 4px 10px 0;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--muted);
-  }
-  .live-note :global(kbd) {
-    font-size: 12px;
-    padding: 0 4px;
-  }
-  .sidebar-footer a {
-    display: flex;
-    min-height: 32px;
-    align-items: center;
-  }
-  .shortcut-hint {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    justify-content: space-between;
-    border: 0;
-    background: none;
-    padding: 4px 0;
-    min-height: 32px;
-    color: var(--accent);
-    font-size: 12px;
-    box-shadow: none;
-  }
-  .shortcut-hint:hover {
-    background: none;
-    color: var(--accent-strong);
-  }
-  .version {
-    margin-top: 6px;
-    font: 12px var(--mono);
-    color: var(--faint);
-  }
-  .main-column {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-  }
-  .topbar {
-    min-height: 56px;
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    padding: 10px 32px;
-    border-bottom: 1px solid var(--border);
-    background: var(--sidebar);
-  }
-  .breadcrumb {
-    min-width: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .breadcrumb ol {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .breadcrumb li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .breadcrumb li + li::before {
-    content: "›";
-    color: var(--faint);
-  }
-  .breadcrumb a {
-    color: var(--muted);
-    min-height: 32px;
-    display: inline-flex;
-    align-items: center;
-  }
-  .breadcrumb a:hover {
-    color: var(--accent);
-  }
-  .breadcrumb strong {
-    font-weight: 500;
-    color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .searchbox {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: min(320px, 34vw);
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 0 10px;
-    color: var(--faint);
-    background: var(--inset);
-    box-shadow: var(--well);
-  }
-  .searchbox:focus-within {
-    border-color: var(--accent-dim);
-  }
-  .searchbox input {
-    border: 0;
-    background: none;
-    box-shadow: none;
-    width: 100%;
-    min-height: 34px;
-    padding: 4px 0;
-    font-size: 13px;
-    outline-offset: 0;
-  }
-  .searchbox input:focus-visible {
-    outline: none;
-  }
-  .searchbox kbd {
-    font-size: 12px;
-    padding: 0 5px;
-    color: var(--muted);
-  }
-  /* The top bar's mark: each product draws its own link and picks its state. */
-  .topbar :global(.connection) {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    padding: 0 10px;
-    color: var(--amber);
-    background: var(--amber-soft);
-    border: 1px solid rgba(227, 165, 63, 0.35);
-    border-radius: 5px;
-    font: 12px var(--mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    min-width: 32px;
-    min-height: 32px;
-  }
-  .topbar :global(.connection:hover) {
-    text-decoration: none;
-    color: var(--amber);
-  }
-  .topbar :global(.connection.offline) {
-    color: var(--danger);
-    background: var(--danger-soft);
-    border-color: rgba(229, 115, 94, 0.4);
-  }
-  .topbar :global(.connection.connected) {
-    color: var(--muted);
-    background: none;
-    border-color: transparent;
-  }
-  .topbar :global(.connection.repository) {
-    color: var(--muted);
-    background: none;
-    border-color: var(--border);
-  }
-  .topbar :global(.connection.repository:hover) {
-    color: var(--accent);
-    border-color: var(--accent-dim);
-  }
-  .topbar :global(.connection i) {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--verdigris);
-    box-shadow: 0 0 0 2px var(--verdigris-soft);
-  }
-  main {
-    flex: 1;
-    overflow: auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  main:focus {
-    outline: none;
-  }
-  main > :global(*) {
-    flex: none;
-  }
-  /* Room under the last line, so no toast covers the end of a page for good. */
-  main::after {
-    content: "";
-    flex: none;
-    height: var(--toast-space, 0px);
-  }
-  .mobile-toggle {
-    display: none;
-    padding: 6px;
-    min-width: 40px;
-  }
-  .scrim {
-    display: none;
-  }
-  .search-results {
-    overflow: hidden;
-  }
-  .search-results a {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 11px 16px;
-    border-bottom: 1px solid var(--border-soft);
-    color: var(--text);
-    text-decoration: none;
-    min-height: 44px;
-  }
-  .search-results a:hover,
-  .search-results a.selected {
-    background: var(--hover);
-  }
-  .search-results a.selected {
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-  .result-icon {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--raised);
-    color: var(--accent);
-    flex-shrink: 0;
-  }
-  .search-results a > span:nth-child(2) {
-    flex: 1;
-    min-width: 0;
-  }
-  .search-results strong {
-    font-weight: 600;
-    font-size: 14px;
-  }
-  .result-section {
-    font-weight: 400;
-    color: var(--muted);
-  }
-  .result-summary {
-    display: block;
-    font-size: 13px;
-    color: var(--muted);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    margin-top: 2px;
-  }
-  .search-results a > :global(svg:last-child) {
-    color: var(--faint);
+  :global {
+    .workspace {
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      height: 100dvh;
+      .sidebar {
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .sidebar-top {
+        flex: none;
+        padding: 16px 12px 12px;
+        border-bottom: 1px solid var(--border-soft);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .sidebar-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 12px 12px 16px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        color: var(--text);
+        font-size: 18px;
+        font-weight: 650;
+        line-height: 1.15;
+        padding: 0 6px;
+        text-decoration: none;
+        letter-spacing: -0.01em;
+      }
+      .brand:hover {
+        color: var(--text);
+        text-decoration: none;
+      }
+      /* A brass plate with a rivet in each corner. */
+      .brand-mark {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        color: var(--accent);
+        border: 1px solid var(--accent-dim);
+        border-radius: 6px;
+        background:
+          radial-gradient(circle at 4px 4px, var(--accent-dim) 1.2px, transparent 1.8px),
+          radial-gradient(
+            circle at calc(100% - 4px) 4px,
+            var(--accent-dim) 1.2px,
+            transparent 1.8px
+          ),
+          radial-gradient(
+            circle at 4px calc(100% - 4px),
+            var(--accent-dim) 1.2px,
+            transparent 1.8px
+          ),
+          radial-gradient(
+            circle at calc(100% - 4px) calc(100% - 4px),
+            var(--accent-dim) 1.2px,
+            transparent 1.8px
+          ),
+          var(--raised);
+        box-shadow: var(--engrave);
+      }
+      .nav-group {
+        margin-bottom: 18px;
+      }
+      .nav-group:last-child {
+        margin-bottom: 4px;
+      }
+      .nav-label {
+        padding: 0 10px;
+        margin-bottom: 4px;
+        font: 500 12px var(--mono);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .sidebar-scroll > nav.live-nav a {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 36px;
+        padding: 6px 10px;
+        margin: 1px 0;
+        border-radius: 5px;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .sidebar-scroll > nav.live-nav a > span:nth-child(2) {
+        min-width: 0;
+      }
+      .sidebar-scroll > nav.live-nav a:hover {
+        background: var(--raised);
+        color: var(--text);
+        text-decoration: none;
+      }
+      .sidebar-scroll > nav.live-nav a.active {
+        background: var(--raised);
+        color: var(--text);
+        font-weight: 600;
+        box-shadow:
+          inset 2px 0 0 var(--accent),
+          var(--engrave);
+      }
+      .sidebar-scroll > nav.live-nav a.active svg {
+        color: var(--accent);
+      }
+      .nav-key {
+        display: none;
+        flex: none;
+        margin-left: auto;
+        font-size: 12px;
+        padding: 0 4px;
+        color: var(--muted);
+      }
+      .sidebar-scroll > nav.live-nav a:hover .nav-key,
+      .sidebar-scroll > nav.live-nav a:focus-visible .nav-key {
+        display: inline-block;
+      }
+      .sidebar-footer {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        padding: 12px 18px 14px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .local-mark {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      a.local-mark:hover {
+        color: var(--accent);
+      }
+      .sidebar-footer a {
+        display: flex;
+        min-height: 32px;
+        align-items: center;
+      }
+      .shortcut-hint {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        justify-content: space-between;
+        border: 0;
+        background: none;
+        padding: 4px 0;
+        min-height: 32px;
+        color: var(--accent);
+        font-size: 12px;
+        box-shadow: none;
+      }
+      .shortcut-hint:hover {
+        background: none;
+        color: var(--accent-strong);
+      }
+      .version {
+        margin-top: 6px;
+        font: 12px var(--mono);
+        color: var(--faint);
+      }
+      .main-column {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .topbar {
+        min-height: 56px;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 10px 32px;
+        border-bottom: 1px solid var(--border);
+        background: var(--sidebar);
+      }
+      .breadcrumb {
+        min-width: 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .breadcrumb ol {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .breadcrumb li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .breadcrumb li + li::before {
+        content: "›";
+        color: var(--faint);
+      }
+      .breadcrumb a {
+        color: var(--muted);
+        min-height: 32px;
+        display: inline-flex;
+        align-items: center;
+      }
+      .breadcrumb a:hover {
+        color: var(--accent);
+      }
+      .breadcrumb strong {
+        font-weight: 500;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .searchbox {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: min(320px, 34vw);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 0 10px;
+        color: var(--faint);
+        background: var(--inset);
+        box-shadow: var(--well);
+      }
+      .searchbox:focus-within {
+        border-color: var(--accent-dim);
+      }
+      .searchbox input {
+        border: 0;
+        background: none;
+        box-shadow: none;
+        width: 100%;
+        min-height: 34px;
+        padding: 4px 0;
+        font-size: 13px;
+        outline-offset: 0;
+      }
+      .searchbox input:focus-visible {
+        outline: none;
+      }
+      .searchbox kbd {
+        font-size: 12px;
+        padding: 0 5px;
+        color: var(--muted);
+      }
+      /* The top bar's mark: each product draws its own link and picks its state. */
+      .topbar .connection {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        padding: 0 10px;
+        color: var(--amber);
+        background: var(--amber-soft);
+        border: 1px solid rgba(227, 165, 63, 0.35);
+        border-radius: 5px;
+        font: 12px var(--mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        min-width: 32px;
+        min-height: 32px;
+      }
+      .topbar .connection:hover {
+        text-decoration: none;
+        color: var(--amber);
+      }
+      .topbar .connection.offline {
+        color: var(--danger);
+        background: var(--danger-soft);
+        border-color: rgba(229, 115, 94, 0.4);
+      }
+      .topbar .connection.connected {
+        color: var(--muted);
+        background: none;
+        border-color: transparent;
+      }
+      .topbar .connection.repository {
+        padding: 0 7px;
+        color: var(--muted);
+        background: none;
+        border-color: var(--border);
+      }
+      .topbar .connection.repository:hover {
+        color: var(--accent);
+        border-color: var(--accent-dim);
+      }
+      .topbar .connection i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--verdigris);
+        box-shadow: 0 0 0 2px var(--verdigris-soft);
+      }
+      main {
+        flex: 1;
+        overflow: auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      main:focus {
+        outline: none;
+      }
+      main > * {
+        flex: none;
+      }
+      /* Room under the last line, so no toast covers the end of a page for good. */
+      main::after {
+        content: "";
+        flex: none;
+        height: var(--toast-space, 0px);
+      }
+      .mobile-toggle {
+        display: none;
+        padding: 6px;
+        min-width: 40px;
+      }
+      .scrim {
+        display: none;
+      }
+      .search-results {
+        overflow: hidden;
+      }
+      .search-results a {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 11px 16px;
+        border-bottom: 1px solid var(--border-soft);
+        color: var(--text);
+        text-decoration: none;
+        min-height: 44px;
+      }
+      .search-results a:hover,
+      .search-results a.selected {
+        background: var(--hover);
+      }
+      .search-results a.selected {
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+      .result-icon {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+        background: var(--raised);
+        color: var(--accent);
+        flex-shrink: 0;
+      }
+      .search-results a > span:nth-child(2) {
+        flex: 1;
+        min-width: 0;
+      }
+      .search-results strong {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .result-section {
+        font-weight: 400;
+        color: var(--muted);
+      }
+      .result-summary {
+        display: block;
+        font-size: 13px;
+        color: var(--muted);
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        margin-top: 2px;
+      }
+      .search-results a > svg:last-child {
+        color: var(--faint);
+      }
+      .sheet-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(4, 6, 8, 0.66);
+        z-index: 20;
+      }
+      .sheet {
+        position: fixed;
+        z-index: 21;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: min(600px, calc(100vw - 32px));
+        max-height: calc(100dvh - 32px);
+        overflow: auto;
+        padding: 20px 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+      }
+      .sheet-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 10px;
+      }
+      .sheet h2 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 17px;
+      }
+      .sheet h3 {
+        color: var(--muted);
+        font: 500 12px var(--mono);
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        margin: 16px 0 6px;
+      }
+      .sheet dl {
+        display: grid;
+        grid-template-columns: 94px minmax(0, 1fr);
+        gap: 2px 18px;
+        margin: 0;
+        font-size: 13px;
+      }
+      .sheet dt {
+        white-space: nowrap;
+      }
+      .sheet dt,
+      .sheet dd {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-height: 30px;
+      }
+      .sheet dd {
+        margin: 0;
+        color: var(--muted);
+      }
+      .sheet p {
+        margin-top: 16px;
+        font-size: 13px;
+      }
+      .not-found-links {
+        display: flex;
+        gap: 24px;
+        font-size: 14px;
+      }
+    }
   }
   .skip-link {
     position: fixed;
@@ -819,172 +913,112 @@
   .skip-link:focus {
     top: 12px;
   }
-  .sheet-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(4, 6, 8, 0.66);
-    z-index: 20;
-  }
-  .sheet {
-    position: fixed;
-    z-index: 21;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(600px, calc(100vw - 32px));
-    max-height: calc(100dvh - 32px);
-    overflow: auto;
-    padding: 20px 24px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-  }
-  .sheet-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 10px;
-  }
-  .sheet h2 {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 17px;
-  }
-  .sheet :global(h3) {
-    color: var(--muted);
-    font: 500 12px var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    margin: 16px 0 6px;
-  }
-  .sheet :global(dl) {
-    display: grid;
-    grid-template-columns: 94px minmax(0, 1fr);
-    gap: 2px 18px;
-    margin: 0;
-    font-size: 13px;
-  }
-  .sheet :global(dt) {
-    white-space: nowrap;
-  }
-  .sheet :global(dt),
-  .sheet :global(dd) {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 30px;
-  }
-  .sheet :global(dd) {
-    margin: 0;
-    color: var(--muted);
-  }
-  .sheet :global(p) {
-    margin-top: 16px;
-    font-size: 13px;
-  }
   @media (max-width: 1150px) {
-    .topbar {
+    :global(.workspace .topbar) {
       padding: 10px 22px;
       gap: 14px;
     }
   }
   @media (max-width: 850px) {
-    .breadcrumb li:not(:nth-last-child(-n + 2)) {
-      display: none;
-    }
-    .breadcrumb li:nth-last-child(2)::before {
-      content: "…";
-    }
-    .searchbox {
-      width: min(260px, 35vw);
+    :global {
+      .workspace .breadcrumb li:not(:nth-last-child(-n + 2)) {
+        display: none;
+      }
+      .workspace .breadcrumb li:nth-last-child(2)::before {
+        content: "…";
+      }
+      .workspace .searchbox {
+        width: min(260px, 35vw);
+      }
     }
   }
-  .not-found-links {
-    display: flex;
-    gap: 24px;
-    font-size: 14px;
-  }
-  @media (max-width: 700px) {
-    .workspace {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .sidebar {
-      display: none;
-    }
-    .sidebar.expanded {
-      display: flex;
-      position: fixed;
-      inset: 0 auto 0 0;
-      width: min(290px, 86vw);
-      z-index: 31;
-      box-shadow: 15px 0 40px rgba(0, 0, 0, 0.6);
-    }
-    .scrim {
-      display: block;
-      position: fixed;
-      inset: 0;
-      z-index: 30;
-      background: rgba(4, 6, 8, 0.66);
-      border: 0;
-      border-radius: 0;
-      padding: 0;
-      min-height: 0;
-    }
-    .mobile-toggle {
-      display: flex;
-    }
-    .topbar {
-      padding: 10px 14px;
-      gap: 10px;
-    }
-    .breadcrumb li:not(:last-child) {
-      display: none;
-    }
-    .breadcrumb li:last-child::before {
-      content: none;
-    }
-    .searchbox {
-      width: auto;
-      flex: 1;
-    }
-    .searchbox kbd {
-      display: none;
-    }
-    .topbar :global(.connection span) {
-      display: none;
-    }
-    .sheet :global(dl) {
-      grid-template-columns: 80px minmax(0, 1fr);
-      gap: 2px 8px;
+  @media (max-width: 820px) {
+    :global {
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .workspace .sidebar {
+        display: none;
+      }
+      .workspace .sidebar.expanded {
+        display: flex;
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: min(296px, 86vw);
+        z-index: 31;
+        box-shadow: 15px 0 40px rgba(0, 0, 0, 0.6);
+      }
+      .workspace .scrim {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        background: rgba(4, 6, 8, 0.66);
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+        min-height: 0;
+      }
+      .workspace .mobile-toggle {
+        display: flex;
+      }
+      .workspace .topbar {
+        padding: 10px 14px;
+        gap: 10px;
+      }
+      .workspace .breadcrumb li:not(:last-child) {
+        display: none;
+      }
+      .workspace .breadcrumb li:last-child::before {
+        content: none;
+      }
+      .workspace .searchbox {
+        width: auto;
+        flex: 1;
+      }
+      .workspace .searchbox kbd {
+        display: none;
+      }
+      .workspace .topbar .connection span {
+        display: none;
+      }
+      .workspace .sheet dl {
+        grid-template-columns: 80px minmax(0, 1fr);
+        gap: 2px 8px;
+      }
     }
   }
   @media print {
-    .workspace,
-    .main-column,
-    main {
-      display: block;
-      height: auto;
-      overflow: visible;
-    }
-    main::after {
-      content: none;
-    }
-    .sidebar,
-    .topbar,
-    .skip-link,
-    .sheet,
-    .sheet-backdrop,
-    .scrim {
+    .skip-link {
       display: none !important;
     }
-    .search-results {
-      overflow: visible;
-      min-height: 0;
-      border: 0;
-    }
-    .search-results a {
-      break-inside: avoid;
-      padding: 8px 0;
+    :global {
+      .workspace,
+      .workspace .main-column,
+      .workspace main {
+        display: block;
+        height: auto;
+        overflow: visible;
+      }
+      .workspace main::after {
+        content: none;
+      }
+      .workspace .sidebar,
+      .workspace .topbar,
+      .workspace .sheet,
+      .workspace .sheet-backdrop,
+      .workspace .scrim {
+        display: none !important;
+      }
+      .workspace .search-results {
+        overflow: visible;
+        min-height: 0;
+        border: 0;
+      }
+      .workspace .search-results a {
+        break-inside: avoid;
+        padding: 8px 0;
+      }
     }
   }
 </style>

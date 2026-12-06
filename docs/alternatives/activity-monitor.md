@@ -1,13 +1,14 @@
 # Flash and Activity Monitor
 
-Activity Monitor is the process and resource monitor every Mac already has,
-in Applications › Utilities. Apple's guide describes it as the way to see
-"how much energy your Mac uses", watch CPU activity "in the Activity Monitor
-window or as a live graph in the Dock", monitor memory, and force quit what
-stopped responding. Its window has CPU, Memory, Energy, Disk and Network
-tabs (and Cache when content caching is on), with CPU and GPU history
-windows beside it. It ships and updates with macOS, so there is no version
-of its own to track.
+Activity Monitor is the process and resource monitor every Mac already has, in
+Applications › Utilities. Apple's guide describes it as the way to see "how
+much energy your Mac uses", watch CPU activity "in the Activity Monitor window
+or as a live graph in the Dock", monitor memory, and force quit what stopped
+responding.
+
+Its window has CPU, Memory, Energy, Disk and Network tabs (and Cache when
+content caching is on), with CPU and GPU history windows beside it. It ships
+and updates with macOS, so there is no version of its own to track.
 
 Most Flash users keep it. Flash adds what Activity Monitor does not try to
 do: a few figures on screen all the time, thresholds that raise an alert,
@@ -19,7 +20,7 @@ keyboard.
 | License, price | Built into macOS | MIT, free |
 | Platforms | Every macOS | macOS 13+ |
 | Permissions | None; an administrator password to quit another user's process | Accessibility; nothing more for the system figures, which a sandboxed plugin reads |
-| Processes | Every process, by user or hierarchically; Quit, Force Quit, any signal; sample, inspect, system diagnostics | `@processes` in the flashlight: every visible process with its pid, CPU and memory share; SIGTERM after a confirmation; `process kill --pid=<n>` |
+| Processes | Every process, by user or hierarchically; Quit, Force Quit, any signal; sample, inspect, system diagnostics | `@processes` in the flashlight: every visible process with its pid, CPU and memory share; `SIGTERM` (`Return`), `SIGKILL` (`Shift-Return`) or tree-kill (`Option-Return`) after a confirmation; `process kill --pid=<n>` |
 | Figures | CPU, GPU, memory pressure, energy impact, disk and network per process and in total | CPU and GPU use, load, memory, disks, network, battery and its health, top processes |
 | History | CPU and GPU history windows; on a laptop, 12 hours of energy per app and of battery level | 20-sample charts per plugin; up to 512 numbers per named source |
 | Alerts | None | `[monitors.<name>]` warning and error thresholds; the centred alert, and a macOS notification with `notify = true` |
@@ -38,7 +39,8 @@ keyboard.
   no history beyond a short chart.
 - **Diagnosis.** Sample a hung process, run a spindump or system
   diagnostics, see a process's open files and ports, send any signal.
-  Flash sends SIGTERM and that is all.
+  Flash sends `SIGTERM` (`Return`), `SIGKILL` (`Shift-Return`), or `SIGTERM`
+  to the process tree (`Option-Return`), not arbitrary signals.
 - **The process tree** (View › All Processes, Hierarchically) shows what
   depends on what before you quit it.
 - **Nothing to install.** It is there on every Mac, including the one you
@@ -61,7 +63,7 @@ keyboard.
 - `:sysinfo cpu`, `:sysinfo memory`, `:sysinfo disks`, `:sysinfo network`
   and `:sysinfo power` open the details pagers, the closest Flash comes to
   Activity Monitor's tabs ([status plugins](../status-plugins.md)).
-- `#{flash.plugin.processes.top_cpu}` and `#{flash.plugin.processes.top_mem}`
+- `#{flash.processes.top_cpu}` and `#{flash.processes.top_mem}`
   in a widget: a live table of the busiest processes
   ([status format](../status-format.md)).
 - `app quit --force` force-quits the focused app, the Force Quit button for
@@ -77,17 +79,17 @@ Keep it for diagnosis; move the glances and the quick kills.
 | --- | --- |
 | Find a process and Quit it | `@processes`, type its name, Return, then `y` (SIGTERM) |
 | Force Quit the app in front | `app quit --force` |
-| Force Quit any process | Activity Monitor, or `kill -9` in a terminal popup; Flash sends only SIGTERM |
-| CPU graph in the Dock | `#{flash.plugin.sysinfo.cpu_label}` in the bar, or a widget |
-| Memory pressure | The built-in `memory` monitor; `#{flash.plugin.sysinfo.memory_label}` in the bar |
-| Energy tab, battery level | `:sysinfo power`; `#{flash.plugin.sysinfo.power_label}` |
+| Force Quit any process | `@processes`, type its name, `Shift-Return`, then `y` (`SIGKILL`; `Option-Return` kills the process tree) |
+| CPU graph in the Dock | `#{flash.sysinfo.cpu_label}` in the bar, or a widget |
+| Memory pressure | The built-in `memory` monitor; `#{flash.sysinfo.memory_label}` in the bar |
+| Energy tab, battery level | `:sysinfo power`; `#{flash.sysinfo.power_label}` |
 | CPU and GPU history windows | Plugin charts (20 samples); keep Activity Monitor for longer views |
 | Sample, spindump, open files and ports | Keep Activity Monitor |
 
 ```toml
 [statusbar]
 enabled = true
-template = "#[align=right]#[label]CPU#[default] #{p-3:flash.plugin.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.plugin.sysinfo.memory_label} %H:%M"
+template = "#[align=right]#[label]CPU#[default] #{p-3:flash.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.sysinfo.memory_label} %H:%M"
 
 [mode.all.mappings]
 "cmd+ctrl+[" = ["flash", "mode", "normal"]  # turns Flash's modes on; once per config

@@ -5,26 +5,28 @@
 on the Mac: sessions that last indefinitely, for a time, until a set time,
 while a file downloads or while an app runs, and fifteen trigger conditions
 that start and end sessions on their own, from a connected display or
-Bluetooth device to a Wi-Fi network, a VPN, the CPU load or idle time. It
-can keep a closed MacBook awake, keep drives spinning (Drive Alive), move the
-pointer, let the display sleep while the Mac stays up, and speaks
-AppleScript. It is closed source and free on the Mac App Store, with no
-in-app purchases and no paid tier. Version 5.3.2, from November 2023,
-is the latest in its version history; the listing gives macOS 10.13 or later.
+Bluetooth device to a Wi-Fi network, a VPN, the CPU load or idle time.
 
-Flash's part is smaller: `caffeinate on`, `off` and `toggle`, optionally for
-`--minutes`, a `#{flash.plugin.caffeinate.state}` value for the bar, and event monitors
-you can turn into triggers.
+It can keep a closed MacBook awake, keep drives spinning (Drive Alive), move
+the pointer, let the display sleep while the Mac stays up, and speaks
+AppleScript. It is closed source and free on the Mac App Store, with no in-app
+purchases and no paid tier. Version 5.3.2, from November 2023, is the latest
+in its version history; the listing gives macOS 10.13 or later.
+
+Flash's part is smaller: `caffeinate on`, `off`, `toggle`, and `extend`,
+optionally for `--minutes` (or a default `[plugins.caffeinate] default_minutes`),
+status values (`#{flash.caffeinate.state}`, `remaining`, `remaining_minutes`),
+and event monitors you can turn into triggers.
 
 | | Amphetamine | Flash |
 | --- | --- | --- |
 | License, price | Closed; free, no in-app purchases | MIT, free |
 | Platforms | macOS 10.13+, per its App Store listing | macOS 13+ |
 | Permissions | Not stated on its listing; closed-lid sessions on Apple silicon use an optional script, Power Protect | Accessibility; nothing more to keep the Mac awake |
-| Sessions | Indefinite, for a duration, until a time, while a file downloads, while an app runs; extend a running one | `caffeinate on`, for `--minutes=<n>` or until `caffeinate off` |
+| Sessions | Indefinite, for a duration, until a time, while a file downloads, while an app runs; extend a running one | `caffeinate on` / `toggle` (`--minutes=<n>` or `default_minutes`), `caffeinate extend --minutes=<n>`, or until `caffeinate off` |
 | Triggers | Fifteen built in, combined in its window | [Event and value monitors](../monitors.md#runs-and-events) that run `caffeinate on` and `off` |
 | What stays awake | The system, and the display unless you let it sleep; the screen saver if allowed; a closed lid; drives | The system, idle sleep, the disk and the display, as `caffeinate -dimsu`; no closed-lid mode |
-| Status | Its menu-bar icon, time remaining in the menu | `#{flash.plugin.caffeinate.state}` is `on` while held; no time remaining |
+| Status | Its menu-bar icon, time remaining in the menu | `#{flash.caffeinate.state}` (`on`), `#{flash.caffeinate.remaining}` (`24m`), and `#{flash.caffeinate.remaining_minutes}` |
 | Configuration | Preferences window, hot keys, AppleScript | One TOML file, live reload, `flash config check`; `flash caffeinate …` from a shell |
 | Maintenance | 5.3.2, November 2023 | 2.0.0, November 2026 |
 
@@ -44,8 +46,10 @@ you can turn into triggers.
   saver run while the Mac stays awake, keep external drives spinning, move
   the pointer periodically, lock the screen after a while. Flash's hold always
   keeps the display on too.
-- **Sessions you can see and stretch.** The time remaining in the menu and
-  extending a session in place; Flash only says `on`.
+- **Until a wall-clock time or download.** Amphetamine can end a session at a
+  specific clock time (`17:30`) or when a file download finishes; Flash supports
+  timed durations, `default_minutes`, `caffeinate extend --minutes=<n>`, and
+  time-of-day monitors.
 
 ## Where Flash is stronger
 
@@ -62,7 +66,7 @@ you can turn into triggers.
 
 ## Flash features you might like
 
-- `#{?flash.plugin.caffeinate.state,#[label]AWAKE#[default] ,}` in the bar, and a
+- `#{?flash.caffeinate.state,#[label]AWAKE#[default] ,}` in the bar, and a
   `#[range=user|<name>]` span with a `[statusbar.click]` action that toggles
   it, as a click on Amphetamine's menu-bar icon does.
 - An away monitor (`event = "core:user.idle"`, `idle = 600`) that pauses the
@@ -86,11 +90,11 @@ you can turn into triggers.
 | While an app is frontmost | A `core:focus.changed` monitor whose script reads `FLASH_EVENT_BUNDLE_ID` |
 | External display | A `core:displays.changed` monitor whose script counts `FLASH_EVENT_DISPLAYS` |
 | USB device | `core:usb.attached` and `core:usb.detached`; `FLASH_EVENT_NAME` names the device |
-| Power adapter, charging | A monitor on `#{flash.plugin.sysinfo.power_state}` without thresholds: its `run` gets `FLASH_VALUE` (`charging`, `discharging`, `charged`, `ac`) on every change |
+| Power adapter, charging | A monitor on `#{flash.sysinfo.power_state}` without thresholds: its `run` gets `FLASH_VALUE` (`charging`, `discharging`, `charged`, `ac`) on every change |
 | Battery low | `run = ["flash", "caffeinate", "off"]` on the built-in `[monitors.battery]` |
 | Wi-Fi network, IP address, DNS servers | A `core:network.changed` monitor whose script checks the network |
 | A drive or volume mounted | `core:volumes.changed` |
-| CPU above a threshold | A monitor on `#{flash.plugin.sysinfo.cpu_percent}` with `warning` and `alert = false`, running a bounded hold |
+| CPU above a threshold | A monitor on `#{flash.sysinfo.cpu_percent}` with `warning` and `alert = false`, running a bounded hold |
 | Idle above a threshold | `core:user.idle` with `idle = <seconds>`, and `core:user.active` on the way back |
 | Lock the screen after inactivity | `core:user.idle` running `screen lock` |
 | Bluetooth, headphones, mirroring, VPN, a downloading file | Not available |
@@ -114,7 +118,7 @@ run = ["flash", "caffeinate", "off"]
 
 # A busy CPU keeps the Mac awake for half an hour from the rise.
 [monitors.busy]
-value = "#{flash.plugin.sysinfo.cpu_percent}"
+value = "#{flash.sysinfo.cpu_percent}"
 warning = 70
 alert = false
 run = ["flash", "caffeinate", "on", "--minutes=30"]
@@ -144,7 +148,7 @@ them, so a session does not outlive the trigger you were watching.
 A natural split: keep Amphetamine for a closed lid, Bluetooth and headphone
 triggers, and display sleep; let Flash hold the Mac awake from your keys,
 scripts and monitors. While Flash's status bar is on, the native menu bar
-auto-hides and Amphetamine's icon with it; `mouse menubar` labels it when you
+auto-hides and Amphetamine's icon with it; `mouse target --scope=system` labels it when you
 need its menu. In NORMAL, Flash swallows every chord it has not mapped, so use
 Amphetamine's hot keys from INSERT, or bind `caffeinate toggle` instead.
 

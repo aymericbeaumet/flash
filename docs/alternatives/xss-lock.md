@@ -1,18 +1,18 @@
 # Flash and xss-lock
 
-[xss-lock](https://bitbucket.org/raymonad/xss-lock) is the program behind
-i3's default `exec --no-startup-id xss-lock --transfer-sleep-lock -- i3lock
+[xss-lock](https://bitbucket.org/raymonad/xss-lock) is the program behind i3's
+default `exec --no-startup-id xss-lock --transfer-sleep-lock -- i3lock
 --nofork` line. Its man page: it "hooks up your favorite locker to the MIT
-screen saver extension for X and also to systemd's login manager". The
-locker runs when the X screen saver activates after `xset s` inactivity,
-when logind asks for a lock (`loginctl lock-session`), and before suspend,
-holding logind's delay lock; `-n` runs a notifier such as a dimming script
-first. It is MIT C by Raymond Wagenmaker, v0.3.0 from November 2013, last
-changed in March 2014, and still packaged by Debian, Fedora, Gentoo and
-OpenBSD. It is X11-only. On a Mac, the screen saver,
-the lock screen and the sleep sequence are macOS's; what an xss-lock user
-sets up becomes a lock setting plus a few Flash event
-[monitors](../monitors.md#runs-and-events).
+screen saver extension for X and also to systemd's login manager". The locker
+runs when the X screen saver activates after `xset s` inactivity, when logind
+asks for a lock (`loginctl lock-session`), and before suspend, holding
+logind's delay lock; `-n` runs a notifier such as a dimming script first.
+
+It is MIT C by Raymond Wagenmaker, v0.3.0 from November 2013, last changed in
+March 2014, and still packaged by Debian, Fedora, Gentoo and OpenBSD. It is
+X11-only. On a Mac, the screen saver, the lock screen and the sleep sequence
+are macOS's; what an xss-lock user sets up becomes a lock setting plus a few
+Flash event [monitors](../monitors.md#runs-and-events).
 
 | | xss-lock | Flash |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ sets up becomes a lock setting plus a few Flash event
 ## Flash features you might like
 
 - `caffeinate toggle` keeps the Mac and its displays awake during a
-  presentation, what `xset s off` did, and `#{flash.plugin.caffeinate.state}` shows it.
+  presentation, what `xset s off` did, and `#{flash.caffeinate.state}` shows it.
 - A `core:clock.minute` monitor with `at` and `days` locks or sleeps the
   Mac at a time of day.
 - The [privacy page](../privacy.md#data-read-from-other-apps) says what

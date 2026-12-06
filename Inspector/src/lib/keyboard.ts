@@ -481,7 +481,13 @@ export function phaseKeys(
         phase === "search" ? "erase" : "undo a key, or back to the surface before",
       );
       if (phase === "labels") {
-        specials.set("tab", "same click on the grid; with Shift, across the screen");
+        specials.set(
+          "tab",
+          "same click on the grid; with Shift, cycle scope (app, screen, system)",
+        );
+      }
+      if (phase === "bigram") {
+        specials.set("space", "label word starts directly");
       }
       if (phase === "search") {
         specials.set("tab", "next match");
@@ -503,19 +509,6 @@ export function phaseKeys(
       specials.set("return", "click the centre now");
       specials.set("backspace", "undo a step, or back to the labels");
       specials.set("tab", "next display");
-      specials.set("esc", "cancel");
-      break;
-    }
-    case "adjusting": {
-      keys.set(nav.left, "snap to the left edge");
-      keys.set(nav.right, "snap to the right edge");
-      keys.set(nav.up, "snap to the top edge");
-      keys.set(nav.down, "snap to the bottom edge");
-      for (const digit of "123456789")
-        keys.set(digit, keyboard.adjust_digits === "grid" ? "keypad cell" : "tenths of the width");
-      keys.set("0", "back to the centre");
-      specials.set("return", "click here");
-      specials.set("space", "click here");
       specials.set("esc", "cancel");
       break;
     }

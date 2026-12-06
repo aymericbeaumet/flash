@@ -1,24 +1,25 @@
 # Flash and KeepingYouAwake
 
-[KeepingYouAwake](https://github.com/newmarcel/KeepingYouAwake) "Prevents
-your Mac from going to sleep", and does little else on purpose: click its
-menu-bar cup to keep the Mac awake indefinitely, or pick a duration from its
-menu. Marcel Dierkes started it in 2014 as a successor to Caffeine, and it is
-a thin wrapper around Apple's own `caffeinate` tool. It is MIT, about 7,000
-stars, installed from its releases or with `brew install --cask
-keepingyouawake`. 1.6.8 (September 2025) runs on macOS 10.13 and later;
-commits continue into August 2026, and the changelog's next version raises
-the floor to macOS 12.
+[KeepingYouAwake](https://github.com/newmarcel/KeepingYouAwake) "Prevents your
+Mac from going to sleep", and does little else on purpose: click its menu-bar
+cup to keep the Mac awake indefinitely, or pick a duration from its menu.
+Marcel Dierkes started it in 2014 as a successor to Caffeine, and it is a thin
+wrapper around Apple's own `caffeinate` tool.
+
+It is MIT, about 7,000 stars, installed from its releases or with
+`brew install --cask keepingyouawake`. 1.6.8 (September 2025) runs on macOS
+10.13 and later; commits continue into August 2026, and the changelog's next
+version raises the floor to macOS 12.
 
 Flash's `caffeinate` commands do the same job from a key, the command line or
-a monitor, and `#{flash.plugin.caffeinate.state}` shows it in Flash's bar.
+a monitor, and `#{flash.caffeinate.state}` shows it in Flash's bar.
 
 | | KeepingYouAwake | Flash |
 | --- | --- | --- |
 | License, price | MIT, free | MIT, free |
 | Platforms | macOS 10.13+ (1.6.8) | macOS 13+ |
 | Permissions | None documented | Accessibility; nothing more to keep the Mac awake |
-| How | Runs Apple's `caffeinate` | Power assertions in the `caffeinate` plugin's process, as `caffeinate -dimsu` |
+| How | Runs Apple's `caffeinate` | Host-owned power assertions acquired by the sandboxed `caffeinate` plugin via `host.power`, as `caffeinate -dimsu` |
 | Durations | Indefinite, or preset durations you customise; a default for a click | `--minutes=<n>` on `caffeinate on` or `toggle`, or until `caffeinate off` |
 | Automatic | Activate at launch or when an external display connects; deactivate below a battery level or in Low Power Mode | Monitors on any event or value Flash has: displays, battery, apps, idle, times of day |
 | Display | Can allow the display to sleep | Keeps it awake |
@@ -49,7 +50,7 @@ a monitor, and `#{flash.plugin.caffeinate.state}` shows it in Flash's bar.
   external display, and stops at a battery level or in Low Power Mode.
   Flash's monitors start or stop a hold on app launches, a USB device, idle
   time, a time of day, the battery, or any number a command prints.
-- **The state in your bar.** `#{flash.plugin.caffeinate.state}` sits beside the clock and
+- **The state in your bar.** `#{flash.caffeinate.state}` sits beside the clock and
   the battery in one template, and a click on it can toggle the hold.
 - **No extra process.** The hold belongs to the resident Flash already runs.
 
@@ -69,7 +70,7 @@ a monitor, and `#{flash.plugin.caffeinate.state}` shows it in Flash's bar.
 | Click the cup | `caffeinate toggle`, on a key or a bar click |
 | Activate for a duration | `caffeinate on --minutes=<n>` |
 | Default duration for a click | The `--minutes` you put in that mapping |
-| The cup shows the state | `#{?flash.plugin.caffeinate.state,…,…}` in `[statusbar] template` |
+| The cup shows the state | `#{?flash.caffeinate.state,…,…}` in `[statusbar] template` |
 | `keepingyouawake:///activate?minutes=5` | `flash caffeinate on --minutes=5` |
 | `keepingyouawake:///deactivate`, `toggle` | `flash caffeinate off`, `flash caffeinate toggle` |
 | Deactivate below a battery level | `run = ["flash", "caffeinate", "off"]` on the built-in `[monitors.battery]`; `warning` sets the level |
@@ -82,7 +83,7 @@ a monitor, and `#{flash.plugin.caffeinate.state}` shows it in Flash's bar.
 ```toml
 [statusbar]
 enabled = true
-template = "#[align=right]#[range=user|awake]#{?flash.plugin.caffeinate.state,#[label]AWAKE#[default],zz}#[norange] %H:%M"
+template = "#[align=right]#[range=user|awake]#{?flash.caffeinate.state,#[label]AWAKE#[default],zz}#[norange] %H:%M"
 
 [statusbar.click]
 awake = ["flash", "caffeinate", "toggle"]
@@ -126,7 +127,7 @@ reason you forgot, give each trigger, the battery and the external display
 included, to only one of them.
 
 With Flash's status bar on, the native menu bar auto-hides, and the cup with
-it: it shows again at the top edge, and `mouse menubar` labels it. Scripts
+it: it shows again at the top edge, and `mouse target --scope=system` labels it. Scripts
 that call the URL scheme keep working; switching them to `flash caffeinate`
 is a one-word change per line.
 

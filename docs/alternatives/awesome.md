@@ -3,12 +3,13 @@
 [awesome](https://awesomewm.org) is "a highly configurable, next generation
 framework window manager for X": its C core exposes a Lua API, and `rc.lua`
 builds everything on it, from keys (`awful.key`) and tags to the wibar, its
-widgets, client rules and the notifications of its own `naughty` daemon. It
-is GPL-2.0, about 7,000 stars; the last release, 4.3, dates from January
-2019, and development continues on `master`, with commits in 2026, which
-its README shows how to package as `awesome-git`. It is an X11 window manager with no macOS
-port. The macOS tool closest to its spirit, Lua driving the desktop, is
-[Hammerspoon](hammerspoon.md); Flash takes the keyboard-driven half (keys,
+widgets, client rules and the notifications of its own `naughty` daemon.
+
+It is GPL-2.0, about 7,000 stars; the last release, 4.3, dates from January
+2019, and development continues on `master`, with commits in 2026, which its
+README shows how to package as `awesome-git`. It is an X11 window manager with
+no macOS port. The macOS tool closest to its spirit, Lua driving the desktop,
+is [Hammerspoon](hammerspoon.md); Flash takes the keyboard-driven half (keys,
 tags as workspaces, a bar, rules) as configuration rather than code.
 
 | | awesome | Flash |
@@ -72,14 +73,14 @@ tags as workspaces, a bar, rules) as configuration rather than code.
 | --- | --- |
 | `awful.key({ modkey }, "j", function () awful.client.focus.byidx(1) end)` | `"alt+j" = ["flash", "window", "focus", "--direction=next"]` in `[mode.all.mappings]` |
 | `awful.client.focus.bydirection("left")` | `window focus --direction=left` |
-| `awful.layout.inc(1)` | `tile layout --type=toggle`, with `[tiling] enabled = true` |
+| `awful.layout.inc(1)` | `tile layout --type=toggle`, with the `tiling` plugin enabled |
 | `awful.client.floating.toggle`, `c.fullscreen = not c.fullscreen` | `tile float`, `tile fullscreen` (`window fullscreen` for native full screen) |
 | `c:kill()` | `window close` |
 | `c.minimized = true` | `window minimize`; `window restore` brings it back |
-| `awful.tag({ "1", "2", … }, s, …)` | `[tiling] workspaces = ["1", "2", …]` |
+| `awful.tag({ "1", "2", … }, s, …)` | `[plugins.tiling] workspaces = ["1", "2", …]` |
 | `tag:view_only()`, `c:move_to_tag(tag)` | `workspace switch --name=2`, `workspace move_window --name=2` |
 | `awful.tag.viewtoggle` (several tags at once) | Not available |
-| Rules with `properties = { floating = true }` or `{ tag = "2" }` | `[[tiling.rules]]` with `float = true` or `workspace = "2"`; `[[window_rules]]` for a position without tiling |
+| Rules with `properties = { floating = true }` or `{ tag = "2" }` | `[[window_rules]]` with `float = true`, `workspace = "2"`, or a placement `position` |
 | `awful.wibar`, `wibox.widget.textclock()` | `[statusbar]` with `%H:%M` in the template |
 | `awful.widget.watch("cmd", 5)` | `[statusbar.sources.<name>]` with `command` and `interval = 5` |
 | `naughty.notify({ title = … })` | `flash notify send --title=…` |
@@ -90,11 +91,13 @@ tags as workspaces, a bar, rules) as configuration rather than code.
 | `awesome -k` | `flash config check` |
 
 ```toml
-[tiling]
-enabled = true
+[plugins]
+enabled = ["tiling"]
+
+[plugins.tiling]
 workspaces = ["1", "2", "3", "4"]
 
-[[tiling.rules]]
+[[window_rules]]
 bundle_id = "org.mozilla.firefox"
 workspace = "2"
 
@@ -129,7 +132,7 @@ interval = 5
 
 [statusbar]
 enabled = true
-template = "#[align=left]#[pill] #{flash.workspace} #[nopill] #{flash.workspaces}#[align=right]load #{flash.source.load} · %a %H:%M"
+template = "#[align=left]#[pill] #{flash.tiling.workspace} #[nopill] #{flash.tiling.workspaces}#[align=right]load #{flash.source.load} · %a %H:%M"
 ```
 
 The `mode normal` and `mode insert` chords switch Flash's modes on, which

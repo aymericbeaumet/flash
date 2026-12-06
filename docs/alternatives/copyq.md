@@ -83,7 +83,7 @@ two can share the work.
 | Synchronize with documents | Not available |
 
 ```toml
-[clipboard]
+[plugins.clipboard]
 history_size = 5000
 
 [mode.all.mappings]

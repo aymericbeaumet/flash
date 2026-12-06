@@ -9,18 +9,22 @@ flash config check
 ```
 
 `resident doctor` checks Accessibility, the keyboard tap, secure input, the
-code signature, that exactly one Flash is running, your configuration,
-hotkeys taken by other apps, plugins, plugin values your bar, widgets or
-monitors read that no loaded plugin publishes, the commands your terminal
-popups run, status links refused since launch (a scheme outside `http`,
-`https`, `mailto` and `[statusbar] link_schemes`), the OpenTelemetry receiver
-running without a token while a monitor runs commands from a received
-metric, Screen Recording (only while a plugin that declares it, such as `screenshot`, is loaded), recent hint
-activations and the keyboard layout. An error exits 1.
-`resident status` describes the running instance. `config check
---file=/path/to/flash.toml` validates a file without requiring the resident.
-Compare them with the live [runtime](/state), [mappings](/mappings),
-[plugins](/plugins) and [logs](/logs) pages. A manual install runs the CLI as
+code signature, that exactly one Flash is running, your configuration, hotkeys
+taken by other apps, plugins, and plugin values your bar, widgets or monitors
+read that no loaded plugin publishes.
+
+It also checks the commands your terminal popups run, status links refused
+since launch (a scheme outside `http`, `https`, `mailto` and `[statusbar]
+link_schemes`), the OpenTelemetry receiver running without a token while a
+monitor runs commands from a received metric, Screen Recording (only while a
+plugin that declares it, such as `screenshot`, is loaded), recent hint
+activations and the keyboard layout.
+
+An error exits 1. `resident status` describes the running instance.
+`config check --file=/path/to/flash.toml` validates a file without requiring
+the resident. Compare them with the [runtime](/state), [mappings](/mappings),
+[plugins](/plugins) and [logs](/logs) views in Flash's [browser help](help.md)
+(`flash help show` or `:help`). A manual install runs the CLI as
 `/Applications/Flash.app/Contents/MacOS/flash`.
 
 - **macOS will not open Flash.** Releases are not notarized yet, so the
@@ -112,7 +116,8 @@ Compare them with the live [runtime](/state), [mappings](/mappings),
 - **A hotkey does nothing.** Another app may own it; `flash resident doctor` lists
   refused hotkeys. Flash reports invalid mappings when you save the file.
 - **A key types, does nothing or runs a different action.** Check the current
-  mode and the effective binding on the live [mappings](/mappings) page. NORMAL
+  mode and the effective binding in browser help's [mappings](/mappings) view
+  (`?` in NORMAL or `:mappings`). NORMAL
   captures unmapped keys; INSERT passes normal typing through. A mapping that
   prefixes a longer sequence waits for its timeout. Secure input can hide keys
   from the event tap. `[app] keyboard_layout` reads keypresses;
@@ -125,16 +130,18 @@ Compare them with the live [runtime](/state), [mappings](/mappings),
   table such as [`[mode.all.mappings]`](config:mode.all.mappings) instead of declaring it twice: TOML
   rejects the second header with `cannot redefine existing table`. See
   [configuration](configuration.md) for `FLASH_CONFIG` and `XDG_CONFIG_HOME`.
-- **A saved config change is missing.** The live [runtime](/state) page shows
-  the active path, its diagnostics and the resolved configuration as JSON, and
-  edits the file: Save writes it after the text parses as TOML, and Purge
+- **A saved config change is missing.** Browser help's [runtime](/state) view
+  (`:help`) shows the active path, its diagnostics and the resolved
+  configuration as JSON, and edits the file: Save writes it after the text
+  parses as TOML, and Purge
   defaults removes assignments that equal the bundled file. A value a layer
   overrode is marked with that layer (`config` and the filename, or `env` and
   the `FLASH_` variable). Invalid values are diagnosed and keep the previous
   valid value.
 - **A plugin or metric is unavailable.** Inspect its last error, state and
-  capabilities on the live [plugins](/plugins) page; a stopped on-demand
-  plugin can be healthy. `:plugins reload` reloads all plugins. Empty numeric
+  capabilities in browser help's [plugins](/plugins) view (`:help`); a stopped
+  on-demand plugin can be healthy. `:plugins reload` reloads all plugins. Empty
+  numeric
   status values mean unknown or unavailable, not zero.
 - **A feed or the search bang list does not load on a corporate network.**
   The sandboxed `feed` and `searchproviders` plugins verify TLS against the
@@ -144,8 +151,8 @@ Compare them with the live [runtime](/state), [mappings](/mappings),
   plugins page shows the error. Bangs keep working from the bundled Kagi
   list, exchange rates (`answers`) are fetched by Flash itself through the
   system's trust and proxy settings, and the AI quotas use `/usr/bin/curl`.
-- **Flash feels slow.** Filter the live [logs](/logs) by source or trace and
-  inspect hint timings in `flash resident status --json`.
+- **Flash feels slow.** Filter browser help's [logs](/logs) view by source or
+  trace and inspect hint timings in `flash resident status --json`.
   [Observability](observability.md) explains traces and
   [performance](performance.md) describes repeatable measurements. Review
   [privacy](privacy.md) before sharing diagnostics.
@@ -177,9 +184,9 @@ pages say which tool covers each one.
   auto-hides the native bar instead of adding items to it; it stays one
   pointer reach away. The bar is off by default.
 - **Tiling is opt-in, and there is no hardware remapping or text
-  expansion.** `[tiling]` is off by default ([tiling](tiling.md)); with it
-  off, AeroSpace or yabai run alongside Flash, as Karabiner-Elements and
-  kanata do.
+  expansion.** The `tiling` plugin is opt-in (`detect = "opt_in"`, [tiling](tiling.md));
+  with it disabled, AeroSpace or yabai run alongside Flash, as
+  Karabiner-Elements and kanata do.
 - **No temperature, fan or S.M.A.R.T. sensors**, and no stored history:
   monitors watch values Flash already has and alert on this Mac's screen
   only, with no Notification Center entry, sound or e-mail. Alerts pause

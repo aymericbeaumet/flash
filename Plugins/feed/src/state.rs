@@ -1,13 +1,12 @@
 use crate::feed::{self, Article};
-use flash_plugin::{
-    Color, Markup, Preview, Published, StatusCarousel, StatusSegment, StatusValue, Style,
-};
+use flash_plugin::status::StatusValue;
+use flash_plugin::{Color, Markup, Preview, Published, StatusCarousel, StatusSegment, Style};
 use std::time::Duration;
 use url::Url;
 
-/// The articles inside the rolling window, published as one host-rotated
-/// carousel: Flash owns the cadence and the visible line, the plugin only
-/// republishes when the set changes.
+/// The latest articles from the feed, published as one host-rotated carousel:
+/// Flash owns the cadence and the visible line, the plugin only republishes
+/// when the set changes.
 pub(crate) struct State {
     cycle: Duration,
     articles: Vec<Article>,
@@ -34,23 +33,17 @@ impl State {
         }
     }
 
-    /// Apply one refresh tick: a successful fetch replaces the articles, a
-    /// failed one keeps the last good ones, and either way the articles that
-    /// left the window by `now` drop out. There is no separate expiry timer.
-    pub(crate) fn refresh(
-        &mut self,
-        articles: Result<Vec<Article>, ()>,
-        now: i64,
-    ) -> Option<Segments> {
+    /// Apply one refresh tick: a successful fetch replaces the articles (an
+    /// empty feed clears the segments), while a failed fetch keeps the last
+    /// good ones untouched.
+    pub(crate) fn refresh(&mut self, articles: Result<Vec<Article>, ()>) -> Option<Segments> {
         if let Ok(articles) = articles {
             self.articles = articles;
         }
-        self.publish(now)
+        self.publish()
     }
 
-    fn publish(&mut self, now: i64) -> Option<Segments> {
-        self.articles
-            .retain(|article| feed::is_recent(article.published_at, now));
+    fn publish(&mut self) -> Option<Segments> {
         let segments = if self.articles.is_empty() {
             Segments {
                 summary: StatusSegment::Value(StatusValue::empty()),
@@ -119,14 +112,13 @@ pub(crate) fn render_label(article: &Article) -> StatusValue {
 mod tests {
     use super::*;
 
-    fn article(name: &str, published_at: i64) -> Article {
+    fn article(name: &str) -> Article {
         Article {
             title: name.into(),
             url: format!("https://aggr.example/{name}"),
             original_url: "https://www.source.example/original".into(),
             source: "source.example".into(),
             preview: "A preview".into(),
-            published_at,
         }
     }
 
@@ -152,58 +144,38 @@ mod tests {
     }
 
     #[test]
-    fn refresh_publishes_recent_articles_as_one_host_carousel_and_failures_keep_last_good() {
-        let articles: Vec<_> = ["A", "B", "C"]
-            .into_iter()
-            .map(|name| article(name, 100))
-            .collect();
+    fn refresh_publishes_articles_as_one_host_carousel_and_failures_keep_last_good() {
+        let articles: Vec<_> = ["A", "B", "C"].into_iter().map(article).collect();
         let mut state = State::new(Duration::from_secs(30));
-        let published = carousel(state.refresh(Ok(articles.clone()), 101));
+        let published = carousel(state.refresh(Ok(articles.clone())));
         assert_eq!(
             published.lines,
             articles.iter().map(render).collect::<Vec<_>>()
         );
         assert_eq!(published.cycle, Duration::from_secs(30));
         assert_eq!(published.prefix.as_str(), "");
-        assert_eq!(state.refresh(Ok(articles.clone()), 103), None);
-        assert_eq!(state.refresh(Err(()), 104), None);
+        assert_eq!(state.refresh(Ok(articles.clone())), None);
+        assert_eq!(state.refresh(Err(())), None);
         let reordered: Vec<_> = articles.iter().rev().cloned().collect();
         assert_eq!(
-            carousel(state.refresh(Ok(reordered.clone()), 105)).lines,
+            carousel(state.refresh(Ok(reordered.clone()))).lines,
             reordered.iter().map(render).collect::<Vec<_>>()
         );
     }
 
     #[test]
-    fn a_failed_refresh_tick_still_expires_old_articles_and_clears_when_none_remain() {
-        let a = article("A", 100);
-        let b = article("B", 200);
-        let mut state = State::new(Duration::from_secs(30));
-        state.refresh(Ok(vec![a, b.clone()]), 201);
-        assert_eq!(state.refresh(Err(()), 99 + feed::WINDOW_SECONDS), None);
-        assert_eq!(
-            carousel(state.refresh(Err(()), 100 + feed::WINDOW_SECONDS)).lines,
-            vec![render(&b)]
-        );
-        assert_eq!(
-            state.refresh(Err(()), 200 + feed::WINDOW_SECONDS),
-            cleared()
-        );
-        assert_eq!(state.refresh(Err(()), 201 + feed::WINDOW_SECONDS), None);
-    }
-
-    #[test]
     fn valid_empty_refresh_clears_status() {
         let mut state = State::new(Duration::from_secs(30));
-        state.refresh(Ok(vec![article("A", 100)]), 101);
-        assert_eq!(state.refresh(Ok(vec![]), 102), cleared());
+        state.refresh(Ok(vec![article("A")]));
+        assert_eq!(state.refresh(Ok(vec![])), cleared());
+        assert_eq!(state.refresh(Err(())), None);
     }
 
     #[test]
     fn label_mirrors_the_summary_carousel_with_one_item_link_and_no_preview() {
-        let articles: Vec<_> = ["A", "B"].into_iter().map(|n| article(n, 100)).collect();
+        let articles: Vec<_> = ["A", "B"].into_iter().map(article).collect();
         let mut state = State::new(Duration::from_secs(30));
-        let published = state.refresh(Ok(articles.clone()), 101);
+        let published = state.refresh(Ok(articles.clone()));
         let summary = carousel(published.clone());
         let label = label_carousel(published);
         assert_eq!(label.cycle, summary.cycle);
@@ -229,7 +201,7 @@ mod tests {
 
     #[test]
     fn line_preserves_archive_source_links_popup_and_escaped_text() {
-        let mut item = article("#[fg=red]Title", 100);
+        let mut item = article("#[fg=red]Title");
         item.url = "https://aggr.example/a,b]#[bold]".into();
         item.preview = crate::preview::render("Text #[bold]injection");
         let line = render(&item).render().unwrap();
@@ -245,7 +217,7 @@ mod tests {
 
     #[test]
     fn both_lines_name_the_feed_source_as_escaped_text() {
-        let mut item = article("Title", 100);
+        let mut item = article("Title");
         item.source = "youtube.com/@Channel #[bold]".into();
         for line in [render(&item), render_label(&item)] {
             let line = line.render().unwrap();
@@ -256,7 +228,7 @@ mod tests {
 
     #[test]
     fn line_preview_keeps_its_structure_after_the_title() {
-        let mut item = article("Title", 100);
+        let mut item = article("Title");
         item.preview = crate::preview::render(
             "<h2>Opening</h2><p>First paragraph.</p><p>Second paragraph.</p>",
         );

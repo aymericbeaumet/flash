@@ -18,49 +18,61 @@ inventory, `:help` or `flash help show` opens the browser help homepage, and
 `flash <words>` in a terminal is exactly `:<words>` in the command line: the
 resident resolves the words with the same resolver against the same commands
 (the focused app's plugin commands included) and runs them through the same
-runner. The CLI reaches the resident over its local socket, starting Flash
-first when it is not running; scripts may speak that socket directly
-([IPC protocol](ipc-protocol.md)). Both take the [abbreviations](#command-line-abbreviations), the
+runner.
+
+The CLI reaches the resident over its local socket, starting Flash first when it
+is not running; scripts may speak that socket directly
+([IPC protocol](ipc-protocol.md)). Both take the
+[abbreviations](#command-line-abbreviations), the
 [vim aliases](#vim-command-line-aliases), `open <args>`, `flashlight <query>`,
-`doctor`, the queries below and the `#` prefix that also
-copies the output to the clipboard (`flash '#tab' next`, `:#aws whoami`).
-Each surface presents the result its own way: the CLI prints the output and
+`doctor`, the queries below and the `#` prefix that also copies the output to
+the clipboard (`flash '#tab' next`, `:#aws whoami`).
+
+Each surface presents the result its own way. The CLI prints the output and
 exits 0 when the command ran, 1 when it failed or found nothing to act on (an
 app with no such command, no app to act in), and 2 when the words name no
-command or more than one, saying which; `flash --json <words>` prints the
-same reply as one JSON object (`status`, `output`, `message`) with the same
-exit status; the command line shows a one-line output on a banner and a
-longer one in the pager. A command that asks for
-confirmation counts as run once the question is up, a plugin command whose
-manifest declares one included. Only mappings and config
-files require exact words. The live [command catalog](/commands) lists every built-in and
-installed plugin command with its arguments; [hints](hints.md) and the
+command or more than one, saying which.
+
+`flash --json <words>` prints the same reply as one JSON object (`status`,
+`output`, `message`) with the same exit status. The command line shows a
+one-line output on a banner and a longer one in the pager.
+
+A command that asks for confirmation counts as run once the question is up, a
+plugin command whose manifest declares one included. Only mappings and config
+files require exact words. Running `:commands` opens the
+[command catalog](/commands) in [browser help](help.md) with every built-in and
+installed plugin command and its arguments; [hints](hints.md) and the
 [mouse grid](mouse-grid.md) walk through the mouse commands, and
-[mapping syntax](mappings.md) the TOML around a mapping. The app's own
-operations — print, save as, export, revert, settings, a browser's
-bookmarks and history — and `menu press`, which presses any menu item by
-its titles, are in [app operations](normal-mode.md#app-operations).
+[mapping syntax](mappings.md) the TOML around a mapping.
+
+The app's own operations — print, save as, export, revert, settings, a browser's
+bookmarks and history — and `menu press`, which presses any menu item by its
+titles, are in [app operations](normal-mode.md#app-operations).
 
 Plugin commands have the same shape, `flash <command> <subcommand>` and the
-arguments the plugin's manifest declares for it
-(`flash tmux session main`, `flash screenshot window`,
-`flash process kill --pid=4242`). Flash holds the words to that declaration
-as it holds its own commands to theirs: `flash config check` reports a
-mapping whose arguments the command does not take, the command line and the
-CLI answer `unknown command or invalid arguments` (exit 2), and a command
-that asks first asks only once its arguments passed. Words a bundled plugin's
-command refuses do not start Flash to be refused. A command that declares
-none takes none; the [bundled plugin commands](#bundled-plugin-commands)
-table lists what each takes. On the command line the words after an argument continue
-its value (`:tmux session Daft Punk`, `:audio output --device=Studio
-Speakers`); in a mapping each argument is one element of the array. They
-share the topic namespace: a plugin may own several command words (`media`
-owns `volume`, `audio` and `media`), a topic word never becomes a plugin's
-own command, and a manifest
-whose command or subcommand is not a `[a-z][a-z0-9_]*` word (or the `*`
-wildcard subcommand) fails to load. A plugin may instead list one of Flash's
-own commands in its `commands[]` (`tab close`) to perform it where its
-selector matches; see [source commands](normal-mode.md#source-commands).
+arguments the plugin's manifest declares for it (`flash tmux session main`,
+`flash screenshot window`, `flash process kill --pid=4242`).
+
+Flash holds the words to that declaration as it holds its own commands to
+theirs: `flash config check` reports a mapping whose arguments the command does
+not take, the command line and the CLI answer
+`unknown command or invalid arguments` (exit 2), and a command that asks first
+asks only once its arguments passed.
+
+Words a bundled plugin's command refuses do not start Flash to be refused. A
+command that declares none takes none; the
+[bundled plugin commands](#bundled-plugin-commands) table lists what each takes.
+On the command line the words after an argument continue its value
+(`:tmux session Daft Punk`, `:audio output --device=Studio Speakers`); in a
+mapping each argument is one element of the array.
+
+They share the topic namespace: a plugin may own several command words (`media`
+owns `volume`, `audio` and `media`), a topic word never becomes a plugin's own
+command, and a manifest whose command or subcommand is not a `[a-z][a-z0-9_]*`
+word (or the `*` wildcard subcommand) fails to load. A plugin may instead list
+one of Flash's own commands in its `commands[]` (`tab close`) to perform it
+where its selector matches; see
+[source commands](normal-mode.md#source-commands).
 
 ## Command reference
 
@@ -69,7 +81,7 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `about show` | Open the About Flash window |
 | `alert confirm --prompt=<question> --command=<topic action [--arg=value ...]>` | Ask first, then run the wrapped command on y |
 | `alert dismiss` | Dismiss the alert |
-| `alert show --message=<text> [--duration=<seconds>] [--style=<standard|warning|error>]` | Show a message in the centred alert |
+| `alert show --message=<text> [--duration=<seconds>] [--style=<standard\|warning\|error>]` | Show a message in the centred alert |
 | `app cancel` | Cancel in the focused app: close its popover, dialog or search |
 | `app close` | Close the current tab, else the focused window, quitting the app with its last window |
 | `app developer_tools` | Open the focused browser's developer tools |
@@ -95,7 +107,6 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `app settings` | Open the focused app's settings |
 | `app show_all` | Show every hidden app |
 | `app stop` | Stop loading the focused browser page |
-| `app switch` | Open the flashlight on what is running |
 | `app undo` | Undo the last edit in the focused app |
 | `app view_source` | Show the focused browser page's source |
 | `app zoom_in` | Zoom in with the focused app's own zoom |
@@ -104,12 +115,17 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `appwindows hide` | Close App Exposé |
 | `appwindows show` | Show the focused app's windows (App Exposé) |
 | `appwindows toggle` | Show the focused app's windows, or close App Exposé |
+| `clipboard clear [--keep-pinned]` | Clear clipboard history entries and staged images; --keep-pinned preserves pins |
 | `clipboard copy` | Copy with the focused app's copy command |
+| `clipboard cut` | Cut with the focused app's cut command (unbound in terminals) |
 | `clipboard delete --id=<entry-id>` | Delete one clipboard history entry |
 | `clipboard paste` | Paste with the focused app's paste command |
+| `clipboard pause` | Pause clipboard history recording without backfilling copies made while paused |
 | `clipboard pin --id=<entry-id>` | Pin one clipboard history entry: it lists first and is never trimmed |
 | `clipboard restore --id=<entry-id> [--paste] [--plain]` | Put a clipboard history entry back on the clipboard; --paste pastes it, --plain keeps only its text |
+| `clipboard resume` | Resume clipboard history recording |
 | `clipboard show [--offset=<0..10000>]` | Open the clipboard history |
+| `clipboard skip_next` | Skip recording the very next clipboard copy, then keep recording |
 | `clipboard unpin --id=<entry-id>` | Unpin one clipboard history entry |
 | `commands show` | Open the command catalog |
 | `config edit` | Open the configuration file in its default app |
@@ -132,14 +148,14 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `cursor next_char [--char=<c>]` | Move onto the next occurrence of a character on the line (f); without --char, the next key typed |
 | `cursor next_line` | Move to the next line's first non-blank character (+, Return) |
 | `cursor next_paragraph` | Move to the next empty line (}) |
-| `cursor next_sentence` | Move to the start of the next sentence ()) |
+| `cursor next_sentence` | Move to the start of the next sentence (`)`) |
 | `cursor next_word` | Move to the start of the next word (w) |
 | `cursor previous_big_word` | Move to the start of this or the previous blank-separated word (B) |
 | `cursor previous_big_word_end` | Move to the end of the previous blank-separated word (gE) |
 | `cursor previous_char [--char=<c>]` | Move onto the previous occurrence of a character on the line (F); without --char, the next key typed |
 | `cursor previous_line` | Move to the previous line's first non-blank character (-) |
 | `cursor previous_paragraph` | Move to the previous empty line ({) |
-| `cursor previous_sentence` | Move to the start of this or the previous sentence (() |
+| `cursor previous_sentence` | Move to the start of this or the previous sentence (`(`) |
 | `cursor previous_word` | Move to the start of this or the previous word (b) |
 | `cursor previous_word_end` | Move to the end of the previous word (ge) |
 | `cursor repeat_char` | Repeat the last character search on the line (;) |
@@ -153,6 +169,10 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `desktop hide` | Bring the windows back over the desktop |
 | `desktop show` | Show the desktop, moving every window aside |
 | `desktop toggle` | Show the desktop, or bring the windows back |
+| `dictate cancel` | Cancel active dictation without pasting |
+| `dictate start` | Start local speech-to-text dictation |
+| `dictate stop` | Stop dictation and paste the transcript |
+| `dictate toggle` | Toggle local speech-to-text dictation on or off |
 | `document duplicate` | Duplicate the focused document |
 | `document export_pdf` | Export the focused document as a PDF |
 | `document open` | Open a document in the focused app |
@@ -165,15 +185,26 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `history back` | Go back in the focused app |
 | `history forward` | Go forward in the focused app |
 | `history show` | Show the focused browser's history |
+| `input change_char [--register=<name>]` | Delete count characters under the cursor into a register and enter INSERT (s) |
 | `input char_left` | Move the cursor one character left in the focused text |
 | `input char_right` | Move the cursor one character right in the focused text |
+| `input decrement_number` | Decrement the decimal integer under or after the cursor on the line (ctrl+x) |
+| `input delete_backward` | Delete backward or delete the active selection in editable text |
+| `input delete_char [--register=<name>]` | Delete count characters under the cursor into a register (x) |
+| `input delete_char_before [--register=<name>]` | Delete count characters before the cursor into a register (X) |
+| `input delete_forward` | Delete forward in editable text |
 | `input document_end` | Move the cursor to the end of the focused text |
 | `input document_start` | Move the cursor to the start of the focused text |
 | `input focus` | Focus an editable field in the focused window, keeping the mode |
+| `input increment_number` | Increment the decimal integer under or after the cursor on the line (ctrl+a) |
+| `input join_lines [--raw]` | Join lines starting at the cursor (J); --raw skips trimming and spaces (gJ) |
 | `input line_down` | Move the cursor down a line in the focused text |
 | `input line_end` | Move the cursor to the end of its line in the focused text |
 | `input line_start` | Move the cursor to the start of its line in the focused text |
 | `input line_up` | Move the cursor up a line in the focused text |
+| `input newline` | Insert a line break in multi-line editable text (refuses single-line inputs) |
+| `input operator --op=<delete\|change\|yank\|indent\|outdent\|lowercase\|uppercase\|toggle_case> [--target=<line\|line_end\|motion:<name>\|object:[around:]<kind>\|repeat_char\|repeat_char_back>] [--char=<c>] [--register=<name>]` | Run or start a Vim text operator in an engaged field (`d`, `c`, `y`, `>`, `<`, `gu`, `gU`, `g~`) |
+| `input replace_char [--char=<c>]` | Replace count characters on the line with --char, or the next key typed (r) |
 | `input select_document_end` | Extend the selection to the text's end with the app's own key |
 | `input select_document_start` | Extend the selection to the text's start with the app's own key |
 | `input select_down` | Extend the selection a line down with the app's own key |
@@ -184,11 +215,13 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `input select_up` | Extend the selection a line up with the app's own key |
 | `input select_word_left` | Extend the selection a word left with the app's own key |
 | `input select_word_right` | Extend the selection a word right with the app's own key |
-| `key arrow --direction=<left|down|up|right> [--shift]` | Press one arrow key; --shift holds Shift |
+| `input toggle_case` | Toggle the case of count characters under the cursor (~) |
+| `key arrow --direction=<left\|down\|up\|right> [--shift]` | Press one arrow key; --shift holds Shift |
 | `key function --key=<f1>` | Press a plain F1–F20 key |
 | `key send --keys=<hotkey>` | Send one keystroke to the focused app |
 | `key sequence --keys=<hotkey,hotkey,...>` | Send a short key sequence to the focused app |
 | `key system --key=<brightness_down>` | Press an Apple function-row key (media_play, brightness_down, …) |
+| `key type --text=<string>` | Insert literal text into the focused app via a transient pasteboard loan |
 | `launchpad hide` | Close the Apps view (Launchpad before macOS 26) |
 | `launchpad show` | Open the Apps view (Launchpad before macOS 26) |
 | `launchpad toggle` | Open or close the Apps view (Launchpad before macOS 26) |
@@ -199,39 +232,33 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `macro repeat [--count=<n>]` | Run the last NORMAL command again (.), --count times instead of its own count ({count}.) |
 | `macro stop` | Stop recording the macro |
 | `mappings show` | Open the mappings page for the focused app |
-| `mark jump --letter=<a-z|0-9>` | Bring back the app saved under a letter or digit |
-| `mark set --letter=<a-z|0-9>` | Save the focused app under one letter or digit |
 | `menu choose --file=<path> [--prompt=<label>]` | Pick a line of --file in the flashlight and answer with it; for scripts, like dmenu |
 | `menu press --path=<Menu,Item,...>` | Press a menu-bar item of the focused app by its titles, comma-separated |
-| `metrics record --name=<metric> --value=<number> [--kind=<gauge|counter|histogram>] [--unit=<unit>] [--attributes=<key=value,...>]` | Record a gauge, counter or histogram value into Flash's metrics |
+| `metrics record --name=<metric> --value=<number> [--kind=<gauge\|counter\|histogram>] [--unit=<unit>] [--attributes=<key=value,...>]` | Record a gauge, counter or histogram value into Flash's metrics |
 | `missioncontrol hide` | Close Mission Control |
 | `missioncontrol show` | Open Mission Control |
 | `missioncontrol toggle` | Open or close Mission Control |
 | `mode command [--input=<text>] [--restore-mode]` | Open the command line, optionally pre-filled with --input |
 | `mode flashlight [--query=<text>] [--restore-mode]` | Open the flashlight, optionally pre-filled with --query (a @type, a !bang or text) |
 | `mode hold [--secondary] [--middle]` | Grab what is under the pointer (HOLD), or drop it |
-| `mode insert` | Enter INSERT mode: keys go to the focused app |
+| `mode insert [--at=<after_cursor\|first_nonblank\|line_start\|line_end>] [--open=<below\|above>]` | Enter INSERT mode, optionally placing the caret or opening a line in engaged text |
 | `mode layer --name=<layer>` | Enter a layer: its own keys act until Escape or mode leave |
 | `mode leave` | Leave the current mode: INSERT, a layer, the command line or a popup |
 | `mode normal` | Enter NORMAL mode |
 | `mode terminal [--name=<popup>]` | Show and focus a popup; without --name, the terminal popup |
 | `mode visual [--line] [--reselect]` | Select from the cursor in the focused text (VISUAL); --line selects whole lines; again, leave it; --reselect selects the last VISUAL range again (gv) |
 | `monitors show` | Open the monitors page |
-| `mouse bigram [--secondary] [--double] [--middle] [--triple] [--move] [--gesture=<look_up|smart_zoom>] [--modifiers=<cmd+ctrl+alt+shift>]` | Type a visible character, then its hint, and click that glyph |
-| `mouse button --state=<down|up|toggle|release|cancel> [--secondary] [--middle] [--mode=<hold>]` | Press, release or toggle a mouse button at the pointer |
-| `mouse dock` | Label the Dock's items |
-| `mouse gesture --fingers=<2|3|4|5> --motion=<tap|double_tap|pinch|spread|rotate_left|rotate_right|swipe_left|swipe_right|swipe_up|swipe_down>` | Perform a trackpad gesture at the pointer |
-| `mouse grid [--secondary] [--double] [--middle] [--triple] [--move] [--drag] [--select] [--multi] [--gesture=<look_up|smart_zoom>] [--modifiers=<cmd+ctrl+alt+shift>] [--bisect] [--zoom-to-depth=<n>]` | Pick any screen position on a keyboard-shaped grid |
-| `mouse menubar` | Label the focused app's menus and the menu-bar status items |
-| `mouse notifications` | Label Notification Center's banners, alerts and buttons |
-| `mouse nudge --direction=<up|down|left|right> [--distance=<points>]` | Move the pointer, and a held drag, a few points |
+| `mouse button --state=<down\|up\|toggle\|release\|cancel> [--secondary] [--middle] [--mode=<hold>]` | Press, release or toggle a mouse button at the pointer |
+| `mouse gesture --fingers=<2\|3\|4\|5> --motion=<tap\|double_tap\|pinch\|spread\|rotate_left\|rotate_right\|swipe_left\|swipe_right\|swipe_up\|swipe_down>` | Perform a trackpad gesture at the pointer |
+| `mouse grid [--secondary] [--double] [--middle] [--triple] [--move] [--drag] [--select] [--multi] [--gesture=<look_up\|smart_zoom>] [--modifiers=<cmd+ctrl+alt+shift>] [--zoom-to-depth=<n>] [--window]` | Pick any screen position on a keyboard-shaped or bisect grid (--window scopes to focused window) |
+| `mouse move --x=<points> --y=<points>` | Move the pointer to absolute primary-display top-left coordinates |
+| `mouse nudge --direction=<up\|down\|left\|right> [--distance=<points>]` | Move the pointer, and a held drag, a few points |
 | `mouse pointer` | Move the pointer from the keyboard |
-| `mouse position --action=<save|unsave|clear|hints|next|previous> [--secondary] [--double] [--middle] [--triple] [--move] [--modifiers=<cmd+ctrl+alt+shift>]` | Save, label, cycle or forget saved pointer positions |
 | `mouse repeat` | Click again where Flash last clicked |
-| `mouse screens [--index=<n>] [--direction=<next|previous>] [--to=<center|last>] [--focus]` | Label each display by its number and move the pointer to the one you pick |
-| `mouse step [--direction=<up|down|left|right>] [--to=<next_word|previous_word|word_end|line_start|line_end>]` | Move the pointer one text line or character, or jump a word or line |
-| `mouse target [--secondary] [--double] [--middle] [--triple] [--move] [--drag] [--select] [--multi] [--adjust] [--search] [--path] [--sticky] [--copy-url] [--copy-text] [--gesture=<look_up|smart_zoom>] [--modifiers=<cmd+ctrl+alt+shift>] [--scope=<app|screen>] [--words]` | Label the focused window's targets and click the one you pick |
-| `mouse warp [--area=<window|screen>] [--edge=<center|top|bottom|left|right>]` | Move the pointer to an edge or the centre of the window or screen |
+| `mouse screens [--index=<n>] [--direction=<next\|previous>] [--to=<center\|last>] [--focus]` | Label each display by its number and move the pointer to the one you pick |
+| `mouse step [--direction=<up\|down\|left\|right>] [--to=<next_word\|previous_word\|word_end\|line_start\|line_end>]` | Move the pointer one text line or character, or jump a word or line |
+| `mouse target [--secondary] [--double] [--middle] [--triple] [--move] [--drag] [--select] [--multi] [--search] [--copy-url] [--copy-text] [--gesture=<look_up\|smart_zoom>] [--modifiers=<cmd+ctrl+alt+shift>] [--scope=<app\|screen\|system>] [--ocr]` | Label targets and click the one you pick (--scope=app\|screen\|system) |
+| `mouse text [--secondary] [--double] [--middle] [--triple] [--move] [--drag] [--select] [--gesture=<look_up\|smart_zoom>] [--modifiers=<cmd+ctrl+alt+shift>]` | Type a visible character, or Space for word starts, then its hint, and act on that text |
 | `move bottom` | Move to the end of the text, the last item where the app says, or the bottom |
 | `move down` | Move down: the caret in text, the selection in a list, else scroll |
 | `move half_page_down` | Move down by [mode] move_page_lines arrows, or scroll half a page |
@@ -250,12 +277,17 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `notify clear [--id=<id>]` | Remove Flash's notifications from Notification Center, or the one --id names |
 | `notify send [--title=<text>] [--subtitle=<text>] [--body=<text>] [--sound] [--url=<url>] [--command=<topic action [--arg=value ...]>] [--id=<id>]` | Post a macOS notification; a click can open --url or run --command |
 | `pane close` | Close the focused split pane |
+| `pane focus [--direction=<left\|right\|up\|down>]` | Focus the split pane in a direction |
 | `pane next` | Focus the next split pane |
 | `pane previous` | Focus the previous split pane |
 | `pane split_horizontal` | Split the focused pane top and bottom |
 | `pane split_vertical` | Split the focused pane side by side |
-| `plugins reload` | Stop and restart every loaded plugin |
+| `plugins disable --id=<plugin>` | Remove an official plugin id from [plugins] enabled in flash.toml |
+| `plugins enable --id=<plugin>` | Add an official plugin id to [plugins] enabled in flash.toml |
+| `plugins load --id=<plugin>` | Activate a loaded plugin process immediately |
+| `plugins reload [--id=<plugin>]` | Blue-green reload every loaded plugin, or only --id |
 | `plugins show` | Open the plugins page |
+| `plugins unload --id=<plugin>` | Unload a running plugin process back to idle without changing flash.toml |
 | `popup quit [--name=<popup>]` | Quit the focused or named popup's process; persistent popups restart |
 | `popup restart [--name=<popup>]` | Restart the focused or named popup's process |
 | `register paste [--register=<name>] [--after]` | Paste a register with the app's own paste; --after first steps past the character under the cursor, as vim's p |
@@ -280,10 +312,19 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `scroll target` | Pick the scroll area the scroll commands drive |
 | `scroll top` | Scroll to the top |
 | `scroll up` | Scroll up [mode] scroll_step_lines lines |
+| `selection change [--register=<name>]` | Delete VISUAL's selection into a register and enter INSERT (`c`, `s`) |
 | `selection copy [--register=<name>]` | Copy the selected text, ending HOLD or VISUAL |
+| `selection delete [--register=<name>]` | Delete VISUAL's selection into a register (`d`, `x`) |
+| `selection indent` | Indent VISUAL's selected lines (`>`) |
+| `selection join` | Join VISUAL's selected lines (`J`) |
+| `selection lowercase` | Lowercase VISUAL's selection (`u`) |
+| `selection object --kind=<word\|big_word\|double_quote\|single_quote\|backtick\|paren\|bracket\|brace\|angle\|tag\|sentence\|paragraph> [--around]` | Select a Vim text object inside VISUAL (`iw`, `aw`, `i"`, `a(`, `ip`, `is`, ...) |
+| `selection outdent` | Outdent VISUAL's selected lines (`<`) |
 | `selection paste [--register=<name>]` | Paste over the selected text, ending HOLD or VISUAL |
-| `selection swap_ends` | Move VISUAL's moving end to the other end of the selection (o) |
-| `startup run` | Run the [startup] commands again, in order, and list how each ended |
+| `selection replace [--char=<c>]` | Replace every character in VISUAL's selection with --char, or the next key typed (`r`) |
+| `selection swap_ends` | Move VISUAL's moving end to the other end of the selection (o, O) |
+| `selection toggle_case` | Toggle character case across VISUAL's selection (`~`) |
+| `selection uppercase` | Uppercase VISUAL's selection (`U`) |
 | `status clear --name=<source>` | Clear the value pushed into a [statusbar.sources] source |
 | `status refresh --name=<source>` | Run a [statusbar.sources] source's command now instead of at its interval |
 | `status set --name=<source> --value=<text>` | Push a value into a [statusbar.sources] source from a script or hook |
@@ -302,24 +343,17 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `tab reopen` | Reopen the last closed tab |
 | `tab select [--index=<n>]` | Select a tab by --index or the typed count |
 | `telemetry show` | Open the telemetry page |
-| `tile balance` | Give every tiled window of the focused workspace an equal share |
-| `tile flatten` | Put every tiled window of the focused workspace in one container |
-| `tile float` | Float the focused window, or tile it again |
-| `tile fullscreen` | Make the focused tiled window fill its workspace, or end it |
-| `tile join --direction=<left|right|up|down>` | Put the focused tiled window and its neighbor in a new container |
-| `tile layout --type=<tiles|accordion|horizontal|vertical|toggle>` | Set the focused window's container to tiles or accordion, horizontal or vertical |
-| `tile move --direction=<left|right|up|down>` | Move the focused tiled window in a direction in its workspace's tree |
-| `tile resize --dimension=<width|height|smart> --amount=<points>` | Grow or shrink the focused tiled window by points |
-| `tile swap --direction=<left|right|up|down>` | Swap the focused tiled window with its neighbor in a direction |
 | `updates check` | Check GitHub for a newer Flash and say what installing it means |
 | `updates install` | Download, verify and install the newest Flash, then restart it |
 | `url bookmark` | Bookmark the focused page |
-| `url copy` | Copy the focused page's URL |
+| `url copy [--format=<url\|markdown\|title>]` | Copy the focused page's URL, Markdown link, or window title |
 | `url edit` | Focus the focused browser's address bar |
+| `url root` | Navigate the focused browser tab to the site root |
+| `url up` | Navigate the focused browser tab up one URL path segment |
 | `window close` | Close the focused window |
 | `window close_all` | Close every window of the focused app, after asking |
-| `window focus --direction=<left|right|up|down|next|previous|behind>` | Focus the nearest window in a direction, or cycle the stack |
-| `window fullscreen [--state=<on|off|toggle>]` | Toggle, enter or leave native full screen |
+| `window focus --direction=<left\|right\|up\|down\|next\|previous\|behind>` | Focus the nearest window in a direction, or cycle the stack |
+| `window fullscreen [--state=<on\|off\|toggle>]` | Toggle, enter or leave native full screen |
 | `window last` | Focus the window you were in before this one |
 | `window minimize` | Minimize the focused window |
 | `window move [--position=<slot>] [--x=<percent>] [--y=<percent>] [--width=<percent>] [--height=<percent>] [--screen=<n>]` | Tile, resize or move the focused window |
@@ -327,49 +361,57 @@ selector matches; see [source commands](normal-mode.md#source-commands).
 | `window next` | Focus the focused app's next window |
 | `window previous` | Focus the focused app's previous window |
 | `window restore` | Restore the most recently minimized window |
-| `window switch` | Pick any window, most recently used first; again to move down the list |
+| `window switch [--app=<all\|current>] [--screen=<all\|current>] [--sort=<mru\|title\|app>]` | Pick any window, most recently used first; filter with --app/--screen or sort with --sort |
+| `window undo` | Restore the focused window's previous frame from before the last window move |
 | `window zoom` | Zoom the focused window to fit its content, or back |
-| `workspace back_and_forth` | Show the workspace focused before this one |
-| `workspace list` | List the workspaces, their windows and displays, the focused one marked |
-| `workspace move_to_monitor --direction=<next|previous>` | Show the focused workspace on the next or previous display |
-| `workspace move_window --name=<workspace>` | Move the focused window to a workspace |
-| `workspace next` | Show the next workspace on the focused display |
-| `workspace previous` | Show the previous workspace on the focused display |
-| `workspace switch --name=<workspace>` | Show a workspace and focus it; created on demand |
 
 ### Bundled plugin commands
 
 The commands the bundled plugins add, each with the arguments its plugin
 declares: Flash holds a mapping, the command line and the CLI to them as it
-holds the commands above to theirs. A plugin in `[plugins] disabled` takes
+holds the commands above to theirs. A plugin omitted from `[plugins] enabled` takes
 its commands with it.
 
 | Plugin command | Plugin | What it does |
 | --- | --- | --- |
+| `antigravity refresh` | `antigravity` | Refresh Antigravity quota now |
+| `antigravity usage` | `antigravity` | Show Antigravity quota remaining |
 | `appearance toggle` | `system` | Switch between light and dark appearance |
-| `audio input [--device=<device>]` | `media` | List the audio inputs, or select one with --device |
-| `audio output [--device=<device>]` | `media` | List the audio outputs, or select one with --device |
+| `audio input [--device=<device>] [--next] [--previous]` | `media` | List the audio inputs, select one with --device, or cycle with --next/--previous |
+| `audio output [--device=<device>] [--next] [--previous]` | `media` | List the audio outputs, select one with --device, or cycle with --next/--previous |
+| `caffeinate extend --minutes=<n>` | `caffeinate` | Add --minutes to an active timed hold, or start a new hold if off |
 | `caffeinate off` | `caffeinate` | Let the Mac sleep again |
 | `caffeinate on [--minutes=<n>]` | `caffeinate` | Keep the Mac awake, for --minutes or until caffeinate off |
 | `caffeinate status` | `caffeinate` | Show whether the Mac is kept awake |
 | `caffeinate toggle [--minutes=<n>]` | `caffeinate` | Keep the Mac awake, for --minutes or until toggled again, or let it sleep again |
 | `calendar join` | `calendar` | Open the meeting link of the next or current calendar event |
 | `calendar next` | `calendar` | Show the next calendar event |
+| `claude refresh` | `claude` | Refresh Claude weekly quota now |
+| `claude usage` | `claude` | Show Claude weekly quota remaining |
+| `codex refresh` | `codex` | Refresh Codex weekly quota now |
+| `codex usage` | `codex` | Show Codex weekly quota remaining |
 | `contacts open` | `contacts` | Open Contacts |
 | `contacts refresh` | `contacts` | Relist your contacts in @contacts now |
 | `display sleep` | `system` | Turn the displays off |
+| `grok refresh` | `grok` | Refresh Grok weekly quota now |
+| `grok usage` | `grok` | Show Grok weekly quota remaining |
+| `mark jump --letter=<letter>` | `marks` | Bring back the window location saved under a letter or digit |
+| `mark set --letter=<letter>` | `marks` | Save the focused window location under one letter or digit |
 | `media status` | `media` | Show what the media apps are playing and the volume |
 | `notes open` | `notes` | Open Notes |
 | `notes refresh` | `notes` | Relist your notes in @notes now |
 | `process kill --pid=<n>` | `processes` | Terminate one process, after asking |
 | `reminders open` | `reminders` | Open Reminders |
 | `reminders refresh` | `reminders` | Relist your open reminders in @reminders now |
+| `scratchpad toggle --app=<app> [--width=<width>] [--height=<height>]` | `scratchpad` | Toggle a floating drop-down app window centered on the active screen |
 | `screen lock` | `system` | Lock the screen |
 | `screensaver start` | `system` | Start the screen saver |
-| `screenshot screen` | `screenshot` | Copy a capture of every display to the clipboard |
-| `screenshot window` | `screenshot` | Copy a capture of the focused window to the clipboard |
+| `screenshot region [--delay=<n>] [--cursor] [--sound]` | `screenshot` | Interactively select a region and copy it to the clipboard |
+| `screenshot screen [--delay=<n>] [--cursor] [--sound]` | `screenshot` | Copy a capture of every display to the clipboard |
+| `screenshot window [--delay=<n>] [--cursor] [--shadow] [--sound]` | `screenshot` | Copy a capture of the focused window to the clipboard |
 | `shortcuts open` | `shortcuts` | Open Shortcuts.app |
 | `shortcuts refresh` | `shortcuts` | Refresh the cached shortcut list |
+| `startup run` | `startup` | Run the [startup] commands again, in order, and list how each ended |
 | `sysinfo cpu` | `sysinfo` | Show the latest CPU and GPU snapshot |
 | `sysinfo disks` | `sysinfo` | Show current disk capacity and activity |
 | `sysinfo memory` | `sysinfo` | Show the latest memory snapshot |
@@ -380,31 +422,50 @@ its commands with it.
 | `system restart` | `system` | Restart the Mac, after asking |
 | `system shutdown` | `system` | Shut the Mac down, after asking |
 | `system sleep` | `system` | Sleep the Mac |
-| `tmux session <name>` | `terminals` | Switch the active tmux client to a session by name and raise its terminal. |
-| `tmux window <target>` | `terminals` | Switch the active tmux client to a session:window target and raise its terminal. |
+| `tile balance` | `tiling` | Give every tiled window of the focused workspace an equal share |
+| `tile flatten` | `tiling` | Put every tiled window of the focused workspace in one container |
+| `tile float` | `tiling` | Float the focused window, or tile it again |
+| `tile fullscreen` | `tiling` | Make the focused tiled window fill its workspace, or end it |
+| `tile join --direction=<left\|right\|up\|down>` | `tiling` | Put the focused tiled window and its neighbor in a new container |
+| `tile layout --type=<tiles\|accordion\|horizontal\|vertical\|toggle>` | `tiling` | Set the focused window's container to tiles or accordion, horizontal or vertical |
+| `tile move --direction=<left\|right\|up\|down>` | `tiling` | Move the focused tiled window in a direction in its workspace's tree |
+| `tile resize --dimension=<width\|height\|smart> --amount=<n>` | `tiling` | Grow or shrink the focused tiled window by points |
+| `tile swap --direction=<left\|right\|up\|down>` | `tiling` | Swap the focused tiled window with its neighbor in a direction |
+| `tmux session <name>` | `tmux` | Switch the active tmux client to a session by name and raise its terminal. |
+| `tmux window <target>` | `tmux` | Switch the active tmux client to a session:window target and raise its terminal. |
 | `trash empty` | `system` | Empty the Trash, after asking |
 | `volume down` | `media` | Lower the output volume one step |
 | `volume mute` | `media` | Mute or unmute the output |
+| `volume set --percent=<n>` | `media` | Set output volume to the nearest native 1/16 step for --percent (0-100) |
 | `volume up` | `media` | Raise the output volume one step |
+| `workspace back_and_forth` | `tiling` | Show the workspace focused before this one |
+| `workspace list` | `tiling` | List the workspaces, their windows and displays, the focused one marked |
+| `workspace move_to_monitor --direction=<next\|previous>` | `tiling` | Show the focused workspace on the next or previous display |
+| `workspace move_window --name=<name>` | `tiling` | Move the focused window to a workspace |
+| `workspace next` | `tiling` | Show the next workspace on the focused display |
+| `workspace previous` | `tiling` | Show the previous workspace on the focused display |
+| `workspace switch --name=<name>` | `tiling` | Show a workspace and focus it; created on demand |
 
 ## Command-line abbreviations
 
-In the command line, each word may be cut to any prefix that is unambiguous
-at its position among the commands available right now: Flash's topics and
-the loaded plugins' commands, then that topic's actions or that command's
-subcommands. `:ta nex` is `tab next`, `:mou g` is `mouse grid` and
-`:screensh w` is `screenshot window`. An exact word wins over a longer one
-it prefixes, so `:tab new` is `tab new` even though `next` shares two letters.
-Flags are never abbreviated: `--direction=left` is typed in full. An
-ambiguous prefix runs nothing — `:ta n` could be `tab new` or `tab next`,
-`:scr` could be `screen`, `screensaver`, `screenshot` or `scroll` — and the
-completion list shows the candidates with no row highlighted; an unknown
-word runs nothing either. The list highlights exactly what Enter would run,
-so a row the arrows move to is what Enter runs instead. A topic runs bare
-the one of its actions that just shows something: `:mappings`, `:logs`
-(`logs show`, never `logs write`), `:about`, `flash logs`. One whose actions
-all change something (`display sleep`, `screen lock`, `trash empty`) runs
-nothing alone: type the action.
+In the command line, each word may be cut to any prefix that is unambiguous at
+its position among the commands available right now: Flash's topics and the
+loaded plugins' commands, then that topic's actions or that command's
+subcommands. `:ta nex` is `tab next`, `:mou g` is `mouse grid` and `:screensh w`
+is `screenshot window`.
+
+An exact word wins over a longer one it prefixes, so `:tab new` is `tab new`
+even though `next` shares two letters. Flags are never abbreviated:
+`--direction=left` is typed in full. An ambiguous prefix runs nothing — `:ta n`
+could be `tab new` or `tab next`, `:scr` could be `screen`, `screensaver`,
+`screenshot` or `scroll` — and the completion list shows the candidates with no
+row highlighted; an unknown word runs nothing either.
+
+The list highlights exactly what Enter would run, so a row the arrows move to is
+what Enter runs instead. A topic runs bare the one of its actions that just
+shows something: `:mappings`, `:logs` (`logs show`, never `logs write`),
+`:about`, `flash logs`. One whose actions all change something (`display sleep`,
+`screen lock`, `trash empty`) runs nothing alone: type the action.
 
 Abbreviations belong to what is typed: the command line and the `flash`
 CLI. A config file and a mapping (`["flash", "ta", "nex"]`) reject them,
@@ -414,21 +475,23 @@ spell its commands in full.
 
 ## Vim command-line aliases
 
-Vim's ex commands are Flash commands under their vim names, typed at any
-length from the bracketed minimum to the full name (`:q`, `:qu`, `:qui`,
-`:quit`), case-sensitively (`:tabN` is not `:tabn`). An alias wins over a
-prefix of a topic (`:h` is help, not `hints` or `history`), and an exact
-Flash command wins over an alias that shares its first word (`:help show`).
+Vim's ex commands are Flash commands under their vim names, typed at any length
+from the bracketed minimum to the full name (`:q`, `:qu`, `:qui`, `:quit`),
+case-sensitively (`:tabN` is not `:tabn`). An alias wins over a prefix of a
+topic (`:h` is help, not `hints` or `history`), and an exact Flash command wins
+over an alias that shares its first word (`:help show`).
+
 Aliases take no further words, except where the table shows them:
 `:h[elp] <topic>`, whose word is the help topic, itself completed by unique
 prefix among the documentation's pages and the plugins' guides; a register
-(`:y a`); a tab position (`:tabn 3`, `:b 3`) or offset (`:tabm +1`); a
-`ctrl+w` window key (`:winc l`); or the keys of a NORMAL mapping
-(`:norm 3gt`). `!` is read where vim reads it: `:qa!` and `:wqa!`
-force-quit, `:e!` reverts the document to its last saved version (the
-app's, after Flash asks), while `:q!`, `:w!` and `:wq!` run as without it,
-since Flash holds no unsaved changes to discard. Aliases appear in completion with what
-they run, and in the [command catalog](/commands).
+(`:y a`); a tab position (`:tabn 3`, `:b 3`) or offset (`:tabm +1`); a `ctrl+w`
+window key (`:winc l`); or the keys of a NORMAL mapping (`:norm 3gt`).
+
+`!` is read where vim reads it: `:qa!` and `:wqa!` force-quit, `:e!` reverts the
+document to its last saved version (the app's, after Flash asks), while `:q!`,
+`:w!` and `:wq!` run as without it, since Flash holds no unsaved changes to
+discard. Aliases appear in completion with what they run, and in the
+[command catalog](/commands).
 
 | Alias | Runs |
 | --- | --- |
@@ -478,23 +541,26 @@ they run, and in the [command catalog](/commands).
 | `{N}`, `$` | `cursor line --index=N` / `cursor last_line`: line N, the last line, of the field you engaged (`:42`, `:$`; `:0` is line 1) |
 | `!{cmd}` | the shell command, its output shown |
 
-The table is `commandLineSpecs` in `Sources/flash/App/NormalMode/CommandLineSpec.swift`;
-a test keeps every name clear of Flash's topics, the bundled plugins'
-commands and every other alias. An alias still wins over a topic it
-prefixes: `:p` and `:pr` print, as vim's `:p[rint]`, so `process` is
-`:proc` or longer. Two names are a command word's too: `h[elp]`, which runs
-`help show` with its words as the topic, and Vim's `di[splay]`, the
-registers, which leaves the words after it to the `system` plugin's
-`display` command. Beside
-them, the grammar keeps one word of its own: `doctor` is `resident doctor`.
-A topic alone runs the one of its actions that only shows a page or a
-surface (`:logs` is `logs show`, never `logs write`; `:commands` is
-`commands show`) or is a query; an action that
-changes anything never runs implied, and a plugin's command word alone
-waits for its subcommand, so `:screen` runs nothing where `screen lock`
-would lock the screen, and `:display` is the registers, never
-`display sleep`. A topic with one action still takes its arguments right
-away (`:metrics --name=… --value=…`).
+The table is `commandLineSpecs` in
+`Sources/flash/App/NormalMode/CommandLineSpec.swift`; a test keeps every name
+clear of Flash's topics, the bundled plugins' commands and every other alias. An
+alias still wins over a topic it prefixes: `:p` and `:pr` print, as vim's
+`:p[rint]`, so `process` is `:proc` or longer.
+
+Two names are a command word's too: `h[elp]`, which runs `help show` with its
+words as the topic, and Vim's `di[splay]`, the registers, which leaves the words
+after it to the `system` plugin's `display` command. Beside them, the grammar
+keeps one word of its own: `doctor` is `resident doctor`.
+
+A topic alone runs the one of its actions that only shows a page or a surface
+(`:logs` is `logs show`, never `logs write`; `:commands` is `commands show`) or
+is a query; an action that changes anything never runs implied, and a plugin's
+command word alone waits for its subcommand, so `:screen` runs nothing where
+`screen lock` would lock the screen, and `:display` is the registers, never
+`display sleep`.
+
+A topic with one action still takes its arguments right away
+(`:metrics --name=… --value=…`).
 
 ### `:normal` and `:!`
 
@@ -537,32 +603,23 @@ flash mouse grid --drag                      # drag between two grid positions
 flash mouse target --select                  # click a start point, shift-click an end point
 flash mouse grid --select                    # select text between two grid positions
 flash mouse target --multi                   # a click chain (NORMAL's alt+f): rediscovered after each click; Escape ends
-flash mouse target --sticky                  # click several targets, the same labels stay up; Escape ends
-flash mouse target --path                    # pick two targets, click every one between them in reading order
 flash mouse target --copy-url                # label only links, copy the one you pick (Vimium's yf)
 flash mouse target --copy-text               # label only what has text, copy the one you pick
-flash mouse target --words                   # a label on every visible word, landing on its leading edge
-flash mouse target --words --select          # highlight the text between two words
 flash mouse repeat                           # re-click the last committed point
-flash mouse target --adjust                  # refine the click point before committing
 flash mouse target --search                  # type visible text to pick the target (seek & click)
 flash mouse target --gesture=look_up         # Look Up the word at the target (smart_zoom: two-finger double tap there)
-flash mouse bigram                           # type a visible character (v/V and 3/# match) in the window or status bar, then its hint bigram
-flash mouse bigram --secondary               # right-click that letter
-flash mouse bigram --double                  # double-click that letter
-flash mouse bigram --move                    # move the pointer onto that letter
+flash mouse text                             # type a visible character (or Space for word starts), then its hint
+flash mouse text --secondary                 # right-click that text
+flash mouse text --double                    # double-click that text
+flash mouse text --move                      # move the pointer onto that text
+flash mouse text --select                    # highlight text between two picks
 flash mouse target --scope=screen            # hints across every app on the screen
-flash mouse dock                             # hint the Dock's items
-flash mouse menubar                          # hint the focused app's menu titles and the status items
-flash mouse notifications                    # hint Notification Center's banners, alerts and buttons
+flash mouse target --scope=system            # hints across the Dock, menu bar and Notification Center
 flash mouse pointer                          # freestyle cursor control (layout hjkl, m/,/. click, v drag)
 flash mouse screens                          # each display shows its number; the pointer lands on the one you type
 flash mouse screens --index=2 --focus        # display 2 at once (1 is the leftmost), focusing its frontmost window
 flash mouse screens --direction=next --to=last # the next display, back where the pointer left it
-flash mouse warp --area=window --edge=center # jump the pointer to a window or screen edge or centre
 flash mouse step --direction=down            # move the pointer one text line (up, down) or character (left, right)
-flash mouse position --action=save           # remember the pointer position (hints, next, previous, unsave, clear)
-flash mouse position --action=hints --move   # label the saved positions and move to the one you pick
 flash mode hold                              # grab what is under the pointer, or drop it (HOLD; --secondary, --middle)
 flash mouse button --state=toggle --mode=hold # the same hold, spelled out
 flash mouse button --state=release           # drop a drag, or end a selection, where the pointer is
@@ -574,8 +631,7 @@ flash mouse gesture --fingers=3 --motion=swipe_up # a trackpad gesture: tap, dou
 flash app look_up                            # the focused app's Look Up on the word under the pointer
 flash scroll target                          # pick which scroll area the scroll keys drive
 # In the flashlight, "@menus print" finds and runs the frontmost app's menu items.
-flash mouse grid                             # target any screen position (keyboard-shaped grid)
-flash mouse grid --bisect                    # half at the layout's hjkl columns, quarter at y/u and b/n
+flash mouse grid                             # target any screen position (grid or bisect via [hints] grid_style)
 flash mouse grid --zoom-to-depth=2           # start two steps deep under the pointer
 flash mode insert                            # vim's i: type at the cursor; it takes no argument
 flash mode visual --line                     # vim's V in the focused text: select the cursor's line (VISUAL)
@@ -618,7 +674,7 @@ flash launchpad toggle                       # the Apps view on macOS 26, Launch
 flash notificationcenter show                # open Notification Center (controlcenter show opens Control Center)
 flash system restart                         # asks first; y restarts (system shutdown, system logout, trash empty too)
 flash process kill --pid=4242                # asks, then sends SIGTERM to one process (the processes plugin)
-flash caffeinate toggle                      # keep the Mac awake, or let it sleep; #{flash.plugin.caffeinate.state} is on meanwhile
+flash caffeinate toggle                      # keep the Mac awake, or let it sleep; #{flash.caffeinate.state} is on meanwhile
 flash caffeinate on --minutes=30             # keep the Mac awake for 30 minutes (caffeinate off ends it early)
 flash notes refresh                          # relist @notes now (reminders refresh, contacts refresh; the notes, reminders and contacts plugins)
 flash contacts open                          # open Contacts (notes open, reminders open)
@@ -646,26 +702,39 @@ flash resident quit                          # stop the resident app
 
 ## Status, doctor, config, events and shell queries
 
-Seven queries report instead of act. They run from a terminal or the command
-line (`:resident status` shows the same text in the pager), they are not
-commands a mapping can run, and their topics (`resident`, `config`,
-`events`, `cli`) are Flash's, so no plugin command can take them. `flash config check` reads the
-file the CLI's environment and directory name and needs no resident;
-`:config check` checks the resident's file. `flash config schema` prints
-`flash.toml`'s JSON Schema for this version, also without a resident, for
-editors that validate and complete TOML ([configuration](configuration.md#editor-support)).
+Nine queries report instead of act. They run from a terminal or the command line
+(`:resident status` shows the same text in the pager), they are not commands a
+mapping can run, and their topics (`resident`, `plugins`, `config`, `events`,
+`cli`) are Flash's, so no plugin command can take them.
+
+`flash plugins audit` evaluates every bundled plugin's zero-TCC `detect`
+predicate against installed apps and CLIs without needing a running resident,
+and `--write` commits the recommended flat `[plugins] enabled = [...]` list into
+`flash.toml`; `flash plugins status` reports every loaded plugin's live state,
+activation, demand reasons, active modules, PID and memory from the resident.
+
+`flash config check` reads the file the CLI's environment and directory name and
+needs no resident; `:config check` checks the resident's file.
+`flash config schema` prints `flash.toml`'s JSON Schema for this version, also
+without a resident, for editors that validate and complete TOML
+([configuration](configuration.md#editor-support)).
+
 `flash cli completion --shell=zsh` (or `bash`, `fish`) and `flash cli manpage`
 print the completion script and the `flash(1)` man page, generated from the
-command table and the bundled plugins' manifests, so they list exactly what
-this version resolves, a plugin command's declared arguments included
-(`flash process kill --pid=`). A third-party plugin's commands depend on
-what is installed and are not in them.
+command table and the bundled plugins' manifests, so they list exactly what this
+version resolves, a plugin command's declared arguments included
+(`flash process kill --pid=`). A third-party plugin's commands depend on what is
+installed and are not in them.
 
 ```bash
 flash resident status        # mode, key capture, input source, config, plugins, hint timings
 flash resident status --json # the same as versioned JSON
 flash resident doctor        # check permissions, capture, config, hotkeys, plugins
 flash resident doctor --json
+flash plugins audit          # detect installed apps/CLIs against bundled plugin detect rules
+flash plugins audit --write  # commit recommended [plugins] enabled = [...] to flash.toml
+flash plugins status         # live plugin state, demand reasons, active modules, pid and RSS
+flash plugins status --json
 flash config check           # validate the active config file, offline
 flash config check --file=~/dotfiles/flash.toml
 flash config schema > ~/.config/flash/flash.schema.json
@@ -676,15 +745,16 @@ flash events watch --name='core:mode.changed,core:hints.*'
 flash events watch --name=core:config.changed --count=1   # wait for the next reload
 ```
 
-`flash events watch` prints host events as they happen, one `event` JSON
-object per line, flushed as each arrives: mode changes, the focused app and
-window, configuration reloads, hint sessions shown, committed and cancelled,
-monitors rising into warning or error, tiling workspaces, sleep, displays,
-USB and the clock ([events](ipc-protocol.md#events)). `--name` takes event
-names or globs, comma-separated (the default is `core:*`); `--count` exits 0
-after that many. It runs until Flash quits (exit 1) or its reader goes away
-(`| head -1`, exit 0); a reader that falls far behind is disconnected with a
-message. It needs a terminal: the command line refuses it.
+`flash events watch` prints host events as they happen, one `event` JSON object
+per line, flushed as each arrives: mode changes, the focused app and window,
+configuration reloads, hint sessions shown, committed and cancelled, monitors
+rising into warning or error, tiling workspaces, sleep, displays, USB and the
+clock ([events](ipc-protocol.md#events)).
+
+`--name` takes event names or globs, comma-separated (the default is `core:*`);
+`--count` exits 0 after that many. It runs until Flash quits (exit 1) or its
+reader goes away (`| head -1`, exit 0); a reader that falls far behind is
+disconnected with a message. It needs a terminal: the command line refuses it.
 
 The Homebrew cask installs the completions for zsh, bash and fish and the
 man page (`man flash`). Without it, load the completions from your shell's
@@ -733,19 +803,22 @@ happens. `chord_routing`, `flash_active`, `frontmost_app`, `held_modifiers`
 and `global_chords` together say whether Flash took the chord, sent it
 elsewhere, or never saw it.
 
-`flash resident doctor` (or `flash doctor`, `:doctor`) prints one line per check:
-Accessibility, the keyboard tap, secure input (and which app holds it; a stuck
-hold is released automatically, a focused password field is not), the
-app's code signature (an ad-hoc signature can lose the Accessibility grant on
-update), other Flash residents, config diagnostics, hotkeys another app
-registered first, plugin health, hint and grid keys the current keyboard layout
-cannot type, each macOS grant a loaded plugin declares (Screen Recording for
-`screenshot`), and, once
-hints have been asked for, how recent activations went (`hint_activations`: a
-warning names each app with at least 5 recent activations of which a fifth or
-more showed no hints, or whose p95 exceeds 500 ms), and terminal popups whose
-command is not on the login `PATH` (`popup_commands`, a warning naming each
-popup). It exits 1 when a check fails; warnings do not change the exit code.
+`flash resident doctor` (or `flash doctor`, `:doctor`) prints one line per
+check: Accessibility, the keyboard tap, secure input (which app holds it; a
+stuck hold is released automatically, a focused password field is not), the
+app's code signature (an ad-hoc signature can lose Accessibility on update),
+and other Flash residents.
+
+It also checks config diagnostics, hotkeys another app registered first, plugin
+health, hint and grid keys the current keyboard layout cannot type, and each
+macOS grant a loaded plugin declares (Screen Recording for `screenshot`).
+
+Once hints have been asked for, `hint_activations` warns on any app with at
+least 5 recent activations where a fifth or more showed no hints or whose p95
+exceeds 500 ms. `popup_commands` warns on terminal popups whose command is not
+on the login `PATH`.
+
+It exits 1 when a check fails; warnings do not change the exit code.
 
 `flash config check` does not contact the resident. It loads the bundled
 defaults and the file (`--file`, else the path Flash would load) exactly as the
@@ -753,62 +826,72 @@ resident does, prints each problem as `path:line:col: message`, and exits 1
 when there is any, or 2 when the file cannot be read. Environment overrides are
 not applied.
 
-`mouse button --state=down|up|toggle|release|cancel [--mode=hold]`
-starts a drag or text selection by holding a button where the pointer is, the primary one
-unless `--secondary` or `--middle` says otherwise. `mode hold
-[--secondary|--middle]` is the drag toggle by name: it grabs, or drops when
-that button is already held; ⌘⌃H is the default toggle. `release` lets go of
-whichever button is held, dropping a drag or ending a selection; `cancel`
-first drags back to where the button went down. `mouse nudge
---direction=up|down|left|right [--distance=<points>]` moves the pointer,
-16 points by default, dragging in HOLD.
-While it is held, every pointer move Flash makes is a drag of that button:
-`mouse target --move` (`mf`), `mouse grid --move` (`mF`), `mouse pointer`
-movement and grid cursor-follow. So a keyboard drag in any app is `down`, a
-move to the drop point, then `up`. One button is held at a time: pressing
-another releases the first, and `up` for a button that is not held does
-nothing. Cancelling a Flash overlay (Escape, or any other key that cancels
-hints, the grid, `mouse pointer` or the command line), `mode leave` and
-quitting Flash release it, and so does a committed click, drag or selection,
-which presses buttons of its own.
-`mouse pointer`'s `v` toggles the same hold.
+`mouse button --state=down|up|toggle|release|cancel [--mode=hold]` starts a drag
+or text selection by holding a button where the pointer is, the primary one
+unless `--secondary` or `--middle` says otherwise.
+`mode hold [--secondary|--middle]` is the drag toggle by name: it grabs, or
+drops when that button is already held; ⌘⌃H is the default toggle.
+
+`release` lets go of whichever button is held, dropping a drag or ending a
+selection; `cancel` first drags back to where the button went down.
+`mouse nudge --direction=up|down|left|right [--distance=<points>]` moves the
+pointer, 16 points by default, dragging in HOLD. While it is held, every pointer
+move Flash makes is a drag of that button: `mouse target --move` (`mf`),
+`mouse grid --move` (`mF`), `mouse pointer` movement and grid cursor-follow.
+
+So a keyboard drag in any app is `down`, a move to the drop point, then `up`.
+One button is held at a time: pressing another releases the first, and `up` for
+a button that is not held does nothing.
+
+Cancelling a Flash overlay (Escape, or any other key that cancels hints, the
+grid, `mouse pointer` or the command line), `mode leave` and quitting Flash
+release it, and so does a committed click, drag or selection, which presses
+buttons of its own. `mouse pointer`'s `v` toggles the same hold.
 
 `mouse target --scope=screen` also hints Picture in Picture players and the
-Stage Manager strip on that screen. Flash picks them from WindowServer
-geometry: every window of the system player (`com.apple.PIPAgent`), an app's
-player-sized window at the floating level (a browser's own player), and the
-thumbnail-sized windows of Stage Manager (`com.apple.WindowManager`). It then
-walks each one through Accessibility by its frame. The Accessibility shapes of
-these surfaces vary across macOS versions and have not been verified on every
-release, so a player or strip that exposes nothing pressable stays silent.
+Stage Manager strip on that screen. Flash picks them from WindowServer geometry:
+every window of the system player (`com.apple.PIPAgent`), an app's player-sized
+window at the floating level (a browser's own player), and the thumbnail-sized
+windows of Stage Manager (`com.apple.WindowManager`).
 
-`mouse grid` takes the click flags of `mouse target` except `--adjust`,
-`--search`, `--path`, `--sticky`, `--copy-url` and `--copy-text`, plus `--bisect` and `--zoom-to-depth=N`
-(N ≥ 1), which combine with every click flag.
+It then walks each one through Accessibility by its frame. The Accessibility
+shapes of these surfaces vary across macOS versions and have not been verified
+on every release, so a player or strip that exposes nothing pressable stays
+silent.
 
-`mouse target --path` picks two labels and clicks every target between them,
-in reading order from the first pick to the second; `--sticky` keeps the same
-labels up after each click with no new walk, where `--multi` discovers the
-targets again, after each click and whenever the app reports a change before
-the next pick. A chain ends on a Control-click or a click into the menu bar
-(its menu keeps the keyboard), or another app coming forward; a click into
-an input keeps it going, as no click enters INSERT. `--multi` and `--sticky`
-take neither `--secondary` nor a `ctrl` modifier, since that click's menu
-would end the chain at once ([click several targets](hints.md#click-several-targets)).
-While Mission Control or App Exposé is up, every `mouse target` shape labels
-its window thumbnails, desktops and add-desktop button instead of the
-focused window ([Mission Control](hints.md#mission-control)). `--words` labels the visible words of the focused window's
-text instead of its controls; it takes the click flags, `--move`, `--drag` and
-`--select`, and the click lands on the word's leading edge. `--copy-url`
-(Vimium's `yf`) labels only the targets that carry a URL, links mostly, and
-copies the one you pick instead of clicking it; `--copy-text` labels the
-targets with text (the label hint search matches) and copies that text. Each
-takes no other flag, and nothing to copy stays silent. While labels are
-up, `Tab` restarts the same click on the grid and `Shift-Tab` widens it to
-every app on the screen (and back); `Backspace` with nothing typed returns to
-the surface the session came from.
+`mouse grid` takes the click flags of `mouse target` except `--search`,
+`--copy-url` and `--copy-text`, plus `--zoom-to-depth=N` (N ≥ 1), which
+combines with every click flag. `[hints] grid_style` chooses between `"grid"`
+and `"bisect"`.
 
-`mouse target`, `mouse bigram` and `mouse grid` take
+`mouse target --multi` discovers targets again after each click and whenever the
+app reports a change before the next pick. A chain ends on a Control-click or a
+click into the menu bar (its menu keeps the keyboard), or another app coming
+forward; a click into an input keeps a `--multi` chain going, because click
+chains preserve NORMAL and never trigger automatic INSERT.
+
+`--multi` takes neither `--secondary` nor a `ctrl` modifier, since that click's
+menu would end the chain at once
+([click several targets](hints.md#click-several-targets)). While Mission Control
+or App Exposé is up, every `mouse target` shape labels its window thumbnails,
+desktops and add-desktop button instead of the focused window
+([Mission Control](hints.md#mission-control)).
+
+`mouse text` labels visible text in the focused window: type a character for an
+instant bigram jump, or press Space on an empty query to label word starts
+directly; it takes the click flags, `--move`, `--drag` and `--select`.
+
+`--copy-url` (Vimium's `yf`) labels only the targets that carry a URL, links
+mostly, and copies the one you pick instead of clicking it; `--copy-text` labels
+the targets with text (the label hint search matches) and copies that text. Each
+takes no other flag, and nothing to copy stays silent.
+
+While labels are up, `Tab` restarts the same click on the grid and `Shift-Tab`
+cycles scope across `app → screen → system → app` (`--scope=system` combines the
+Dock, menu bar and Notification Center); `Backspace` with nothing typed returns
+to the surface the session came from.
+
+`mouse target`, `mouse text` and `mouse grid` take
 `--gesture=look_up|smart_zoom` alone: the pointer lands on the pick as with
 `--move`, then Flash runs that trackpad gesture there. In NORMAL a count
 before a mouse finisher is a finger count, as on a trackpad: `2f` (or `2F`,
@@ -837,42 +920,43 @@ Mission Control, App Exposé, Launchpad and show desktop toggle as
 A combination macOS gives no meaning to, such as a three-finger pinch, is a
 config error.
 
-`mouse screens` is monitor select: every display shows its number at its
-centre, and typing one moves the pointer there; NORMAL's `gm` runs it with
-`--focus`. See [pick a display](mouse-grid.md#pick-a-display). `mouse warp` moves the pointer to the centre or a side of the
-focused window (`--area=window`, the default) or of its display
-(`--area=screen`), a few points inside the edge. `mouse step` moves it one
-text line up or down, in its column, or one character left or right,
-measured from the glyph Accessibility reports under it; off text it moves a
-fixed line height or column. `mouse step --to=next_word|previous_word|word_end|line_start|line_end`
-jumps as Vim's `w`, `b`, `e`, `0` and `$` do. HOLD binds them to those keys.
-`selection copy|paste` ends HOLD or [VISUAL](visual-mode.md) and copies
-the selected text or pastes over it; neither enters INSERT. There is no
-cut, delete or change: Flash never edits text
-([what Flash does not do with text](vim.md#what-flash-does-not-do-with-text)).
-`selection swap_ends` is VISUAL's `o`, which
-moves the selection's other end; in HOLD it does nothing. `mouse position` keeps a
-bounded list of saved pointer positions, per app with `[hints]
-position_history_scope = "app"`: `save`, `unsave` the one under the pointer,
-`clear`, `next` and `previous` cycle from the one the pointer is on, and
-`hints` labels them, taking the click flags and `--move`. The screen splits like the left half of the keyboard; see
+`mouse screens` is monitor select: every display shows its number at its centre,
+and typing one moves the pointer there; NORMAL's `gm` runs it with `--focus`.
+See [pick a display](mouse-grid.md#pick-a-display). `mouse step` moves it one
+text line up or down, in its column, or one character left or right, measured
+from the glyph Accessibility reports under it; off text it moves a fixed line
+height or column.
+
+`mouse step --to=next_word|previous_word|word_end|line_start|line_end` jumps as
+Vim's `w`, `b`, `e`, `0` and `$` do. HOLD binds them to those keys.
+`selection copy|paste` ends HOLD or [VISUAL](visual-mode.md) and copies the
+selected text or pastes over it; `selection delete`, `selection change`
+(entering INSERT), `selection replace`,
+`selection toggle_case|lowercase|uppercase`, `selection indent|outdent`, and
+`selection join` edit VISUAL's selection via the app's native undo-safe keys
+([editing text in Vim mode](vim.md#editing-text-in-vim-mode)).
+
+`selection swap_ends` is VISUAL's `o`, which moves the selection's other end; in
+HOLD it does nothing. The screen splits like the left half of the keyboard; see
 [normal mode](normal-mode.md#mouse-grid) for its keys.
 
 `window move` accepts named positions (`topleft`, `topright`, `bottomleft`,
-`bottomright`, `lefthalf`, `righthalf`, `tophalf`, `bottomhalf`, `maximized`,
-or `centered`) or a complete proportional frame. Proportional frames require
-`--x`, `--y`, `--width`, and `--height` together, each with a `%` suffix. `x`
-and `y` are offsets from the top-left of Flash's usable screen area, including
-its status-bar reservation on each display where the bar is configured to
-render. Flash retains that geometry as window intent: an explicit
-`--screen=+1` move, a resolution or usable-area change, and display
-attachment/removal all reapply it against the destination screen. Every slot
-lands on whole points, each edge rounded on its own, so neighbouring slots share
-an edge. A display change that arrives while the Mac is locked or asleep (a wake
-at a different desk) is applied once the session is back; a window whose frame
-could not be read then is restored as soon as it can be, or when focused. A
-window already sitting in a proportional frame one of your `window move`
-mappings declares is recognized after Flash restarts.
+`bottomright`, `lefthalf`, `righthalf`, `tophalf`, `bottomhalf`, `maximized`, or
+`centered`) or a complete proportional frame. Proportional frames require `--x`,
+`--y`, `--width`, and `--height` together, each with a `%` suffix. `x` and `y`
+are offsets from the top-left of Flash's usable screen area, including its
+status-bar reservation on each display where the bar is configured to render.
+
+Flash retains that geometry as window intent: an explicit `--screen=+1` move, a
+resolution or usable-area change, and display attachment/removal all reapply it
+against the destination screen. Every slot lands on whole points, each edge
+rounded on its own, so neighbouring slots share an edge.
+
+A display change that arrives while the Mac is locked or asleep (a wake at a
+different desk) is applied once the session is back; a window whose frame could
+not be read then is restored as soon as it can be, or when focused. A window
+already sitting in a proportional frame one of your `window move` mappings
+declares is recognized after Flash restarts.
 
 `window minimize` acts on the focused window. `window restore` raises and
 activates the most recent window minimized by Flash, including after focus
@@ -886,13 +970,15 @@ Flash's keyboard input loop.
 `window focus --direction=left|right|up|down` chooses the nearest cataloged
 non-minimized window in that direction. `next` and `previous` cycle the
 cataloged windows in WindowServer's stacking order, and `behind` focuses the
-frontmost window below the focused one that it overlaps. `window switch`
-lists every window of every app, most recently used first, minimized,
-hidden and on other Spaces included, and focuses the one you pick; `:ls`
-opens it from the command line. See [window navigation and placement](windows.md#switch-to-any-window)
-for the switcher and for automatic placement rules. `flash audio input` and `flash audio output`
-list or select the default device; they, `volume` and `media status` are the
-bundled `media` plugin's commands, listed under
+frontmost window below the focused one that it overlaps. `window switch` lists
+every window of every app, most recently used first, minimized, hidden and on
+other Spaces included, and focuses the one you pick; `:ls` opens it from the
+command line.
+
+See [window navigation and placement](windows.md#switch-to-any-window) for the
+switcher and for automatic placement rules. `flash audio input` and
+`flash audio output` list or select the default device; they, `volume` and
+`media status` are the bundled `media` plugin's commands, listed under
 [bundled plugin commands](#bundled-plugin-commands) and described in
 [audio devices](audio.md).
 
@@ -901,65 +987,70 @@ bundled `media` plugin's commands, listed under
 `screen lock`, `system sleep`, `display sleep`, `system restart`,
 `system shutdown`, `system logout`, `trash empty`, `appearance toggle` and
 `screensaver start` are the commands of the bundled `system` plugin
-([bundled plugin commands](#bundled-plugin-commands)). `screen
-lock`, `system sleep`, `display sleep`, `screensaver start` and
-`appearance toggle` act at once. `system restart`, `system shutdown`,
-`system logout` and `trash empty` cannot be undone, so each asks first in
-the centred alert: `y` runs it, any other key cancels. None of the plugin's
-commands takes an argument: Flash refuses one given any before it runs or
-asks (`unknown command or invalid arguments: screen lock --now`).
+([bundled plugin commands](#bundled-plugin-commands)). `screen lock`,
+`system sleep`, `display sleep`, `screensaver start` and `appearance toggle` act
+at once.
 
-The plugin holds no power over the Mac: it asks Flash for each action, and
-Flash carries it out. `screen lock` posts macOS's Lock Screen shortcut
+`system restart`, `system shutdown`, `system logout` and `trash empty` cannot be
+undone, so each asks first in the centred alert: `y` runs it, any other key
+cancels. None of the plugin's commands takes an argument: Flash refuses one
+given any before it runs or asks
+(`unknown command or invalid arguments: screen lock --now`).
+
+The plugin holds no power over the Mac: it asks Flash for each action, and Flash
+carries it out. `screen lock` posts macOS's Lock Screen shortcut
 (Control-Command-Q); `system sleep` and `display sleep` ask IOKit power
-management directly; `screensaver start` opens ScreenSaverEngine. Restart,
-shut down, log out and dark mode are scripted through System Events, and
-emptying the Trash through Finder, off the keyboard path; the first use can
-ask for Automation ([privacy](privacy.md)). Flash runs restart, shut down,
-log out and empty Trash only for a request you just answered `y` to, so a
-plugin cannot run one unprompted. A command that fails says why in the
-centred alert, and `flash <command>` prints the same line and exits 1. When
-macOS has not answered after eight seconds (Finder emptying a full Trash,
-an Automation prompt still open) the command answers `macOS has not
-answered yet` and the action goes on. With `system` in `[plugins] disabled`
-these commands do nothing.
+management directly; `screensaver start` opens ScreenSaverEngine.
 
-`process kill --pid=<pid>` is the command of the bundled `processes`
-plugin. It asks first (`Kill this
-process?`), then sends SIGTERM to that process: the plugin asks Flash, and
-Flash signals only for a request you just answered `y` to. `--pid`, a whole
-number from 2, is its one argument and is required: Flash refuses anything
-else, pids 0 and 1 included, before the question is asked, and
-`flash config check` reports it in a mapping. The plugin refuses a pid it
-cannot find (`no process with pid 4242`) and Flash's own, and says the
-kernel's reason when the signal is not allowed (`process kill failed:
-Operation not permitted` for another user's process). With `processes` in
-`[plugins] disabled` it does nothing. In the flashlight, `@system` and `@processes`
-list the same actions and every process ([flashlight](flashlight.md)).
+Restart, shut down, log out and dark mode are scripted through System Events,
+and emptying the Trash through Finder, off the keyboard path; the first use can
+ask for Automation ([privacy](privacy.md)). Flash runs restart, shut down, log
+out and empty Trash only for a request you just answered `y` to, so a plugin
+cannot run one unprompted.
+
+A command that fails says why in the centred alert, and `flash <command>` prints
+the same line and exits 1. When macOS has not answered after eight seconds
+(Finder emptying a full Trash, an Automation prompt still open) the command
+answers `macOS has not answered yet` and the action goes on. With `system`
+omitted from `[plugins] enabled` these commands do nothing.
+
+`process kill --pid=<pid>` is the command of the bundled `processes` plugin. It
+asks first (`Kill this process?`), then sends SIGTERM to that process: the
+plugin asks Flash, and Flash signals only for a request you just answered `y`
+to. `--pid`, a whole number from 2, is its one argument and is required: Flash
+refuses anything else, pids 0 and 1 included, before the question is asked, and
+`flash config check` reports it in a mapping.
+
+The plugin refuses a pid it cannot find (`no process with pid 4242`) and Flash's
+own, and says the kernel's reason when the signal is not allowed
+(`process kill failed: Operation not permitted` for another user's process).
+With `processes` omitted from `[plugins] enabled` it does nothing. In the
+flashlight, `@system` and `@processes` list the same actions and every process
+([flashlight](flashlight.md)).
 
 `caffeinate on`, `off`, `toggle` and `status` are the commands of the bundled
 `caffeinate` plugin. `caffeinate on` keeps the Mac awake as `caffeinate -dimsu`
-does: the display, idle and system sleep and the disk stay awake, and a
-sleeping display wakes. `--minutes=N` bounds the hold; `caffeinate toggle`
-accepts the same bound, and `caffeinate off` ends it early. Each of these
-commands shows a `caffeinate` alert with `on` or `off` under it and prints
-`caffeinate on` or `caffeinate off` in a terminal; `flash caffeinate status`
-only prints the state, and shows it on a banner when a mapping runs it.
-`--minutes=N`, a whole number from 1, is the only argument, and only `on`
-and `toggle` take it: Flash refuses anything else before the command runs.
-`#{flash.plugin.caffeinate.state}` is `on` in a status format while the hold
-lasts.
+does: the display, idle and system sleep and the disk stay awake, and a sleeping
+display wakes. `--minutes=N` bounds the hold; `caffeinate toggle` accepts the
+same bound, and `caffeinate off` ends it early.
 
-The plugin takes the power assertions in its own sandboxed process. That
-process starts with the first `caffeinate` command, a mapping bound to one
-or a surface that shows the segment, and once it has run a command it stays:
-a bar that stops showing the segment or a mapping that goes never stops a
-process that may be holding the Mac awake. The hold ends with
-`caffeinate off`, its bound, `flash resident quit`, `plugins reload`, a
-change to the plugin's files or `[plugins] disabled = ["caffeinate"]`; macOS
-drops the assertions with the process however it ends.
-`pmset -g assertions` lists them under `flash-plugin-caffeinate`, named
-`Flash caffeinate`.
+Each of these commands shows a `caffeinate` alert with `on` or `off` under it
+and prints `caffeinate on` or `caffeinate off` in a terminal;
+`flash caffeinate status` only prints the state, and shows it on a banner when a
+mapping runs it.
+
+`--minutes=N`, a whole number from 1, is the only argument, and only `on` and
+`toggle` take it: Flash refuses anything else before the command runs.
+`#{flash.caffeinate.state}` is `on` in a status format while the hold lasts.
+
+The plugin acquires keep-awake power assertions from the host via `host.power`
+(`HostPowerAssertions`, `power_assertions` capability) so `caffeinate` itself
+stays zero-`unsafe` inside the default deny-all Seatbelt sandbox. Once
+`caffeinate` has run a command it keeps its hold until `caffeinate off`, its
+bound, `flash resident quit`, `plugins reload`, a change to the plugin's files
+or removing `caffeinate` from `[plugins] enabled`; Flash automatically releases every
+assertion held by `caffeinate` if the plugin stops or crashes. `pmset -g
+assertions` lists them under `flash`, named `Flash caffeinate`.
 
 ## System surfaces
 
@@ -981,20 +1072,22 @@ toggle them the same way. None of them changes Flash's mode.
 | `controlcenter` | Control Center | A press of its menu-bar item | Its panel |
 
 Show Desktop, Mission Control and App Exposé are the Dock's views. Flash asks
-the Dock to toggle one through `CoreDockSendNotification`, a private Dock
-entry point resolved at run time, and learns which view shows from the
-notifications the Dock posts to Accessibility as each opens and closes,
-which Flash observes from launch. A Dock request made
-while a view shows returns to the windows instead of switching views, so
-`missioncontrol show` over Show Desktop first leaves Show Desktop, waits for
-the Dock to report it gone, then opens Mission Control. Commands run one at
-a time, each after the Dock confirmed the last, so a burst of
-`missioncontrol toggle` opens and closes in turn. A `show` or `hide` the
-Dock does not confirm within 1.5 s fails, and the CLI exits 1 saying so; an
-unconfirmed `toggle` still counts as run. Without Accessibility, while the
-Dock restarts, or after it left a request unconfirmed and until it reports
-again, Flash does not know the Dock's view: `toggle` still asks the Dock,
-and `show` and `hide` fail.
+the Dock to toggle one through `CoreDockSendNotification`, a private Dock entry
+point resolved at run time, and learns which view shows from the notifications
+the Dock posts to Accessibility as each opens and closes, which Flash observes
+from launch.
+
+A Dock request made while a view shows returns to the windows instead of
+switching views, so `missioncontrol show` over Show Desktop first leaves Show
+Desktop, waits for the Dock to report it gone, then opens Mission Control.
+Commands run one at a time, each after the Dock confirmed the last, so a burst
+of `missioncontrol toggle` opens and closes in turn.
+
+A `show` or `hide` the Dock does not confirm within 1.5 s fails, and the CLI
+exits 1 saying so; an unconfirmed `toggle` still counts as run. Without
+Accessibility, while the Dock restarts, or after it left a request unconfirmed
+and until it reports again, Flash does not know the Dock's view: `toggle` still
+asks the Dock, and `show` and `hide` fail.
 
 `launchpad` toggles through the Dock request of the same name. On macOS 26
 the Apps view that replaced Launchpad is Spotlight's panel, and an open
@@ -1005,14 +1098,15 @@ to close it. Before macOS 26 nothing reports whether Launchpad is open:
 `launchpad show` over a Dock view leaves the view first.
 
 `notificationcenter` and `controlcenter` press the menu bar's clock and its
-Control Center item through Accessibility, as a click there does. A panel
-counts as open while its process (`com.apple.notificationcenterui`,
-`com.apple.controlcenter`) shows a system-dialog window. A press waits until its panel
-shows or closes (about a second at most) before the next command plans, and
-commands for the same panel queued meanwhile fold into their net effect: two
-toggles cancel out, and a `show` or `hide` decides. A burst of
-`notificationcenter toggle` ends as its count says, pressing only as often
-as the panel can follow.
+Control Center item through Accessibility, as a click there does. A panel counts
+as open while its process (`com.apple.notificationcenterui`,
+`com.apple.controlcenter`) shows a system-dialog window.
+
+A press waits until its panel shows or closes (about a second at most) before
+the next command plans, and commands for the same panel queued meanwhile fold
+into their net effect: two toggles cancel out, and a `show` or `hide` decides. A
+burst of `notificationcenter toggle` ends as its count says, pressing only as
+often as the panel can follow.
 
 ## Startup commands
 
@@ -1035,40 +1129,45 @@ write). The topic is plural because `:up[date]` is vim's save. See
 
 ## Notes, Reminders and Contacts
 
-`notes`, `reminders` and `contacts` are the command words of the bundled
-plugins of those names. `notes refresh`, `reminders refresh` and `contacts
-refresh` relist the flashlight's `@notes`, `@reminders` or `@contacts` now
-and answer `notes refreshed`, on a banner from a key; the lists are
-otherwise kept fresh by events ([flashlight](flashlight.md)). A refresh
-while the app is not running empties its list. The first one, like the
-first search, asks macOS for access (Automation of Notes, Reminders,
-Contacts); a refusal leaves the list empty and says nothing. One whose
-listing fails exits 1 (`notes refresh failed`), and one still reading, or
-still waiting on macOS's prompt, after eight seconds says `notes refresh is
-still running` and finishes on its own. `notes open`, `reminders open` and
-`contacts open` open the app. None takes an argument: Flash refuses one
-before the command runs. With a plugin in `[plugins] disabled`
-its two commands do nothing and its list is empty; the other two are
-unaffected.
+`notes`, `reminders` and `contacts` are the command words of the bundled plugins
+of those names. `notes refresh`, `reminders refresh` and `contacts refresh`
+relist the flashlight's `@notes`, `@reminders` or `@contacts` now and answer
+`notes refreshed`, on a banner from a key; the lists are otherwise kept fresh by
+events ([flashlight](flashlight.md)). A refresh of Notes or Reminders while its
+app is closed empties its list.
+
+`contacts refresh` works with Contacts closed. The first one, like the first
+search, asks macOS for access (Automation of Notes, Reminders, Contacts); a
+refusal leaves the list empty and says nothing. One whose listing fails exits 1
+(`notes refresh failed`), and one still reading, or still waiting on macOS's
+prompt, after eight seconds says `notes refresh is still running` and finishes
+on its own.
+
+`notes open`, `reminders open` and `contacts open` open the app. None takes an
+argument: Flash refuses one before the command runs. With a plugin omitted from
+`[plugins] enabled` its two commands do nothing and its list is empty; the other
+two are unaffected.
 
 ## Calendar
 
-`calendar join` and `calendar next` are the commands of the bundled
-`calendar` plugin. `calendar join` opens the meeting link of the event about
-to start or just started, else of the meeting in progress, else of the next
-event: Zoom, Google Meet, Microsoft Teams, Webex, Around, Whereby, FaceTime,
-Slack huddles and other links found in the event's URL, location or notes.
+`calendar join` and `calendar next` are the commands of the bundled `calendar`
+plugin. `calendar join` opens the meeting link of the event about to start or
+just started, else of the meeting in progress, else of the next event: Zoom,
+Google Meet, Microsoft Teams, Webex, Around, Whereby, FaceTime, Slack huddles
+and other links found in the event's URL, location or notes.
+
 A Zoom or Teams link opens in its app when it is installed. It answers
-`Joining <title>`, on a banner from a key. `calendar next` shows the next
-event in the centred alert, and prints it from the CLI as well. With no
-event in the look-ahead, an event without a link for `calendar join`, or no
-access to your calendars, either exits 1 and says why, in the centred alert
+`Joining <title>`, on a banner from a key. `calendar next` shows the next event
+in the centred alert, and prints it from the CLI as well.
+
+With no event in the look-ahead, an event without a link for `calendar join`, or
+no access to your calendars, either exits 1 and says why, in the centred alert
 too. Neither takes an argument: Flash refuses one before the command runs.
-The first one asks macOS for Calendars access if Flash
-never asked, and says so if the prompt is still open eight seconds later.
-With `calendar` in `[plugins] disabled` they do nothing. See
-[calendar](calendar.md#next-meeting) for which event is next and the
-`#{flash.plugin.calendar.next}` values.
+
+The first one asks macOS for Calendars access if Flash never asked, and says so
+if the prompt is still open eight seconds later. With `calendar` omitted from
+`[plugins] enabled` they do nothing. See [calendar](calendar.md#next-meeting)
+for which event is next and the `#{flash.calendar.next}` values.
 
 ## Notifications, logs and metrics
 
@@ -1087,12 +1186,13 @@ flash notify clear --id=build
 ```
 
 `--title` or `--body` is required; `--subtitle` and `--sound` are optional. A
-click opens `--url` (any scheme but `file:`, `data:` and `javascript:`) or
-runs `--command`, a Flash command as a mapping names it, never both. A
-notification posted with the same `--id` replaces the earlier one;
-`notify clear` removes one by `--id`, or all of Flash's. The first
-notification asks macOS for permission; until then nothing is asked, and
-once refused, `notify send` exits 1 saying where to allow it (System
+click opens `--url` (any scheme but `file:`, `data:` and `javascript:`) or runs
+`--command`, a Flash command as a mapping names it, never both. A notification
+posted with the same `--id` replaces the earlier one; `notify clear` removes one
+by `--id`, or all of Flash's.
+
+The first notification asks macOS for permission; until then nothing is asked,
+and once refused, `notify send` exits 1 saying where to allow it (System
 Settings › Notifications › Flash). Monitors post them too with
 [`notify = true`](monitors.md#keys).
 
@@ -1126,13 +1226,14 @@ naming rule and an end-to-end example.
 
 `status set --name=<source> --value=<text>` puts a value into a declared
 `[statusbar.sources.<name>]` the moment something happens, instead of on its
-next poll; `status clear --name=<source>` empties it. A source declared
-without a `command` is only ever pushed: it runs nothing and starts empty
-after a restart. One with a command keeps polling, and a push lands between
-its runs. Either way the value is taken as a run's output would be: a
-number joins `history`, `cycle_interval` rotates its lines, and every bar,
-widget and monitor reading the source updates at once. A push to a source no
-table declares exits 1 and names the table to add.
+next poll; `status clear --name=<source>` empties it. A source declared without
+a `command` is only ever pushed: it runs nothing and starts empty after a
+restart. One with a command keeps polling, and a push lands between its runs.
+
+Either way the value is taken as a run's output would be: a number joins
+`history`, `cycle_interval` rotates its lines, and every bar, widget and monitor
+reading the source updates at once. A push to a source no table declares exits 1
+and names the table to add.
 
 The source is how tiling window managers drive the bar without polling. With
 AeroSpace, run the command from `exec-on-workspace-change` in

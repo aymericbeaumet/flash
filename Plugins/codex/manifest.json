@@ -1,0 +1,93 @@
+{
+  "id": "codex",
+  "name": "Codex",
+  "version": "1.0.0",
+  "description": "Prompt ChatGPT/Codex via !codex, !chatgpt, !cgpt and publish Codex's weekly quota as flash.codex.quota.",
+  "detect": {
+    "any": [
+      { "bundle": "com.openai.codex" },
+      { "bundle": "com.openai.chat" },
+      { "cli": "codex" }
+    ]
+  },
+  "sandbox": false,
+  "binary": "flash-plugin-codex",
+  "capabilities": [
+    "open",
+    "app_control",
+    "input_paste",
+    "apple_events"
+  ],
+  "apple_events_targets": [
+    "com.apple.systemevents"
+  ],
+  "bangs": [
+    {
+      "token": "codex",
+      "description": "Prompt Codex / ChatGPT (desktop app, ⇧↩ draft, ⌥↩ web)",
+      "bypasses_initial_barrier": true,
+      "icon": {
+        "kind": "bundles",
+        "bundle_ids": ["com.openai.codex", "com.openai.chat"],
+        "fallback_scheme": "https"
+      }
+    },
+    {
+      "token": "chatgpt",
+      "description": "Prompt ChatGPT (desktop app, ⇧↩ draft, ⌥↩ web)",
+      "bypasses_initial_barrier": true,
+      "icon": {
+        "kind": "bundles",
+        "bundle_ids": ["com.openai.codex", "com.openai.chat"],
+        "fallback_scheme": "https"
+      }
+    },
+    {
+      "token": "cgpt",
+      "description": "Prompt ChatGPT (desktop app, ⇧↩ draft, ⌥↩ web)",
+      "bypasses_initial_barrier": true,
+      "icon": {
+        "kind": "bundles",
+        "bundle_ids": ["com.openai.codex", "com.openai.chat"],
+        "fallback_scheme": "https"
+      }
+    }
+  ],
+  "commands": [
+    {
+      "command": "codex",
+      "subcommand": "usage",
+      "description": "Show Codex weekly quota remaining"
+    },
+    {
+      "command": "codex",
+      "subcommand": "refresh",
+      "description": "Refresh Codex weekly quota now"
+    }
+  ],
+  "status": ["quota"],
+  "modules": [
+    {
+      "id": "prompt",
+      "on_bang": ["codex", "chatgpt", "cgpt"],
+      "idle_ttl_ms": 60000
+    },
+    {
+      "id": "quota",
+      "on_status": ["quota"]
+    }
+  ],
+  "listen": [
+    "core:status.observed"
+  ],
+  "help": {
+    "topics": [
+      {
+        "name": "codex",
+        "title": "Codex",
+        "summary": "Prompt Codex / ChatGPT (!codex, !chatgpt, !cgpt) and track Codex weekly quota (#{flash.codex.quota}).",
+        "body": "# Codex\n\nPrompt ChatGPT / Codex from the flashlight with `!codex`, `!chatgpt`, or `!cgpt` (`Enter` sends in ChatGPT Desktop, `Shift-Enter` drafts, `Option-Enter` opens `chatgpt.com`).\n\nPublish your Codex weekly quota in the status bar with `#{flash.codex.quota}`, queried read-only from `codex app-server --stdio` (`account/rateLimits/read`).\n"
+      }
+    ]
+  }
+}

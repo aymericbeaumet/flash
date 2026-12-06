@@ -2,15 +2,16 @@
 
 [i3blocks](https://github.com/vivien/i3blocks) is "The hacker-friendly
 `status_command` for Sway and i3": "a feed generator for text based status
-bars" that runs your commands at intervals, on real-time signals or on
-clicks, and turns their output into i3bar blocks. Each block is an ini
-section (`command`, `interval`, `signal`, `instance`, `format`), and a
-script may print `full_text`, `short_text` and a colour, or JSON. It is
-GPL-3 C, about 2,500 stars, 1.5 in August 2019, with the last commit in
+bars" that runs your commands at intervals, on real-time signals or on clicks,
+and turns their output into i3bar blocks. Each block is an ini section
+(`command`, `interval`, `signal`, `instance`, `format`), and a script may
+print `full_text`, `short_text` and a colour, or JSON.
+
+It is GPL-3 C, about 2,500 stars, 1.5 in August 2019, with the last commit in
 November 2023: finished rather than abandoned. It feeds i3bar and swaybar,
-which do not exist on macOS. Flash's [status bar](../statusbar.md) reads
-an i3blocks script unchanged with `output = "i3blocks"`, so the blocks
-travel and only their scheduling moves into `flash.toml`.
+which do not exist on macOS. Flash's [status bar](../statusbar.md) reads an
+i3blocks script unchanged with `output = "i3blocks"`, so the blocks travel and
+only their scheduling moves into `flash.toml`.
 
 | | i3blocks | Flash |
 | --- | --- | --- |

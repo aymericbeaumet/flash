@@ -82,16 +82,14 @@ public enum AccessibilityReadiness {
     "AXGroup", "AXSplitGroup", "AXScrollArea", "AXLayoutArea", "AXUnknown",
   ]
 
-  /// One IPC per element: its role and its children.
+  /// One IPC per element: its role and its children, without `[Any]` bridging.
   private static func roleAndChildren(of element: AXUIElement) -> (String?, [AXUIElement]) {
-    var raw: CFArray?
-    guard
-      AXUIElementCopyMultipleAttributeValues(
-        element, attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
-      let values = raw as? [Any], values.count == 2
-    else { return (nil, []) }
-    return (values[0] as? String, values[1] as? [AXUIElement] ?? [])
+    guard let values = AXBatchValues.read(element, attributes: attributes, expectedCount: 2) else {
+      return (nil, [])
+    }
+    return (values.string(0), values.elements(1) ?? [])
   }
 
-  private static let attributes = [kAXRoleAttribute, kAXChildrenAttribute] as CFArray
+  nonisolated(unsafe) private static let attributes: CFArray =
+    [kAXRoleAttribute, kAXChildrenAttribute] as CFArray
 }

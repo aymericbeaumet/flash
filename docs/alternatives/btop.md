@@ -17,7 +17,7 @@ pages of their own.
 | Metrics | CPU per core with frequency, temperature and (with privileges) power, Apple silicon GPU, memory, disks with I/O, network, battery, every process | CPU and GPU use, load, memory, disk space and I/O, default-route network, battery and its health, top processes, any command's output |
 | History | Live graphs while it runs, nothing stored | 20-sample charts per plugin; a named source keeps up to 512 numbers |
 | Alerts | None | `[monitors.<name>]` warning and error thresholds; Flash's centred alert, and a macOS notification with `notify = true` |
-| Processes | Tree, sort, filter, signals, per-process detail | `#{flash.plugin.processes.top_cpu}`, `#{flash.plugin.processes.top_mem}`, `@processes` with a confirmed SIGTERM |
+| Processes | Tree, sort, filter, signals, per-process detail | `#{flash.processes.top_cpu}`, `#{flash.processes.top_mem}`, `@processes` with a confirmed SIGTERM |
 | Surfaces | A terminal | Flash's own bar, desktop widgets, popups, including btop itself |
 | Keyboard | Full keyboard and mouse; optional vim keys | Hints, mappings, `mode terminal --name=btop` |
 | Configuration | `btop.conf`, themes, layout presets | One TOML file, live reload, `flash config check` |
@@ -56,7 +56,7 @@ Nothing moves; btop moves into a popup.
 | btop | Flash |
 | --- | --- |
 | A terminal tab running btop | `[popup.btop]`, `persistent = true` |
-| Glancing at btop | The bar or a widget: `#{p-3:flash.plugin.sysinfo.cpu_label}` and the other labels |
+| Glancing at btop | The bar or a widget: `#{p-3:flash.sysinfo.cpu_label}` and the other labels |
 | Watching for a full disk or a runaway process | The built-in monitors, or `[monitors.<name>]` |
 | `vim_keys = true` | Stays in `btop.conf`; the popup is a real terminal |
 
@@ -68,7 +68,7 @@ persistent = true
 
 [statusbar]
 enabled = true
-template = "#[align=right]#[popup=btop]#[label]CPU#[default] #{p-3:flash.plugin.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.plugin.sysinfo.memory_label}#[nopopup] %H:%M"
+template = "#[align=right]#[popup=btop]#[label]CPU#[default] #{p-3:flash.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.sysinfo.memory_label}#[nopopup] %H:%M"
 
 [mode.all.mappings]
 "cmd+ctrl+[" = ["flash", "mode", "normal"]  # turns Flash's modes on; once per config
@@ -83,12 +83,13 @@ template = "#[align=right]#[popup=btop]#[label]CPU#[default] #{p-3:flash.plugin.
 btop and Flash do different jobs, so the question is only where btop runs.
 Kept in a persistent popup, it starts once and keeps its history, sort and
 filter between showings, and the popup's terminal gives it every key: btop's
-own shortcuts, `vim_keys` and Escape included, work as in any terminal
-while it is shown, and Command-W hides it with btop still running
-([TERMINAL](../terminal-mode.md)). Flash's bar and
-monitors read their figures from the sandboxed system plugin, not from
-btop, so closing btop changes nothing in the bar; each samples on its own
-clock.
+own shortcuts, `vim_keys` and Escape included, work as in any terminal while
+it is shown, and Command-W hides it with btop still running
+([TERMINAL](../terminal-mode.md)).
+
+Flash's bar and monitors read their figures from the sandboxed system plugin,
+not from btop, so closing btop changes nothing in the bar; each samples on its
+own clock.
 
 *Checked 2026-10-20 against the btop
 [README](https://github.com/aristocratos/btop) and

@@ -1,0 +1,27 @@
+{
+  "id": "startup",
+  "name": "Startup",
+  "version": "1.0.0",
+  "description": "Runs configured [startup] commands once at launch and on flash startup run",
+  "detect": "universal",
+  "binary": "flash-plugin-startup",
+  "sandbox": false,
+  "capabilities": [
+    "host_command"
+  ],
+  "commands": [
+    {
+      "command": "startup",
+      "subcommand": "run",
+      "description": "Run the [startup] commands again, in order, and list how each ended"
+    }
+  ],
+  "services": [
+    {
+      "interface": "startup.v1",
+      "effect": "local_write",
+      "visibility": "internal",
+      "description": "Configure [startup] commands, run them once at launch, and stop an active run on quit."
+    }
+  ]
+}

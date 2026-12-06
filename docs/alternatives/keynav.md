@@ -4,6 +4,7 @@
 Jordan Sissel's X11 tool to "control the mouse with the keyboard" by
 bisection: a start key draws a box over the screen, `h` `j` `k` `l` keep a
 half of it, `y` `u` `b` `n` a quarter, and `space` warps there and clicks.
+
 It is BSD-3 C from the author of xdotool, about 650 stars, versioned by date
 with no tagged release, and its last commit was in August 2022. Its FAQ is
 plain about platforms: "keynav is totally dependent on X11", so it does not
@@ -51,41 +52,40 @@ keynav's own keys.
 
 ## Flash features you might like
 
-- `mouse grid --bisect` reads keynav's defaults: `h` `j` `k` `l` keep the
-  left, bottom, top or right half, `y` `u` `b` `n` a quarter, Return clicks
-  now, arrows slide the region by its own size and Backspace undoes a step,
-  as `history-back` does. On Colemak, Dvorak or Bépo the halves sit where
-  QWERTY's `hjkl` are.
-- `[hints] mouse_grid_keys` sets your own grid, as keynav's `grid 3x3`
-  with `cell-select` does.
+- `mouse grid` with `[hints] grid_style = "bisect"` reads keynav's defaults:
+  `h` `j` `k` `l` keep the left, bottom, top or right half, `y` `u` `b` `n` a
+  quarter, Return clicks now, arrows slide the region by its own size and
+  Backspace undoes a step, as `history-back` does. On Colemak, Dvorak or Bépo
+  the halves sit where QWERTY's `hjkl` are.
+- `[hints] mouse_grid_keys` sets your own grid when `grid_style = "grid"`, as
+  keynav's `grid 3x3` with `cell-select` does.
 - `mouse pointer` moves the pointer with `hjkl` when a cut is not precise
-  enough, and `mouse position --action=save` remembers a spot to come back to.
+  enough.
 
 ## Moving from keynav
 
 | keynav | Flash |
 | --- | --- |
-| `ctrl+semicolon start` | `"ctrl+<semicolon>" = ["flash", "mouse", "grid", "--bisect"]` in `[mode.all.mappings]` |
+| `ctrl+semicolon start` | `[hints] grid_style = "bisect"` and `"ctrl+<semicolon>" = ["flash", "mouse", "grid"]` in `[mode.all.mappings]` |
 | `h cut-left`, `y cut-left,cut-up` | `h`, `y` in the bisect grid |
 | `shift+h move-left` | Left arrow: slides the region by its own size |
 | `space warp,click 1,end` | Return, or a step small enough, clicks |
-| `semicolon warp,end` | `mouse grid --bisect --move` |
+| `semicolon warp,end` | `mouse grid --move` (with `grid_style = "bisect"`) |
 | `3 click 3`, `2 click 2` | `--secondary`, `--middle` on the command |
 | `drag 1` | `--drag`: pick the grab point, then the drop point |
 | `a history-back` | Backspace |
 | `w windowzoom`, `c cursorzoom 200 200` | `--zoom-to-depth=2` starts around the pointer |
-| `grid 3x3`, `cell-select 1x1` | `[hints] mouse_grid_keys = ["qwe", "asd", "zxc"]` and `mouse grid` |
+| `grid 3x3`, `cell-select 1x1` | `[hints] grid_style = "grid"` and `mouse_grid_keys = ["qwe", "asd", "zxc"]` |
 | `q record`, `shift+at playback` | Not for grid keys; NORMAL's `q`/`@` replay commands |
 | `sh "xdotool …"` | A mapping to any argv, or a Flash command |
 
 ```toml
 [hints]
-mouse_grid_keys = ["qwe", "asd", "zxc"]
+grid_style = "bisect"
 
 [mode.all.mappings]
-"ctrl+<semicolon>" = ["flash", "mouse", "grid", "--bisect"]
-"ctrl+alt+<semicolon>" = ["flash", "mouse", "grid", "--bisect", "--secondary"]
-"ctrl+<apostrophe>" = ["flash", "mouse", "grid"]
+"ctrl+<semicolon>" = ["flash", "mouse", "grid"]
+"ctrl+alt+<semicolon>" = ["flash", "mouse", "grid", "--secondary"]
 "ctrl+<period>" = ["flash", "mouse", "target"]
 ```
 

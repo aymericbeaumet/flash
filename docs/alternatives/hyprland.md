@@ -1,16 +1,17 @@
 # Flash and Hyprland
 
 [Hyprland](https://hyprland.org) is "a 100% independent, dynamic tiling
-Wayland compositor that doesn't sacrifice on its looks": its own renderer
-(no wlroots), animations with custom bezier and spring curves, blur and
-shadows, dwindle, master, scrolling and monocle layouts, special workspaces,
-window groups, socket IPC and a plugin manager. It is BSD-3 C++, about
-39,000 stars, v0.56.2 in August 2026 with daily commits since, and since
-0.55 it is configured in Lua (`hl.bind`, `hl.define_submap`,
-`hl.window_rule`). It has no macOS build. On a Mac, Flash takes
-the keyboard half of a Hyprland setup (binds, submaps, a bar, a dropdown
-terminal) and opt-in [tiling](../tiling.md) with emulated workspaces; the
-looks stay behind, because macOS draws every window itself.
+Wayland compositor that doesn't sacrifice on its looks": its own renderer (no
+wlroots), animations with custom bezier and spring curves, blur and shadows,
+dwindle, master, scrolling and monocle layouts, special workspaces, window
+groups, socket IPC and a plugin manager.
+
+It is BSD-3 C++, about 39,000 stars, v0.56.2 in August 2026 with daily commits
+since, and since 0.55 it is configured in Lua (`hl.bind`, `hl.define_submap`,
+`hl.window_rule`). It has no macOS build. On a Mac, Flash takes the keyboard
+half of a Hyprland setup (binds, submaps, a bar, a dropdown terminal) and
+opt-in [tiling](../tiling.md) with emulated workspaces; the looks stay behind,
+because macOS draws every window itself.
 
 | | Hyprland | Flash |
 | --- | --- | --- |
@@ -53,7 +54,7 @@ looks stay behind, because macOS draws every window itself.
 - **Hints in every app.** `f` labels every button and link of the focused
   window; Hyprland leaves clicking to the mouse or a separate tool such as
   [hints](hints.md).
-- **The bar is part of it**: `#{flash.workspace}` and `#{flash.workspaces}`
+- **The bar is part of it**: `#{flash.tiling.workspace}` and `#{flash.tiling.workspaces}`
   need no Waybar module or socket script.
 
 ## Flash features you might like
@@ -66,14 +67,14 @@ looks stay behind, because macOS draws every window itself.
   running terminal or TUI shown and hidden on one key.
 - `mouse target`, `mouse grid --bisect` and `mouse pointer` cover what
   Hyprland users add hints, warpd or keynav for.
-- [Monitors](../monitors.md) on `core:workspace.changed`,
+- [Monitors](../monitors.md) on `tiling:workspace.changed`,
   `core:focus.changed` or `core:displays.changed` replace a socket2 script;
-  `flash events watch` streams the same events as NDJSON for a script that
+  `flash events watch` streams host events as NDJSON for a script that
   still wants them.
 
 ## Moving from Hyprland
 
-| Hyprland | Flash (`[tiling] enabled = true`) |
+| Hyprland | Flash (`tiling` plugin enabled) |
 | --- | --- |
 | `hl.bind("SUPER + H", hl.dsp.focus({ direction = … }))` | `"alt+h" = ["flash", "window", "focus", "--direction=left"]` in `[mode.all.mappings]` |
 | `hl.dsp.window.move({ direction })` | `tile move --direction=left` |
@@ -85,11 +86,11 @@ looks stay behind, because macOS draws every window itself.
 | `hl.dsp.workspace.toggle_special("term")` | `mode terminal --name=term` on a `persistent` popup |
 | `hl.dsp.group.toggle()` (tabbed groups) | `tile layout --type=accordion` |
 | `hl.define_submap("resize", …)`, `hl.dsp.submap("reset")` | `[mode.layers.resize]`; Escape leaves |
-| `hl.window_rule({ match = { class = … }, float = true })` | `[[tiling.rules]]` with `bundle_id` and `float = true` |
-| Workspace rules pinning a workspace to a monitor | `[tiling.monitors]` |
-| `general` gaps | `[tiling.gaps] inner`, `outer` |
+| `hl.window_rule({ match = { class = … }, float = true })` | `[[window_rules]]` with `bundle_id` and `float = true` |
+| Workspace rules pinning a workspace to a monitor | `[plugins.tiling] monitors` |
+| `general` gaps | `[plugins.tiling] gap_inner`, `gap_outer` |
 | `hyprctl dispatch …` | `flash <topic> <action>` from any shell |
-| socket2 `workspacev2`, `activewindowv2` | `core:workspace.changed`, `core:window.focus.changed` |
+| socket2 `workspacev2`, `activewindowv2` | `tiling:workspace.changed`, `core:window.focus.changed` |
 | hypridle, hyprlock | `core:user.idle` monitors and `screen lock` (see [swayidle](swayidle.md)) |
 | Dwindle, master, scrolling layouts; animations; blur | Not available |
 
@@ -97,13 +98,13 @@ Apps are matched by bundle identifier, not window class:
 `osascript -e 'id of app "Firefox"'` prints one.
 
 ```toml
-[tiling]
-enabled = true
-workspaces = ["1", "2", "3", "4", "5"]
+[plugins]
+enabled = ["tiling"]
 
-[tiling.gaps]
-inner = 5
-outer = 10
+[plugins.tiling]
+workspaces = ["1", "2", "3", "4", "5"]
+gap_inner = 5
+gap_outer = 10
 
 [mode.all.mappings]
 "cmd+ctrl+[" = ["flash", "mode", "normal"]
@@ -132,7 +133,7 @@ command = ["$SHELL", "-l"]
 size = "90%x80%"
 persistent = true
 
-[[tiling.rules]]
+[[window_rules]]
 bundle_id = "com.apple.systempreferences"
 float = true
 ```

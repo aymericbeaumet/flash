@@ -10,18 +10,19 @@ three-month calendar view is a status value too.
 
 The next meeting is the bundled `calendar` plugin's: its status segments,
 `calendar join` and `calendar next`.
-`#{flash.plugin.calendar.next}` reads `Standup in 12m`, then `Standup now`
+`#{flash.calendar.next}` reads `Standup in 12m`, then `Standup now`
 once it began. Its parts compose a template of your own:
 
 | Value | Example | What it is |
 | --- | --- | --- |
-| `#{flash.plugin.calendar.next}` | `Standup in 12m`, `Standup now` | The title and when |
-| `#{flash.plugin.calendar.next_title}` | `Standup` | The title, on one line |
-| `#{flash.plugin.calendar.next_in}` | `in 12m`, `in 1h 5m`, `now` | When it starts |
-| `#{flash.plugin.calendar.next_minutes}` | `12` | Whole minutes until it starts, rounded up; `0` once it began |
-| `#{flash.plugin.calendar.next_start}`, `#{flash.plugin.calendar.next_end}` | `09:30` | Its times, 24-hour, local |
-| `#{flash.plugin.calendar.next_ongoing}` | `1` | `1` once it began, empty before |
-| `#{flash.plugin.calendar.next_link}` | `https://meet.google.com/abc-defg-hij` | Its meeting link as the event writes it; empty without one |
+| `#{flash.calendar.next}` | `Standup in 12m`, `Standup now` | The title and when |
+| `#{flash.calendar.next_title}` | `Standup` | The title, on one line |
+| `#{flash.calendar.next_in}` | `in 12m`, `in 1h 5m`, `now` | When it starts |
+| `#{flash.calendar.next_minutes}` | `12` | Whole minutes until it starts, rounded up; `0` once it began |
+| `#{flash.calendar.next_start}`, `#{flash.calendar.next_end}` | `09:30` | Its times, 24-hour, local |
+| `#{flash.calendar.next_ongoing}` | `1` | `1` once it began, empty before |
+| `#{flash.calendar.next_link}` | `https://meet.google.com/abc-defg-hij` | Its meeting link (Outlook SafeLinks and Google redirect wrappers unwrapped); empty without one |
+| `#{flash.calendar.next_service}` | `Zoom`, `Google Meet` | Detected video-meeting service name; empty when absent or unrecognized |
 
 Every value is empty while no event is next, which a
 [monitor](monitors.md) reads as unknown. A title is text: a `#` in it never
@@ -38,7 +39,7 @@ count; all-day and declined ones count only when `[plugins.calendar]` says so.
 enabled = true
 template = """
 #[align=left]#[pill]#{flash.mode}#[nopill]
-#[align=right]#{?flash.plugin.calendar.next,#[range=user|join]#[shrink]#{flash.plugin.calendar.next_title}#[noshrink] #{flash.plugin.calendar.next_in}#[norange] · ,}%H:%M
+#[align=right]#{?flash.calendar.next,#[range=user|join]#[shrink]#{flash.calendar.next_title}#[noshrink] #{flash.calendar.next_in}#[norange] · ,}%H:%M
 """
 
 # A click on the meeting joins it.
@@ -48,7 +49,7 @@ join = ["flash", "calendar", "join"]
 
 `#[shrink]` lets a long title give way first ([overflow](status-format.md#overflow-and-shrink)).
 To show a meeting only once it is two hours away, test the countdown:
-`#{?#{&&:#{flash.plugin.calendar.next},#{e|<=:#{flash.plugin.calendar.next_minutes},120}},#{flash.plugin.calendar.next} · ,}`.
+`#{?#{&&:#{flash.calendar.next},#{e|<=:#{flash.calendar.next_minutes},120}},#{flash.calendar.next} · ,}`.
 
 ### An alert before it starts
 
@@ -57,10 +58,10 @@ meeting, whether the bar is on or not:
 
 ```toml
 [monitors.meeting]
-value = "#{flash.plugin.calendar.next_minutes}"
+value = "#{flash.calendar.next_minutes}"
 direction = "below"
 warning = 2
-message = "#{flash.plugin.calendar.next}"
+message = "#{flash.calendar.next}"
 # Join it as well, the moment the alert shows:
 # run = ["flash", "calendar", "join"]
 ```
@@ -73,12 +74,16 @@ alert for the first only.
 
 `calendar join` opens the meeting link of the event about to start (within
 ten minutes) or just started; otherwise of the meeting in progress, to
-rejoin it; otherwise of the next event, however far ahead. Links are found
-in the event's URL, then its location, then its notes: Zoom, Google Meet,
-Microsoft Teams, Webex, Around, Whereby, FaceTime, Slack huddles, Jitsi
-Meet, GoTo Meeting and Amazon Chime, and otherwise a URL field or a location
-that is one web link. A Zoom or Teams link opens straight in the app when it
-is installed (`zoommtg:`, `msteams:`), any other in its default handler.
+rejoin it; otherwise of the next event, however far ahead.
+
+Links are found in the event's URL, then its location, then its notes, with
+Outlook SafeLinks (`*.safelinks.protection.outlook.com`) and Google redirect
+URLs (`google.com/url`) unwrapped automatically up to four levels deep: Zoom,
+Google Meet, Microsoft Teams, Webex, Around, Whereby, FaceTime, Slack huddles,
+Jitsi Meet, GoTo Meeting and Amazon Chime, or a single web link.
+
+A Zoom or Teams link opens straight in the app when it is installed
+(`zoommtg:`, `msteams:`), and any other link opens in its default handler.
 
 `calendar next` shows the next event in the centred alert, its title over
 `in 12m · 09:30–09:45 · Zoom`, and the CLI prints `Standup in 12m ·
@@ -101,44 +106,49 @@ calendars = ["Work"]   # titles as Calendar shows them; empty reads every calend
 all_day = false        # count all-day events
 declined = false       # count events you declined
 lookahead_hours = 24   # how far ahead the next event may start, 1-168
+link_only = false      # skip events without a joinable meeting link
 ```
 
 ### Access and cost
 
-The plugin holds no Calendars access and cannot reach your calendars: it
-is sandboxed, and asks Flash, which reads them through EventKit
+The plugin holds no Calendars access and cannot reach your calendars: it is
+sandboxed, and asks Flash, which reads them through EventKit
 ([privacy](privacy.md)). Flash reads only while a status surface shows one of
-these values (the enabled bar, a text popup while it is open, a visible
-desktop widget, a monitor) and when `calendar join` or `calendar next` runs.
-The first such read asks macOS for Calendars access, and macOS names Flash,
-so a value only a popup reads asks when that popup first opens; the default
-configuration reads none of these values, so it never asks. A refusal leaves
-the values empty and the commands exit 1 until you allow Flash in System
-Settings › Privacy & Security › Calendars; then run `calendar next` once to
-read them. A command run while macOS's prompt is still open says so after
-eight seconds: answer the prompt and run it again. Reminders are never read
-here.
+these values (the enabled bar, a text popup while it is open, a visible desktop
+widget, a monitor) and when `calendar join` or `calendar next` runs.
 
-A read covers events from now to twice the look-ahead. Flash hands the
-plugin each event's title, times, all-day, declined and cancelled flags, its
-calendar's title, its URL and location, and the links found in its notes,
-never the notes themselves; the plugin keeps them in memory only. It reads
-again when the calendar database changes (half a second after the first of
-a burst of changes), once one look-ahead has passed (a day at most), and
-five minutes after a read that failed, and stops when nothing shows a
-value. The values change at instants of their own — the countdown's next
-minute, an event starting, ending or leaving its first ten minutes — and
-the plugin asks Flash's one clock for exactly the next of them. Nothing
-polls. With `calendar` in `[plugins] disabled`, the values are empty and the
-commands do nothing.
+The first such read asks macOS for Calendars access, and macOS names Flash, so a
+value only a popup reads asks when that popup first opens; the default
+configuration reads none of these values, so it never asks.
+
+A refusal leaves the values empty and the commands exit 1 until you allow Flash
+in System Settings › Privacy & Security › Calendars; then run `calendar next`
+once to read them. A command run while macOS's prompt is still open says so
+after eight seconds: answer the prompt and run it again. Reminders are never
+read here.
+
+A read covers events from now to twice the look-ahead. Flash hands the plugin
+each event's title, times, all-day, declined and cancelled flags, its calendar's
+title, its URL and location, and the links found in its notes, never the notes
+themselves; the plugin keeps them in memory only.
+
+It reads again when the calendar database changes (half a second after the first
+of a burst of changes), once one look-ahead has passed (a day at most), and five
+minutes after a read that failed, and stops when nothing shows a value.
+
+The values change at instants of their own — the countdown's next minute, an
+event starting, ending or leaving its first ten minutes — and the plugin asks
+Flash's one clock for exactly the next of them. Nothing polls. With `calendar`
+omitted from `[plugins] enabled`, the values are empty and the commands do
+nothing.
 
 ### Coming from MeetingBar or Itsycal
 
 | MeetingBar, Itsycal | Flash |
 | --- | --- |
-| The next meeting and its countdown in the menu bar | `#{flash.plugin.calendar.next}` in `[statusbar] template` |
+| The next meeting and its countdown in the menu bar | `#{flash.calendar.next}` in `[statusbar] template` |
 | Join the next meeting (MeetingBar's shortcut) | `calendar join` on a key, or a `#[range]` click on the bar |
-| Notification or full-screen reminder before a meeting | A `[monitors.meeting]` on `#{flash.plugin.calendar.next_minutes}`, and its centred alert |
+| Notification or full-screen reminder before a meeting | A `[monitors.meeting]` on `#{flash.calendar.next_minutes}`, and its centred alert |
 | Joining as it starts | That monitor's `run = ["flash", "calendar", "join"]` |
 | Month calendar dropdown (Itsycal) | `#{flash.calendar}` in a text popup, below |
 | Agenda and event editing | Calendar, Fantastical, or calcurse or khal in a terminal popup |
@@ -230,16 +240,17 @@ appointment/task data are untouched.
   *Astronomical Algorithms*), so an instant within a few minutes of midnight
   can land on the neighbouring day.
 
-Dates use a Monday-first Gregorian calendar with ISO week numbers,
-English labels, and the current local timezone. Frames are dim rounded
-box-drawing lines with bold titles. The view is 79 columns, 75 of content
-inside the frames, and at most 44 rows. The footer's two 36-column panes are
-split by the frame's divider. Text popups size to their widest line between
-`[popup] min_width` and `max_width`: the default 750-point `max_width` fits it
-at the 13-point font with 10-point padding (733 points wide). A smaller
-`max_width` or screen wraps it, and smaller screens scroll in the pager, which
-reserves one extra footer row. Right-click the date to pin the popup and
-select or copy text.
+Dates use a Monday-first Gregorian calendar with ISO week numbers, English
+labels, and the current local timezone. Frames are dim rounded box-drawing lines
+with bold titles. The view is 79 columns, 75 of content inside the frames, and
+at most 44 rows. The footer's two 36-column panes are split by the frame's
+divider.
+
+Text popups size to their widest line between `[popup] min_width` and
+`max_width`: the default 750-point `max_width` fits it at the 13-point font with
+10-point padding (733 points wide). A smaller `max_width` or screen wraps it,
+and smaller screens scroll in the pager, which reserves one extra footer row.
+Right-click the date to pin the popup and select or copy text.
 
 The popup runs system `less` in an owned PTY over a private snapshot file.
 Hovered content refreshes when the calendar changes; `less` repaints the page
@@ -250,12 +261,12 @@ snapshot; see [popups](popups.md).
 
 The calendar generator performs no file access, account lookup, network or
 location access, and shows no events or todos: the
-[next-meeting values](#next-meeting) are what read your calendars. One result is cached
-for each second and timezone, including its current UTC offset. The existing
-status clock refreshes it every second; daylight-saving and timezone changes
-also update the clock and offset. A timezone change re-renders the bar's
-clock at once; the next meeting's start and end follow at their next change,
-within a minute while it counts down, and `calendar next` reads the new zone
-when it runs. Calendar
-generation adds no timer or plugin; the popup host owns the display process
-and snapshot file.
+[next-meeting values](#next-meeting) are what read your calendars. One result is
+cached for each second and timezone, including its current UTC offset. The
+existing status clock refreshes it every second; daylight-saving and timezone
+changes also update the clock and offset.
+
+A timezone change re-renders the bar's clock at once; the next meeting's start
+and end follow at their next change, within a minute while it counts down, and
+`calendar next` reads the new zone when it runs. Calendar generation adds no
+timer or plugin; the popup host owns the display process and snapshot file.

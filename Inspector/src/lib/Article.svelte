@@ -1,10 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { followHeadings, type ArticleInfo } from "./article";
-  import FreshMark from "./FreshMark.svelte";
   import Markdown from "./Markdown.svelte";
   import type { Rendered } from "./markdown-tree";
-  import type { Freshness } from "./reading";
   import { copyText } from "./toasts.svelte";
 
   /**
@@ -18,14 +16,11 @@
     article,
     rendered,
     minutes,
-    fresh,
     help,
   }: {
     article: ArticleInfo;
     rendered: Rendered;
     minutes: number;
-    /** New or updated since this reader last opened it. */
-    fresh?: Freshness;
     /** The command that shows a plugin's guide in a terminal. */
     help?: string;
   } = $props();
@@ -47,36 +42,74 @@
     return () => stop?.();
   });
 
-  function copyHelp() {
-    if (help) void copyText(help, "the help command");
+  function copy(text: string | undefined, subject: string) {
+    if (text) void copyText(text, subject);
   }
+
+  const bodyNodes = $derived(
+    article.landing?.bodyStart ? rendered.nodes.slice(article.landing.bodyStart) : rendered.nodes,
+  );
 </script>
 
-<article>
-  <header class="article-heading">
-    <p class="eyebrow"
-      >{#each article.crumbs as crumb, position}{#if position}{" › "}{/if}{#if crumb.href}<a
-            href={crumb.href}>{crumb.label}</a
-          >{:else}{crumb.label}{/if}{/each}</p
-    >
-    <h1 id={rendered.titleId}>{article.title}<FreshMark state={fresh} /></h1>
-    {#if article.summary}<p class="summary">{article.summary}</p>{/if}
-    <div class="article-meta">
-      <span>{minutes} min read</span>
-      {#if help}<span aria-hidden="true">·</span><button
-          type="button"
-          class="help-copy"
-          onclick={copyHelp}
-          aria-label="Copy the flash help command for this guide"
-          ><code>{help}</code> <span>copy</span></button
-        >{/if}
-      {#if article.edit}<span aria-hidden="true">·</span><a
-          href={article.edit}
-          target="_blank"
-          rel="noopener noreferrer">Edit on GitHub <span aria-hidden="true">↗</span></a
-        >{/if}
-    </div>
-  </header>
+<article class:landing={!!article.landing}>
+  {#if article.landing}
+    {@const hero = article.landing}
+    <header class="landing-hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="rivet" aria-hidden="true"></span>{hero.eyebrow}</p>
+        <h1 id={rendered.titleId}>{article.title}</h1>
+        {#if hero.lede}<p class="hero-lede">{hero.lede}</p>{/if}
+        <div class="hero-install">
+          <code data-copy={hero.install}><span aria-hidden="true">$</span>{hero.install}</code
+          ><button
+            type="button"
+            class="copy-install"
+            aria-label="Copy install command"
+            onclick={() => copy(hero.install, "the install command")}>Copy</button
+          >
+        </div>
+        {#if hero.actions.length}
+          <div class="hero-actions">
+            {#each hero.actions as action}<a class:primary={action.primary} href={action.href}
+                >{action.label}{#if action.primary}
+                  <span aria-hidden="true">→</span>{/if}</a
+              >{/each}
+          </div>
+        {/if}
+      </div>
+      {#if hero.media}
+        <figure>
+          <img src={hero.media.src} alt={hero.media.alt} width="570" height="810" />
+          <figcaption>{hero.media.caption}</figcaption>
+        </figure>
+      {/if}
+    </header>
+  {:else}
+    <header class="article-heading">
+      <p class="eyebrow"
+        >{#each article.crumbs as crumb, position}{#if position}{" › "}{/if}{#if crumb.href}<a
+              href={crumb.href}>{crumb.label}</a
+            >{:else}{crumb.label}{/if}{/each}</p
+      >
+      <h1 id={rendered.titleId}>{article.title}</h1>
+      {#if article.summary}<p class="summary">{article.summary}</p>{/if}
+      <div class="article-meta">
+        <span>{minutes} min read</span>
+        {#if help}<span aria-hidden="true">·</span><button
+            type="button"
+            class="help-copy"
+            onclick={() => copy(help, "the help command")}
+            aria-label="Copy the flash help command for this guide"
+            ><code>{help}</code> <span>copy</span></button
+          >{/if}
+        {#if article.edit}<span aria-hidden="true">·</span><a
+            href={article.edit}
+            target="_blank"
+            rel="noopener noreferrer">Edit on GitHub <span aria-hidden="true">↗</span></a
+          >{/if}
+      </div>
+    </header>
+  {/if}
   {#if rendered.headings.length}
     <details class="toc-inline"
       ><summary>On this page</summary><nav aria-label="On this page"
@@ -87,7 +120,7 @@
       ></details
     >
   {/if}
-  <div class="article-body" bind:this={body}><Markdown nodes={rendered.nodes} /></div>
+  <div class="article-body" bind:this={body}><Markdown nodes={bodyNodes} /></div>
   <footer class="article-footer">
     {#if article.previous}<a class="prev" href={article.previous.href}
         ><span class="eyebrow">Previous</span>{article.previous.title}</a

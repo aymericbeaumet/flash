@@ -965,7 +965,7 @@ private struct MotionText {
 /// the default `iskeyword` (`@,48-57,_,192-255`), checked against Vim 9.1's
 /// `charclass()` over every code point. Emoji follow the Unicode Emoji
 /// property of the running system, which may be newer than Vim's table.
-private enum WordClass {
+enum WordClass {
   static let blank = 0
   static let punctuation = 1
   static let keyword = 2

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use flash_plugin::{Context, QueryAnswer};
+use flash_plugin::{Context, Item, ItemExt};
 
 use crate::Engine;
 use crate::rates::{self, ExchangeRates, RatesStore, SnapshotRateHandler};
@@ -30,7 +30,7 @@ impl Calculator {
 }
 
 impl Engine for Calculator {
-    fn answers(&self, query: &str) -> Vec<QueryAnswer> {
+    fn answers(&self, query: &str) -> Vec<Item> {
         let targets = self
             .target_currencies
             .read()
@@ -65,7 +65,7 @@ impl fend_core::Interrupt for Deadline {
     }
 }
 
-fn evaluate(raw_query: &str, rates: &RatesStore, target_currencies: &[String]) -> Vec<QueryAnswer> {
+fn evaluate(raw_query: &str, rates: &RatesStore, target_currencies: &[String]) -> Vec<Item> {
     let query = raw_query.trim();
     if !should_evaluate(query) {
         return Vec::new();
@@ -181,7 +181,7 @@ fn looks_like_currency_result(result: &str, rates: &ExchangeRates) -> bool {
 }
 
 fn push_answer(
-    candidates: &mut Vec<QueryAnswer>,
+    candidates: &mut Vec<Item>,
     seen: &mut HashSet<String>,
     answer: &str,
     query: &str,
@@ -192,7 +192,8 @@ fn push_answer(
         return;
     }
     let subtitle = subtitle.unwrap_or_else(|| query.to_string());
-    candidates.push(QueryAnswer::copy_text(answer, Some(subtitle)));
+    let id = format!("calc:{}", candidates.len());
+    candidates.push(Item::copy_answer(id, answer, Some(subtitle)));
 }
 
 fn format_answer(answer: &str) -> String {
@@ -236,12 +237,8 @@ mod tests {
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].title, "2");
         assert_eq!(
-            serde_json::to_value(&candidates[0]).unwrap()["effect"]["type"],
-            "copy_text"
-        );
-        assert_eq!(
-            serde_json::to_value(&candidates[0]).unwrap()["effect"]["text"],
-            "2"
+            candidates[0].effect,
+            Some(flash_plugin::Effect::CopyText { text: "2".into() })
         );
     }
 
@@ -264,8 +261,8 @@ mod tests {
             assert_eq!(candidates.len(), 1, "{query}: {candidates:?}");
             assert_eq!(candidates[0].title, query, "{candidates:?}");
             assert_eq!(
-                serde_json::to_value(&candidates[0]).unwrap()["effect"]["text"],
-                query
+                candidates[0].effect,
+                Some(flash_plugin::Effect::CopyText { text: query.into() })
             );
         }
     }
@@ -281,8 +278,10 @@ mod tests {
         let candidates = evaluate("25397 hours in days", &RatesStore::default(), &[]);
         assert_eq!(candidates[0].title, "≈ 1058.2083333333 days");
         assert_eq!(
-            serde_json::to_value(&candidates[0]).unwrap()["effect"]["text"],
-            "≈ 1058.2083333333 days"
+            candidates[0].effect,
+            Some(flash_plugin::Effect::CopyText {
+                text: "≈ 1058.2083333333 days".into()
+            })
         );
     }
 
@@ -346,8 +345,12 @@ mod tests {
             "{candidates:?}"
         );
         for candidate in candidates {
-            let encoded = serde_json::to_value(&candidate).unwrap();
-            assert_eq!(encoded["effect"]["text"], candidate.title);
+            assert_eq!(
+                candidate.effect,
+                Some(flash_plugin::Effect::CopyText {
+                    text: candidate.title.clone()
+                })
+            );
         }
     }
 

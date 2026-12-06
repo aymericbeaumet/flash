@@ -7,10 +7,12 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use flash_plugin::status::{bytes_iec, rate_cells4, rate_iec, sparkline_padded, sparkline_scaled};
+use flash_plugin::status::{
+    StatusValue, bytes_iec, rate_cells4, rate_iec, sparkline_padded, sparkline_scaled,
+};
 use flash_plugin::{
-    Candidate, Color, Context, History, Markup, PerformResponse, PollHandle, PollPriority, Preview,
-    Published, RefreshGate, StatusValue,
+    Color, Context, History, Item, ItemBuilder, LogLevel, Markup, PerformOutcome, Preview,
+    Published, RefreshGate, TimerHandle, TimerPriority,
 };
 use nix::ifaddrs::getifaddrs;
 use nix::net::if_::InterfaceFlags;
@@ -22,7 +24,7 @@ use crate::sys;
 /// The `core:status.observed` prefix of this domain's segments.
 pub(crate) const PREFIX: &str = "network_";
 /// The published segments, in manifest order.
-pub(crate) const SEGMENTS: [&str; 8] = [
+pub(crate) const SEGMENTS: [&str; 10] = [
     "network_summary",
     "network_label",
     "network_details",
@@ -31,6 +33,8 @@ pub(crate) const SEGMENTS: [&str; 8] = [
     "network_down_history",
     "network_up_history",
     "network_address",
+    "net_interface",
+    "wifi_ssid",
 ];
 
 const SOURCE_ADDRESSES: &str = "network.addresses";
@@ -68,11 +72,12 @@ struct CatalogSnapshot {
 }
 
 impl CatalogSnapshot {
-    fn candidates(&self) -> Vec<Candidate> {
+    fn items(&self) -> Vec<Item> {
         let mut rows =
             Vec::with_capacity(self.addresses.len() + usize::from(self.hostname.is_some()));
         if let Some(hostname) = &self.hostname {
             rows.push(network_row(
+                "hostname",
                 format!("hostname {hostname}"),
                 "local hostname",
                 hostname,
@@ -85,6 +90,7 @@ impl CatalogSnapshot {
             };
             let ip = address.ip.to_string();
             network_row(
+                format!("addr:{}:{ip}", address.interface_name),
                 format!("{} {ip}", address.interface_name),
                 format!("{family} — {}", address.interface_name),
                 ip,
@@ -95,16 +101,19 @@ impl CatalogSnapshot {
 }
 
 fn network_row(
+    id: impl Into<String>,
     title: impl Into<String>,
     subtitle: impl Into<String>,
     copy_text: impl Into<String>,
-) -> Candidate {
+) -> Item {
     let copy_text = copy_text.into();
-    Candidate::new(SOURCE_ADDRESSES, title)
+    ItemBuilder::new(id, title)
+        .source(SOURCE_ADDRESSES)
         .kind("network_address")
         .subtitle(subtitle)
         .payload(&copy_text)
         .copy_text(copy_text)
+        .build()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,10 +157,14 @@ struct RawMetrics {
     up_history: String,
     /// First IPv4 address of the default-route interface.
     address: String,
+    /// Active default-route interface name (e.g. `en0`); empty when unknown.
+    interface: String,
+    /// Associated Wi-Fi network SSID; empty when unavailable.
+    wifi_ssid: String,
 }
 
 impl RenderedStatus {
-    fn segments(&self) -> [(&'static str, StatusValue); 8] {
+    fn segments(&self) -> [(&'static str, StatusValue); 10] {
         let [
             summary,
             label,
@@ -161,6 +174,8 @@ impl RenderedStatus {
             down_history,
             up_history,
             address,
+            interface,
+            wifi_ssid,
         ] = SEGMENTS;
         [
             (
@@ -174,6 +189,8 @@ impl RenderedStatus {
             (down_history, plain(&self.raw.down_history)),
             (up_history, plain(&self.raw.up_history)),
             (address, plain(&self.raw.address)),
+            (interface, plain(&self.raw.interface)),
+            (wifi_ssid, plain(&self.raw.wifi_ssid)),
         ]
     }
 }
@@ -191,7 +208,7 @@ struct NetworkState {
     /// A surface shows a traffic-fed segment: only then is traffic sampled.
     traffic_observed: bool,
     /// Registered on first observation, re-armed or cancelled in place after.
-    traffic_poll: Option<PollHandle>,
+    traffic_poll: Option<TimerHandle>,
     published: Published<RenderedStatus>,
     discovery_failure_logged: bool,
     traffic_failure_logged: bool,
@@ -312,14 +329,14 @@ impl Network {
     }
 
     /// The details of the last discovery and sample.
-    pub(crate) fn show(&self) -> PerformResponse {
+    pub(crate) fn show(&self) -> PerformOutcome {
         self.current_response()
     }
 
     /// Discovery with a Wi-Fi read that may ask for Location, returning at
     /// once while a refresh is running.
     pub(crate) async fn refresh(&self, ctx: &Context) {
-        let wifi_ssid = ctx.wifi_ssid(true).await;
+        let wifi_ssid = wifi_ssid(ctx, true).await;
         self.try_refresh_pass(ctx, STARTUP, wifi_ssid).await;
     }
 
@@ -350,7 +367,7 @@ impl Network {
                         let network = self.clone();
                         // `High`: one-second rates on screen tick visibly.
                         state.traffic_poll =
-                            Some(ctx.interval(TRAFFIC_POLL, PollPriority::High, move |ctx| {
+                            Some(ctx.every(TRAFFIC_POLL, TimerPriority::High, move |ctx| {
                                 let network = network.clone();
                                 async move {
                                     network.refresh_pass(&ctx, TRAFFIC_TICK).await;
@@ -400,14 +417,15 @@ impl Network {
         let discovery = if discovery_due {
             let wifi_ssid = async move {
                 match wifi_ssid_read {
-                    WiFiSSIDRead::Passive => ctx.wifi_ssid(false).await,
+                    WiFiSSIDRead::Passive => wifi_ssid(ctx, false).await,
                     WiFiSSIDRead::Prefetched(wifi_ssid) => wifi_ssid,
                 }
             };
-            // The routing table is one in-process sysctl read.
-            let interface = collect_default_interface();
-            let (wifi_ssid, catalog) =
-                tokio::join!(wifi_ssid, tokio::task::spawn_blocking(collect_catalog));
+            let (interface, wifi_ssid, catalog) = tokio::join!(
+                collect_default_interface(ctx),
+                wifi_ssid,
+                tokio::task::spawn_blocking(collect_catalog),
+            );
             Some((interface, wifi_ssid, catalog))
         } else {
             None
@@ -428,7 +446,7 @@ impl Network {
                 match catalog {
                     Ok(Ok(catalog)) => {
                         if state.catalog.as_ref() != Some(&catalog) {
-                            rows_to_publish = Some(catalog.candidates());
+                            rows_to_publish = Some(catalog.items());
                             state.catalog = Some(catalog);
                         }
                     }
@@ -441,11 +459,11 @@ impl Network {
         };
 
         if let Some(rows) = rows_to_publish {
-            ctx.publish(rows);
+            ctx.catalog_publish(SOURCE_ADDRESSES, rows);
         }
         if log_discovery_failure {
             ctx.log(
-                "warn",
+                LogLevel::Warn,
                 "[sysinfo] routing table or address discovery failed",
             );
         }
@@ -453,9 +471,7 @@ impl Network {
         let mut traffic_failed = None;
         if let Some(interface) = interface.filter(|_| pass.sample && self.state().traffic_observed)
         {
-            // Lifetime byte counters straight from the routing sysctl — the same
-            // 64-bit figures `netstat -bI` prints, without a subprocess per second.
-            match interface_counters(&interface) {
+            match interface_counters(ctx, &interface).await {
                 Some(counters) => {
                     let mut state = self.state();
                     // Checked again under the lock: observation may have ended
@@ -480,16 +496,16 @@ impl Network {
             log_failure
         };
         if log_traffic_failure {
-            ctx.log("warn", "[sysinfo] traffic counters unavailable");
+            ctx.log(LogLevel::Warn, "[sysinfo] traffic counters unavailable");
         }
 
         self.emit_status_if_changed(ctx);
     }
 
-    fn current_response(&self) -> PerformResponse {
+    fn current_response(&self) -> PerformOutcome {
         match render_preview(&self.state()) {
-            Some(preview) => PerformResponse::ok().message(preview.render_plain()),
-            None => PerformResponse::fail("network metrics are not available yet"),
+            Some(preview) => PerformOutcome::ok().message(preview.render_plain()),
+            None => PerformOutcome::fail("network metrics are not available yet"),
         }
     }
 
@@ -510,6 +526,15 @@ impl Network {
     fn state(&self) -> MutexGuard<'_, NetworkState> {
         lock(&self.state)
     }
+}
+
+async fn wifi_ssid(ctx: &Context, request_authorization: bool) -> Option<String> {
+    ctx.host()
+        .wifi(request_authorization)
+        .await
+        .ok()
+        .and_then(|reply| reply.ssid)
+        .filter(|ssid| !ssid.is_empty())
 }
 
 fn collect_catalog() -> Result<CatalogSnapshot, ()> {
@@ -552,11 +577,16 @@ fn collect_catalog() -> Result<CatalogSnapshot, ()> {
 }
 
 /// The interface of the first default route `netstat -rn` lists: IPv4's,
-/// else IPv6's (an IPv6-only network), read from the kernel routing table.
-fn collect_default_interface() -> Option<String> {
-    [sys::RouteFamily::Ipv4, sys::RouteFamily::Ipv6]
-        .into_iter()
-        .find_map(|family| first_default_interface(&sys::default_routes(family).ok()?))
+/// else IPv6's (an IPv6-only network), read from the host via `host.hardware`.
+async fn collect_default_interface(ctx: &Context) -> Option<String> {
+    for family in [sys::RouteFamily::Ipv4, sys::RouteFamily::Ipv6] {
+        if let Some(routes) = sys::default_routes(ctx, family).await
+            && let Some(interface) = first_default_interface(&routes)
+        {
+            return Some(interface);
+        }
+    }
+    None
 }
 
 /// The first default route's interface that is a plain interface name; a
@@ -574,9 +604,9 @@ fn first_default_interface(routes: &[sys::DefaultRoute]) -> Option<String> {
         .map(str::to_string)
 }
 
-fn interface_counters(interface: &str) -> Option<NetCounters> {
-    sys::interface_counters()
-        .ok()?
+async fn interface_counters(ctx: &Context, interface: &str) -> Option<NetCounters> {
+    sys::interface_counters(ctx)
+        .await?
         .into_iter()
         .find(|entry| entry.name == interface)
         .map(|entry| NetCounters {
@@ -643,6 +673,8 @@ fn raw_metrics(state: &NetworkState) -> RawMetrics {
         address: default_route_ipv4(state)
             .map(|ip| ip.to_string())
             .unwrap_or_default(),
+        interface: state.default_interface.clone().unwrap_or_default(),
+        wifi_ssid: state.wifi_ssid.clone().unwrap_or_default(),
     }
 }
 
@@ -766,11 +798,32 @@ mod tests {
     use std::collections::BTreeMap;
     use std::net::{Ipv4Addr, Ipv6Addr};
 
-    use flash_plugin::CandidateEffect;
-    use flash_plugin::testing::Harness;
-    use serde_json::{Value, json};
+    use flash_plugin::testing::TestHarness;
+    use flash_plugin::{
+        BinaryDecode, Effect, Frame, HostWifiParams, HostWifiReply, ItemExt, MethodTag,
+        StateSetPayload, TimerSpec,
+    };
 
     use super::*;
+
+    fn status_text(value: &flash_plugin::StatusValue) -> &str {
+        match value {
+            flash_plugin::StatusValue::Text { value } => value.as_str(),
+            other => panic!("expected text status, got {other:?}"),
+        }
+    }
+
+    fn wifi_reply(ssid: Option<&str>) -> HostWifiReply {
+        HostWifiReply {
+            authorized: ssid.is_some(),
+            ssid: ssid.map(str::to_string),
+            bssid: None,
+            rssi: None,
+            noise: None,
+            channel: None,
+            transmit_rate: None,
+        }
+    }
 
     #[test]
     fn segments_carry_the_domain_prefix_in_manifest_order() {
@@ -780,13 +833,45 @@ mod tests {
         };
         let status = render_status(&state).unwrap();
         assert_eq!(status.segments().map(|(name, _)| name), SEGMENTS);
-        assert!(SEGMENTS.iter().all(|name| name.starts_with(PREFIX)));
+        assert!(SEGMENTS.iter().all(|name| {
+            name.starts_with(PREFIX) || name.starts_with("net_") || name.starts_with("wifi_")
+        }));
         // The traffic filter reads the names the domain sees: prefix-free.
         assert!(
             TRAFFIC_SEGMENTS
                 .iter()
                 .all(|name| SEGMENTS.contains(&format!("{PREFIX}{name}").as_str()))
         );
+    }
+
+    #[test]
+    fn publishes_interface_and_escaped_wifi_ssid_with_empty_fallbacks() {
+        let with_both = NetworkState {
+            default_interface: Some("en0".to_string()),
+            wifi_ssid: Some("Studio #[fg=red]".to_string()),
+            ..NetworkState::default()
+        };
+        let segments: BTreeMap<&str, String> = render_status(&with_both)
+            .unwrap()
+            .segments()
+            .into_iter()
+            .map(|(name, value)| (name, value.render().unwrap()))
+            .collect();
+        assert_eq!(segments["net_interface"], "en0");
+        assert_eq!(segments["wifi_ssid"], "Studio ##[fg=red]");
+
+        let catalog_only = NetworkState {
+            catalog: Some(CatalogSnapshot::default()),
+            ..NetworkState::default()
+        };
+        let empty: BTreeMap<&str, String> = render_status(&catalog_only)
+            .unwrap()
+            .segments()
+            .into_iter()
+            .map(|(name, value)| (name, value.render().unwrap()))
+            .collect();
+        assert_eq!(empty["net_interface"], "");
+        assert_eq!(empty["wifi_ssid"], "");
     }
 
     #[test]
@@ -908,21 +993,6 @@ mod tests {
         assert_eq!(first_default_interface(&[]), None);
     }
 
-    /// Tolerant of the host's connectivity: offline, there is no default
-    /// route; online, its interface is one the address catalog can match.
-    #[test]
-    fn default_interface_reads_this_macs_routing_table() {
-        if let Some(interface) = collect_default_interface() {
-            assert!(
-                sys::interface_counters()
-                    .expect("interfaces")
-                    .iter()
-                    .any(|counters| counters.name == interface),
-                "{interface}"
-            );
-        }
-    }
-
     #[test]
     fn rates_use_actual_elapsed_time() {
         let start = Instant::now();
@@ -1035,13 +1105,16 @@ mod tests {
             hostname: Some("moria".to_string()),
             addresses: vec![address("en0", "10.0.0.2".parse().unwrap())],
         };
-        let rows = snapshot.candidates();
-        assert_eq!(rows[0].source, "network.addresses");
+        let rows = snapshot.items();
+        assert_eq!(rows[0].id, "hostname");
+        assert_eq!(rows[0].source.as_deref(), Some("network.addresses"));
         assert_eq!(rows[0].title, "hostname moria");
         assert_eq!(rows[0].payload_str(), Some("moria"));
+        assert_eq!(rows[1].id, "addr:en0:10.0.0.2");
+        assert_eq!(rows[1].source.as_deref(), Some("network.addresses"));
         assert_eq!(rows[1].title, "en0 10.0.0.2");
         match rows[1].effect.as_ref() {
-            Some(CandidateEffect::CopyText { text }) => assert_eq!(text, "10.0.0.2"),
+            Some(Effect::CopyText { text }) => assert_eq!(text, "10.0.0.2"),
             other => panic!("unexpected effect: {other:?}"),
         }
     }
@@ -1145,7 +1218,7 @@ mod tests {
 
     #[tokio::test]
     async fn identical_rendered_status_is_suppressed() {
-        let mut harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let ctx = harness.context();
         let network = Network::default();
         *network.state() = NetworkState {
@@ -1157,9 +1230,12 @@ mod tests {
         network.emit_status_if_changed(&ctx);
         let frames = harness.drain_status();
         assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0]["network_label"], "—");
-        assert!(frames[0]["network_summary"].starts_with("#[popup=inline:"));
-        assert!(frames[0]["network_details"].starts_with("#[fg=#EBCB8B]Network#[default]\n"));
+        assert_eq!(status_text(&frames[0]["network_label"]), "—");
+        assert!(status_text(&frames[0]["network_summary"]).starts_with("#[popup=inline:"));
+        assert!(
+            status_text(&frames[0]["network_details"])
+                .starts_with("#[fg=#EBCB8B]Network#[default]\n")
+        );
         for raw in [
             "network_down_bps",
             "network_up_bps",
@@ -1167,7 +1243,11 @@ mod tests {
             "network_up_history",
             "network_address",
         ] {
-            assert_eq!(frames[0][raw], "", "unknown {raw} clears its segment");
+            assert_eq!(
+                status_text(&frames[0][raw]),
+                "",
+                "unknown {raw} clears its segment"
+            );
         }
 
         network.state().rates = Some(TransferRates {
@@ -1177,9 +1257,9 @@ mod tests {
         network.emit_status_if_changed(&ctx);
         let frames = harness.drain_status();
         assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0]["network_label"], "1.2M");
-        assert_eq!(frames[0]["network_down_bps"], "600000");
-        assert_eq!(frames[0]["network_up_bps"], "600000");
+        assert_eq!(status_text(&frames[0]["network_label"]), "1.2M");
+        assert_eq!(status_text(&frames[0]["network_down_bps"]), "600000");
+        assert_eq!(status_text(&frames[0]["network_up_bps"]), "600000");
     }
 
     #[test]
@@ -1198,11 +1278,15 @@ mod tests {
 
     // -- Scenarios over the SDK harness with a scripted host ----------------
 
-    fn polls(frames: &[Value]) -> Vec<Value> {
+    fn timers(frames: &[Frame]) -> Vec<BTreeMap<String, TimerSpec>> {
         frames
             .iter()
-            .filter(|frame| frame["method"] == "poll")
-            .map(|frame| frame["params"]["registrations"].clone())
+            .filter_map(|frame| match frame {
+                Frame::StateSet(StateSetPayload::Timers { registrations }) => {
+                    Some(registrations.clone())
+                }
+                _ => None,
+            })
             .collect()
     }
 
@@ -1214,7 +1298,7 @@ mod tests {
     /// segment it feeds; discovery keeps the address catalog regardless.
     #[tokio::test]
     async fn traffic_is_sampled_only_while_a_traffic_segment_is_observed() {
-        let mut harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let ctx = harness.context();
         let network = Network::default();
         network.state().default_interface = Some("lo0".to_string());
@@ -1225,16 +1309,28 @@ mod tests {
                 .observe_traffic(&ctx, &segments(&["address"]))
                 .is_none()
         );
-        assert!(polls(&harness.drain()).is_empty());
+        assert!(harness.drain_timers().is_empty());
 
         // Showing the label arms the cadence and samples at once.
         let sample = network
             .observe_traffic(&ctx, &segments(&["address", "label"]))
             .expect("sample");
+        let (id, method, params) = harness
+            .next_host_call()
+            .await
+            .expect("host.hardware interfaces call");
+        assert_eq!(method, MethodTag::HostHardware);
+        sys::test_support::reply_fake_hardware(&harness, id, &params);
         sample.await.unwrap();
         assert_eq!(
-            polls(&harness.drain()),
-            [json!({ "i0": { "every": 1.0, "priority": "high" } })]
+            harness.drain_timers(),
+            [BTreeMap::from([(
+                "i0".to_string(),
+                TimerSpec::Every {
+                    seconds: 1.0,
+                    priority: TimerPriority::High,
+                }
+            )])]
         );
         assert!(
             network.state().previous.is_some(),
@@ -1245,7 +1341,7 @@ mod tests {
                 .observe_traffic(&ctx, &segments(&["label", "summary"]))
                 .is_none()
         );
-        assert!(polls(&harness.drain()).is_empty(), "still armed");
+        assert!(harness.drain_timers().is_empty(), "still armed");
 
         // Nothing traffic-fed observed: the cadence is cancelled and the
         // rates are cleared rather than left to go stale.
@@ -1259,12 +1355,16 @@ mod tests {
                 .is_none()
         );
         let frames = harness.drain();
-        assert_eq!(polls(&frames), [json!({})]);
+        assert_eq!(timers(&frames), [BTreeMap::new()]);
         let status = frames
             .iter()
-            .rfind(|frame| frame["method"] == "status")
+            .rev()
+            .find_map(|frame| match frame {
+                Frame::StateSet(StateSetPayload::Status { segments }) => Some(segments.clone()),
+                _ => None,
+            })
             .expect("cleared status");
-        assert_eq!(status["params"]["segments"]["network_down_bps"], "");
+        assert_eq!(status_text(&status["network_down_bps"]), "");
         assert!(network.state().rates.is_none() && network.state().previous.is_none());
 
         // A tick that raced the change does not sample.
@@ -1272,66 +1372,95 @@ mod tests {
         assert!(network.state().previous.is_none());
     }
 
+    async fn next_wifi_call(harness: &mut TestHarness) -> (u64, Vec<u8>) {
+        loop {
+            let (id, method, params) = harness.next_host_call().await.expect("host call");
+            if method == MethodTag::HostHardware {
+                sys::test_support::reply_fake_hardware(harness, id, &params);
+                continue;
+            }
+            assert_eq!(method, MethodTag::HostWifi);
+            return (id, params);
+        }
+    }
+
+    async fn drain_hardware_until_done<T>(harness: &mut TestHarness, task: JoinHandle<T>) -> T {
+        while !task.is_finished() {
+            if let Ok(Some((id, method, params))) =
+                tokio::time::timeout(Duration::from_millis(20), harness.next_host_call()).await
+            {
+                assert_eq!(method, MethodTag::HostHardware);
+                sys::test_support::reply_fake_hardware(harness, id, &params);
+            }
+        }
+        task.await.unwrap()
+    }
+
     /// Discovery follows `core:network.changed`: startup registers no
     /// cadence at all.
     #[tokio::test]
     async fn startup_registers_no_cadence() {
-        let mut harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let ctx = harness.context();
         let network = Network::default();
         let started = network.clone();
         let startup = tokio::spawn(async move { started.start(&ctx).await });
-        let (id, _, _) = harness.next_host_request().await.expect("wifi read");
-        assert!(harness.reply_host(id, json!({ "ok": true, "present": false })));
-        startup.await.unwrap();
-        assert!(polls(&harness.drain()).is_empty());
+        let (id, _) = next_wifi_call(&mut harness).await;
+        harness.reply_host_ok(id, &wifi_reply(None));
+        drain_hardware_until_done(&mut harness, startup).await;
+        assert!(harness.drain_timers().is_empty());
     }
 
     /// A network change re-runs discovery — interface, addresses and a
     /// passive SSID read — whether or not traffic is observed.
     #[tokio::test]
     async fn a_network_change_rediscovers_the_network() {
-        let mut harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let network = Network::default();
         network.network_changed(&harness.context());
-        let (id, method, params) = harness.next_host_request().await.expect("wifi read");
+        let (id, params) = next_wifi_call(&mut harness).await;
         assert_eq!(
-            (method.as_str(), params),
-            ("host.wifi_info", json!({ "request_authorization": false }))
+            HostWifiParams::decode_binary(&params).unwrap(),
+            HostWifiParams {
+                request_authorization: Some(false),
+            }
         );
-        assert!(harness.reply_host(
-            id,
-            json!({ "ok": true, "present": true, "ssid": "Atelier" })
-        ));
+        harness.reply_host_ok(id, &wifi_reply(Some("Atelier")));
         tokio::time::timeout(Duration::from_secs(2), async {
             while network.state().wifi_ssid.as_deref() != Some("Atelier") {
-                tokio::time::sleep(Duration::from_millis(5)).await;
+                if let Ok(Some((hw_id, method, hw_params))) =
+                    tokio::time::timeout(Duration::from_millis(5), harness.next_host_call()).await
+                    && method == MethodTag::HostHardware
+                {
+                    sys::test_support::reply_fake_hardware(&harness, hw_id, &hw_params);
+                }
             }
         })
         .await
         .expect("rediscovered");
-        assert!(polls(&harness.drain()).is_empty(), "no cadence either");
+        assert!(harness.drain_timers().is_empty(), "no cadence either");
     }
 
     #[tokio::test]
     async fn startup_reads_wifi_passively_and_the_ssid_reaches_details_and_commands() {
-        let mut harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let ctx = harness.context();
         let network = Network::default();
         let started = network.clone();
         let startup = tokio::spawn(async move { started.start(&ctx).await });
 
-        let (id, method, params) = harness.next_host_request().await.expect("wifi read");
-        assert_eq!(method, "host.wifi_info");
-        assert_eq!(params, json!({ "request_authorization": false }));
-        assert!(harness.reply_host(
-            id,
-            json!({ "ok": true, "present": true, "ssid": "Atelier" })
-        ));
-        startup.await.unwrap();
+        let (id, params) = next_wifi_call(&mut harness).await;
+        assert_eq!(
+            HostWifiParams::decode_binary(&params).unwrap(),
+            HostWifiParams {
+                request_authorization: Some(false),
+            }
+        );
+        harness.reply_host_ok(id, &wifi_reply(Some("Atelier")));
+        drain_hardware_until_done(&mut harness, startup).await;
 
         let status = harness.drain_status();
-        let details = &status.last().expect("initial status")["network_details"];
+        let details = status_text(&status.last().expect("initial status")["network_details"]);
         assert!(
             details.contains("Wi-Fi") && details.contains("Atelier"),
             "{details}"
@@ -1339,37 +1468,41 @@ mod tests {
 
         let show = network.show();
         assert!(show.is_ok());
-        let message = show.toast_message().expect("toast").to_string();
+        let message = show.message_str().expect("message").to_string();
         assert!(message.contains("Network"), "{message}");
 
         // An explicit refresh asks for authorization and reflects the new SSID.
         let ctx = harness.context();
         let refreshed = network.clone();
         let refresh = tokio::spawn(async move { refreshed.refresh(&ctx).await });
-        let (id, method, params) = harness.next_host_request().await.expect("wifi read");
+        let (id, params) = next_wifi_call(&mut harness).await;
         assert_eq!(
-            (method.as_str(), params),
-            ("host.wifi_info", json!({ "request_authorization": true }))
+            HostWifiParams::decode_binary(&params).unwrap(),
+            HostWifiParams {
+                request_authorization: Some(true),
+            }
         );
-        assert!(harness.reply_host(id, json!({ "ok": true, "present": true, "ssid": "Office" })));
-        refresh.await.unwrap();
+        harness.reply_host_ok(id, &wifi_reply(Some("Office")));
+        drain_hardware_until_done(&mut harness, refresh).await;
         let shown = network.show();
         assert!(shown.is_ok());
-        let message = shown.toast_message().expect("toast").to_string();
+        let message = shown.message_str().expect("message").to_string();
         assert!(message.contains("Wi-Fi         Office"), "{message}");
     }
 
     #[tokio::test]
     async fn explicit_refresh_requests_authorization_while_startup_holds_the_gate() {
-        let mut harness = Harness::new("sysinfo");
+        let mut harness = TestHarness::new("sysinfo");
         let ctx = harness.context();
         let network = Network::default();
         let started = network.clone();
         let startup = tokio::spawn(async move { started.start(&ctx).await });
-        let (startup_id, method, params) = harness.next_host_request().await.expect("wifi read");
+        let (startup_id, params) = next_wifi_call(&mut harness).await;
         assert_eq!(
-            (method.as_str(), params),
-            ("host.wifi_info", json!({ "request_authorization": false }))
+            HostWifiParams::decode_binary(&params).unwrap(),
+            HostWifiParams {
+                request_authorization: Some(false),
+            }
         );
 
         // The startup refresh is still awaiting its Wi-Fi reply, so it owns
@@ -1377,25 +1510,26 @@ mod tests {
         let ctx = harness.context();
         let refreshed = network.clone();
         let refresh = tokio::spawn(async move { refreshed.refresh(&ctx).await });
-        let (id, method, params) = harness
-            .next_host_request()
-            .await
-            .expect("authorization read");
+        let (id, params) = next_wifi_call(&mut harness).await;
         assert_eq!(
-            (method.as_str(), params),
-            ("host.wifi_info", json!({ "request_authorization": true }))
+            HostWifiParams::decode_binary(&params).unwrap(),
+            HostWifiParams {
+                request_authorization: Some(true),
+            }
         );
-        assert!(harness.reply_host(id, json!({ "ok": true, "present": false })));
+        harness.reply_host_ok(id, &wifi_reply(None));
         // Returning at all is the contract: the user's refresh completed
         // while the startup refresh still owned the gate.
         refresh
             .await
             .expect("refresh must not queue behind the startup gate");
 
-        assert!(harness.reply_host(startup_id, json!({ "ok": true, "present": false })));
-        startup.await.unwrap();
+        harness.reply_host_ok(startup_id, &wifi_reply(None));
+        drain_hardware_until_done(&mut harness, startup).await;
         let status = harness.drain_status();
-        assert!(!status.last().expect("initial status")["network_summary"].is_empty());
+        assert!(
+            !status_text(&status.last().expect("initial status")["network_summary"]).is_empty()
+        );
     }
 
     #[test]
@@ -1436,7 +1570,13 @@ mod tests {
 
         state.last_traffic_success = Some(Instant::now());
         assert!(state.expire_stale_rates(Instant::now() + MAX_RATE_INTERVAL * 2));
-        assert_eq!(raw_metrics(&state), RawMetrics::default());
+        assert_eq!(
+            raw_metrics(&state),
+            RawMetrics {
+                interface: "en0".to_string(),
+                ..RawMetrics::default()
+            }
+        );
     }
 
     #[test]

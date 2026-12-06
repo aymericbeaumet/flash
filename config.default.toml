@@ -8,9 +8,10 @@
 #
 
 # App-level integration with macOS. Both keys reconcile live on config
-# reload: the menu-bar bolt (About / Open Configuration / Quit) appears or
-# disappears immediately, and the login item (System Settings → General →
-# Login Items → "Flash", via SMAppService) registers or unregisters.
+# reload: the state-aware menu-bar icon (live mode/dictation/health icon and
+# quick-action context menu) appears or disappears immediately, and the login
+# item (System Settings → General → Login Items → "Flash", via SMAppService)
+# registers or unregisters.
 [app]
 menu_bar_icon = true
 autostart = true
@@ -68,11 +69,14 @@ layout = "qwerty"
 #   layouts: qwerty, colemak, dvorak, bepo
 #   rows: homerow, toprow, bottomrow
 #   hands: lefthand, righthand
-# One-key labels stay in front while the withheld keys can still spell
-# the rest as left/right alternations. A hand change ranks first, then
-# less travel between rows, then ease. Ease is the physical position,
-# the same formula on every layout: home row, then bottom row, then
-# top row; on a row, index, middle, the inward reach, ring, then pinky.
+# Labels come from a depth-capped, cost-weighted prefix-free tree (strict
+# ceil(log_K(N)) width parity) scored over an ANSI-staggered 4x10 key
+# geometry (home row first, top index/middle before bottom z/x/b, resting
+# ring before inward index reach, zero left-hand bias) and a unified KxK
+# transition table (hand alternation with zero cross-hand row penalty, home
+# inward rolls, and penalties for same-finger, lateral-stretch, scissor,
+# trigram-redirect and skip-same-finger bigrams). Bounded local-window
+# dispersion keeps adjacent targets from getting transposed pairs (tn/nt).
 keys = "<qwerty_homerow+qwerty_toprow>"
 
 # Floor on label length. Force longer labels by raising this.
@@ -87,27 +91,22 @@ key_priority = ""
 
 # Which target gets the easiest label.
 #   "reading"  the first in reading order: top to bottom, left to right.
-#   "center"   the one nearest the centre of the window (or screen).
+#   "center"   upper-center visual focus combined with target salience
+#              (prioritizes urgent/important targets, inputs and primary
+#              controls; softly demotes extreme top/bottom chrome edges).
 #   "zones"    the first key of every label names the zone of the window
 #              the target sits in, laid out like your keyboard: with the
 #              default alphabet the window splits into two bands of ten
 #              columns, `q` top-left, `p` top-right, `a` to `;` below. The
-#              rest of the label is handed out as usual inside the zone, so
-#              a target's first key is predictable before the labels show.
+#              rest of the label is prefix-conditioned on the zone key so
+#              no label repeats it (no `ff`/`tt`), and a target's first key
+#              is predictable before the labels show.
 label_order = "reading"
 
-# What the digits do in `mouse target --adjust`.
-#   "width"  `1`-`9` place the point across the target's width, in tenths.
-#   "grid"   a numeric keypad: `7` `8` `9` across the top third of the
-#            target, `4` `5` `6` the middle, `1` `2` `3` the bottom.
-adjust_digits = "width"
-
-# `mouse position` saves pointer positions, labels them and cycles through
-# them. This many are kept; past it the oldest is forgotten.
-position_history_size = 16
-# "global" shares one list between every app; "app" keeps a list per app, so
-# a position saved in one never shows in another.
-position_history_scope = "global"
+# Which grid style `mouse grid` draws.
+#   "grid"    a 4x5 cell grid matching the left half of the keyboard.
+#   "bisect"  a recursive halving box (h/j/k/l halves, corners quarter).
+grid_style = "grid"
 
 # Bring the pointer to the centre of a newly focused app's window, when it
 # is outside that window, so the next scroll or pointer move lands there.
@@ -175,6 +174,19 @@ mouse_grid_opacity = 0.5
 # top; the clicking step and cells too small for a label show no preview.
 mouse_grid_preview = true
 
+# Fall back to 100%-local Apple Vision OCR on activation when Accessibility
+# yields only window chrome or an opaque canvas (Figma, bare GPU terminals,
+# remote desktops). Runs strictly on demand — never during background
+# refreshes, while Secure Input is active, or over password managers.
+# Requires macOS Screen Recording permission when triggered.
+ocr_fallback = true
+
+# Vision OCR accuracy vs. latency trade-off when OCR fallback or
+# `mouse target --ocr` runs.
+#   "accurate"  highest recognition fidelity for small text and URLs.
+#   "fast"      lower latency on very large windows.
+ocr_recognition_level = "accurate"
+
 [overlay]
 # Hint chip typography and colors. font_size drives the hint label size
 # (chip geometry derives from it); colors are #RRGGBB or #RRGGBBAA.
@@ -208,11 +220,12 @@ window_border_color = ""
 alert_duration = 3.0
 # Milliseconds a transient banner (command output, "Copied: ...") stays up.
 banner_duration_ms = 700
-# Where a hint chip sits relative to its target: "corner" (the target's
-# top-left corner, centred on a target barely larger than the chip),
-# "center", "above" (on the target's top edge) or "below" (under its bottom
-# edge). Chips stay on the target's screen. Only the chip moves: the click
-# aims at the same point whatever the placement.
+# Where a hint chip sits relative to its target: "corner" (role-aware
+# top-left anchor, centred on tiny targets and hugging the top edge of
+# inputs), "center", "above" (on the target's top edge) or "below" (under
+# its bottom edge). Regular chips stay inside status-bar-safe display
+# bounds with O(N) collision avoidance. Committed clicks move to the chip's
+# centre, clamped inside the target's anchor rect when a chip sits outside.
 hint_placement = "corner"
 # Draw a short ring where each committed click lands (hint, grid,
 # `mouse pointer` and `mouse repeat` clicks). It never delays the click or the
@@ -236,11 +249,13 @@ important_hint_bg_bottom = ""
 important_hint_border = ""
 
 [plugins]
-# Official bundled plugins are enabled unless listed in `disabled`.
-# Disable `defaults` for a raw host-only experience: it carries the macOS
+# Explicit flat list of enabled official plugins. Omit to enable every bundled
+# official plugin, or run `flash plugins audit --write` to detect the apps and
+# CLIs installed on this Mac and commit the flat `enabled = [...]` list here.
+# Omit `defaults` for a raw host-only experience: it carries the macOS
 # conventions apps share for Flash's commands (Cmd-T new tab, Cmd-Z undo,
 # Cmd-S save, Cmd-C copy…), so without it those commands do nothing.
-disabled = []
+# enabled = ["defaults", "answers", "caffeinate", "sysinfo"]
 
 # Third-party plugins are loaded only when listed here.
 # Supported references:
@@ -272,23 +287,25 @@ startup_timeout = 5
 #                          # UNSANDBOXED (logged loudly; last resort)
 #
 # Remote tmux over SSH/Mosh is opt-in per host: only listed hosts are
-# inventoried, over the terminals plugin's own noninteractive SSH connections
+# inventoried, over the tmux plugin's own noninteractive SSH connections
 # (these can prompt an SSH agent or hardware key). Unset, it never runs ssh.
-# [plugins.terminals]
+# [plugins.tmux]
 # ssh_hosts = ["dev.example.com"] # destinations as typed, without user@
 #
-# Weekly AI quotas: the aiproviders segments claude, codex and grok print only
-# the metric (`6%↻22h`); the template owns the names, colours and links:
-#   #[label]Cld#[default] #{flash.plugin.aiproviders.claude} #[label]Cdx#[default] #{flash.plugin.aiproviders.codex} #[label]Grk#[default] #{flash.plugin.aiproviders.grok}
+# Weekly AI quotas: each granular AI plugin (`claude`, `codex`, `antigravity`,
+# `grok`) publishes its own `quota` segment printing only the metric (`6%↻22h`);
+# the template owns the names, colours and links:
+#   #[label]Cld#[default] #{flash.claude.quota} #[label]Cdx#[default] #{flash.codex.quota} #[label]Agy#[default] #{flash.antigravity.quota} #[label]Grk#[default] #{flash.grok.quota}
 # Claude's quota is a read-only usage request with the OAuth access token
 # Claude Code already stored (its login Keychain item, else
-# ~/.claude/.credentials.json). Codex's comes from `codex app-server`. Grok's
-# is a read-only billing request with the access token already in Grok's auth
-# file. Flash never refreshes or writes a token. A failed fetch or an expired
-# token keeps the last percentage; once a reset passes, the quota shows full
-# until the next reset.
-# [plugins.aiproviders]
-# grok_auth_file = "~/.grok/auth.json"
+# ~/.claude/.credentials.json). Codex's comes from `codex app-server`.
+# Antigravity's comes from `agy usage --json`. Grok's prefers `grok usage --json`
+# and falls back to a read-only billing request with the access token already in
+# Grok's auth file. Flash never refreshes or writes a token. A failed fetch or
+# an expired token keeps the last percentage; once a reset passes, the quota
+# shows full until the next reset.
+# [plugins.grok]
+# auth_file = "~/.grok/auth.json"
 #
 # A currency amount typed in the flashlight (`10 euros`) is also converted to
 # each of these codes, at the ECB's daily rates.
@@ -296,14 +313,14 @@ startup_timeout = 5
 # target_currencies = ["USD"]
 #
 # The sysinfo plugin publishes the CPU, memory, disks, network and power
-# segments (#{flash.plugin.sysinfo.cpu_label}, …power_percent) and reads no
+# segments (#{flash.sysinfo.cpu_label}, …power_percent) and reads no
 # settings. A summary is the name and its primary percentage (NET is the name
 # alone); the charts and secondary metrics are in the hover details. For a
 # live dashboard, show btop in a terminal popup ([popup.btop] below).
 
-# The processes plugin publishes #{flash.plugin.processes.top_cpu} and
+# The processes plugin publishes #{flash.processes.top_cpu} and
 # …top_mem, aligned tables of the busiest processes by CPU and by resident
-# memory (conky's ${top}), and #{flash.plugin.processes.focused_app_details},
+# memory (conky's ${top}), and #{flash.processes.focused_app_details},
 # the focused app's resource summary. It samples only while the bar, an open
 # text popup, a visible widget or a monitor shows one of them: the tables
 # every 2 seconds, the focused app every 10. It also lists @processes and runs
@@ -311,7 +328,7 @@ startup_timeout = 5
 # [plugins.processes]
 # top_count = 5 # rows of each table, 1-20
 
-# The calendar plugin publishes the next meeting: #{flash.plugin.calendar.next}
+# The calendar plugin publishes the next meeting: #{flash.calendar.next}
 # ("Standup in 12m"), …next_minutes and its other parts (docs/calendar.md),
 # and runs `calendar join` and `calendar next`. Flash reads your calendars
 # for it (and macOS asks once whether Flash may) only while a status format,
@@ -322,11 +339,17 @@ startup_timeout = 5
 # all_day = false      # count all-day events
 # declined = false     # count events you declined
 # lookahead_hours = 24 # how far ahead the next event may start, in hours (1-168)
+# link_only = false    # skip events that have no joinable meeting link
+
+# Keep-awake assertions via `caffeinate on|off|toggle|extend|status`.
+# Publishes `state`, `remaining`, and `remaining_minutes`.
+# [plugins.caffeinate]
+# default_minutes = 0  # default hold duration in minutes (0 = indefinite, 1-1440)
 
 # RSS headlines from the last 24 hours. No requests run until a URL is set.
 # The template owns the name and the hovers. The name and the headline can
 # open different popups; `$FLASH_STATUS_LINK` is the headline's item link:
-#   #[popup=feed]#[label]NEWS#[default]#[nopopup] #[popup=feed-article]#{flash.plugin.feed.label}
+#   #[popup=feed]#[label]NEWS#[default]#[nopopup] #[popup=feed-article]#{flash.feed.label}
 # `label` is the rotating headline. `summary` adds archive and source links
 # and an inline article preview. Neither segment prints a section name.
 # [plugins.feed]
@@ -341,49 +364,65 @@ startup_timeout = 5
 # [plugins.snippets]
 # file = "~/.config/flash/snippets.toml"
 
-# Clipboard history, newest first. This is a retention ceiling, not a target
-# count or a way to recover copies made before Flash recorded them. Lowering
-# it drops the oldest entries (and their images) when Flash starts or reloads.
-# Pinned entries (clipboard pin, Command-P on a !clip row) count toward it but
-# are never dropped; they may fill all but one entry.
-# [clipboard]
-# history_size = 1000 # entries kept, 1..10000
+# Clipboard history, newest first, is owned by the sandboxed `clipboard` plugin.
+# Lowering `history_size` drops the oldest entries (and their images). Pinned
+# entries (`clipboard pin`, Command-P on a `!clip` row) count toward it but are
+# never dropped; they may fill all but one entry. Host-side filters skip copies
+# from listed bundle IDs, pasteboard UTIs, text regex matches, or Handoff /
+# Universal Clipboard (`com.apple.is-remote-clipboard`).
+# [plugins.clipboard]
+# history_size = 1000                # entries kept, 1..10000
+# ignored_apps = []                  # bundle IDs to exclude (e.g. ["com.1password.1password"])
+# ignored_types = []                 # extra pasteboard UTIs to exclude
+# ignore_regex = ""                  # regex matching text copies to exclude
+# ignore_universal_clipboard = false # skip Universal Clipboard copies from nearby Apple devices
 
 # Tiling and workspaces, as AeroSpace and i3 do it, without macOS Spaces or
-# disabling System Integrity Protection (docs/tiling.md). Off by default: with
-# it on, every standard window is tiled in its display's workspace, dialogs
-# float, and the windows of hidden workspaces wait at the bottom-right corner
-# of their display. Quitting Flash or turning it off puts them back.
-[tiling]
-enabled = false
-# Keep workspace layouts across restarts in a private tiling.json file.
-persist = true
-# The root layout of a new workspace: "tiles" or "accordion".
-layout = "tiles"
-# "auto" lays out along a display's long side; or "horizontal", "vertical".
-orientation = "auto"
-# How much of each window an accordion leaves visible behind the focused one,
-# in points (0-200).
-accordion_padding = 30
-# Workspaces always listed (#{flash.workspaces}), in this order; others are
-# made by `workspace switch --name=` and dropped once empty and hidden.
-workspaces = []
+# disabling System Integrity Protection (docs/tiling.md). Opt-in via the
+# sandboxed `tiling` plugin: add "tiling" to `[plugins] enabled` (or run
+# `flash plugins enable --id=tiling`). With it enabled, every standard window
+# is tiled in its display's workspace, dialogs float, and hidden workspaces
+# wait at a display edge; quitting Flash, disabling, or unloading `tiling`
+# puts every parked window back on screen.
+# [plugins.tiling]
+# persist = true            # save workspace layouts in private tiling.json
+# layout = "tiles"          # root layout for new workspaces: "tiles" | "accordion"
+# orientation = "auto"      # "auto" (long side), "horizontal", or "vertical"
+# accordion_padding = 30    # points visible behind the focused window (0..200)
+# workspaces = []           # always-listed workspaces (#{flash.tiling.workspaces})
+# gap_inner = 0             # inner gap in points (gap_inner_horizontal / gap_inner_vertical override)
+# gap_outer = 0             # outer gap in points (gap_outer_left/right/top/bottom override)
+# monitors = []             # pin workspaces to displays: ["1=main", "9=secondary"]
 
-# [tiling.gaps]
-# inner = 8         # between windows; inner_horizontal / inner_vertical override
-# outer = 8         # to the usable frame's edges; outer_left/right/top/bottom override
+# Local-first Ollama LLM backend (`llm.v1`) used by the `polisher` plugin
+# during dictation cleanup. Refuses non-loopback URLs unless `allow_remote = true`.
+# [plugins.ollama]
+# url = "http://127.0.0.1:11434" # Ollama base URL
+# model = "ministral-3:8b"       # model name for llm.v1 completions and prewarm
+# allow_remote = false           # keep inference strictly local unless opted in
+# keep_alive = "30m"             # how long Ollama keeps the model warm
+# context_window = 2048          # default num_ctx token window (256..131072)
+# timeout_ms = 5000              # HTTP timeout in milliseconds (50..30000)
 
-# [tiling.monitors]
-# Show a workspace only on one display: "main", "secondary", or its number
-# from 1, counted left to right.
-# "9" = "secondary"
+# Bilingual EN/FR dictation transcript post-processor (`dictation.postprocess.v1`)
+# calling `llm.v1` with lossless fallback on timeout or error.
+# [plugins.polisher]
+# temperature = 0.1              # sampling temperature passed to llm.v1 (0..2)
+# top_p = 0.9                    # nucleus sampling top_p passed to llm.v1 (0..1)
+# context_window = 2048          # context window passed to llm.v1 (256..131072)
+# timeout_ms = 5000              # cleanup timeout in milliseconds (50..30000)
 
-# [[tiling.rules]]
-# The first matching rule wins: float a window, or open it on a workspace.
-# bundle_id = "com.apple.finder"
-# title_contains = "Info"   # optional, letter case ignored
-# float = true
-# workspace = "3"
+# Opt-in loopback OTLP/HTTP JSON receiver (`telemetry.v1`, `#{flash.otel:...}`).
+# Prefer configuring through `[telemetry.receiver]` below; `[plugins.telemetry]`
+# exposes the same receiver limits directly to the sandboxed `telemetry` plugin.
+# [plugins.telemetry]
+# enabled = false                # bind 127.0.0.1:<port> for OTLP/HTTP JSON ingestion
+# port = 4318                    # loopback TCP port (0..65535)
+# token = ""                     # optional Bearer token required on incoming posts
+# max_series = 1000              # distinct metric series retained in memory
+# max_points = 60                # history points kept per metric series
+# max_logs = 1000                # log records retained in memory
+# max_spans = 1000               # trace spans retained in memory
 
 # An i3-style layer for the tiling keys, entered with alt+t (docs/tiling.md):
 # [mode.layers.tile]
@@ -403,8 +442,10 @@ workspaces = []
 # edge still reveals it. Turning the bar off restores the menu bar only if
 # Flash was the one that hid it.
 enabled = false
-# Which displays show the bar: "all" (default, every screen's top band) or
-# "primary" (only the main / menu-bar display).
+# Which displays show the bar: "all" (default, every screen's top band),
+# "primary" (only the main / menu-bar display), or a 1-based display number
+# counted left to right (matching [widgets.<name>] screen; falls back to
+# "primary" if that display is disconnected).
 monitor = "all"
 # Default poll cadence for named Flash sources and #(...) jobs. Each source can
 # override it. 0 runs once; cycle_interval controls rotation independently of
@@ -441,10 +482,10 @@ link_schemes = []
 # Flash supplies flash.mode, flash.date,
 # flash.focused_app_name, flash.focused_app_bundle_id, flash.calendar (a
 # three-month calendar),
-# flash.plugin.<id>.<segment> (flash.plugin.calendar.next, "Standup in 12m",
+# flash.<id>.<segment> (flash.calendar.next, "Standup in 12m",
 # is the next meeting; see [plugins.calendar]),
-# flash.plugin.loaded_count/ready_count/error_count,
-# flash.plugin.spawn_ms, flash.source.<name>, and flash.history.<name> for a
+# flash.plugins.loaded_count/ready_count/error_count,
+# flash.plugins.spawn_ms, flash.source.<name>, and flash.history.<name> for a
 # source that keeps a history.
 # Colours use the standard xterm palette, ANSI names, or explicit #RRGGBB.
 #
@@ -461,14 +502,20 @@ link_schemes = []
 # Values stay plain text unless a plugin intentionally publishes rich status.
 template = "#[align=left]#[pill]#{flash.mode}#[nopill]#[align=right]#[fg=#EBCB8B]#{flash.date}"
 # A popup marker can wrap several labels at once. The template owns each name:
-# #[popup=btop]#[label]CPU#[default] #{p-3:flash.plugin.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.plugin.sysinfo.memory_label}#[nopopup]
+# #[popup=btop]#[label]CPU#[default] #{p-3:flash.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.sysinfo.memory_label}#[nopopup]
 # CPU/MEM/DSK are percentages (`p-3` keeps two digits); BAT is unpadded; NET is a byte rate (`p-4`).
 # Colour a name with #[label] and print the metric from a plugin or a source you own.
 # Example with combined metrics and the time on the right:
 # template = """
 # #[align=left]#[pill]#{flash.mode}#[nopill]
-# #[align=right]#{flash.plugin.sysinfo.cpu_summary} · #{flash.plugin.sysinfo.memory_summary} · %H:%M
+# #[align=right]#{flash.sysinfo.cpu_summary} · #{flash.sysinfo.memory_summary} · %H:%M
 # """
+
+# Reusable named status-format fragments (`[statusbar.modules]`): expand with
+# `#{module:user.<name>}` (or `#{module:<name>}`) in the bar, popups, widgets
+# or monitors, alongside plugin-declared `#{module:<plugin_id>.<name>}`.
+# [statusbar.modules]
+# clock = "#[fg=#EBCB8B]#{flash.date}"
 
 # Use native #(shell command) for asynchronous tmux shell jobs. For explicit
 # argv, a poll cadence, or rotating output lines, declare a named Flash source
@@ -608,10 +655,10 @@ cwd = "~"
 # enabled = true
 # template = """
 # #[fg=#EBCB8B,bold]#{host_short}#[default]#[align=right]%a %d %b %H:%M
-# CPU #[meter=10]#{flash.plugin.sysinfo.cpu_percent}#[nometer] #{flash.plugin.sysinfo.cpu_percent}%% · \
-# MEM #[spark=0/100]#{flash.plugin.sysinfo.memory_history}#[nospark]
+# CPU #[meter=10]#{flash.sysinfo.cpu_percent}#[nometer] #{flash.sysinfo.cpu_percent}%% · \
+# MEM #[spark=0/100]#{flash.sysinfo.memory_history}#[nospark]
 # #[fg=#4C566A]#{R:─,#{flash.widget.columns}}#[default]
-# #{flash.plugin.processes.top_cpu}
+# #{flash.processes.top_cpu}
 # """
 # screen = "primary"        # "primary", "all", or a display number (1 = leftmost)
 # anchor = "top_right"      # top_left, top_centre, top_right, centre_left, centre,
@@ -693,7 +740,7 @@ cwd = "~"
 # days = ["mon", "tue", "wed", "thu", "fri"]
 # run = ["flash", "calendar", "join"]
 # [monitors.disk_cleanup]
-# value = "#{flash.plugin.sysinfo.disks_percent}"
+# value = "#{flash.sysinfo.disks_percent}"
 # warning = 90
 # alert = false
 # timeout = 1800
@@ -708,7 +755,7 @@ cwd = "~"
 # charging, full, on the adapter or without a battery it reads nothing.
 [monitors.battery]
 enabled = true
-value = "#{?#{==:#{flash.plugin.sysinfo.power_state},discharging},#{flash.plugin.sysinfo.power_percent}%%,}"
+value = "#{?#{==:#{flash.sysinfo.power_state},discharging},#{flash.sysinfo.power_percent}%%,}"
 direction = "below"
 warning = 20
 error = 10
@@ -718,7 +765,7 @@ interval = 60
 # Startup-volume usage, from the sysinfo plugin.
 [monitors.disk]
 enabled = true
-value = "#{flash.plugin.sysinfo.disks_percent}%%"
+value = "#{flash.sysinfo.disks_percent}%%"
 direction = "above"
 warning = 90
 error = 97
@@ -729,7 +776,7 @@ interval = 60
 # does not count as available.
 [monitors.memory]
 enabled = true
-value = "#{flash.plugin.sysinfo.memory_pressure}%%"
+value = "#{flash.sysinfo.memory_pressure}%%"
 direction = "above"
 warning = 85
 error = 95
@@ -740,23 +787,23 @@ interval = 60
 # The alert names them.
 [monitors.plugin_errors]
 enabled = true
-value = "#{flash.plugin.error_count}"
+value = "#{flash.plugins.error_count}"
 direction = "above"
 warning = 1
 message = "Failing plugins"
-detail = "#{flash.plugin.errors}"
+detail = "#{flash.plugins.errors}"
 interval = 60
 
 # How long the latest plugin launch took to spawn its process. macOS can stall
 # an exec for seconds while syspolicyd is busy.
 [monitors.plugin_spawn]
 enabled = true
-value = "#{flash.plugin.spawn_ms} ms"
+value = "#{flash.plugins.spawn_ms} ms"
 direction = "above"
 warning = 1000
 error = 5000
 message = "Slow process launch"
-detail = "#{flash.plugin.spawn_id} #{flash.plugin.spawn_ms} ms"
+detail = "#{flash.plugins.spawn_id} #{flash.plugins.spawn_ms} ms"
 interval = 60
 
 [flashlight]
@@ -771,9 +818,14 @@ frecency_max_boost = 600
 live_query_timeout_ms = 1000
 # Number of suggestion rows shown below the command bar.
 suggestion_count = 10
-# The default flashlight pool is intentionally location-only: apps, tabs,
-# tmux windows, and any plugin-provided location entities.
-# Other sources are hidden unless the query names their type (@notes, @emojis).
+# Bare flashlight searches every warm and per-scope source (apps, tabs, tmux
+# windows, open windows, bookmarks, history, contacts, notes, reminders,
+# emojis, clipboard, menus, processes, system actions, shortcuts, snippets,
+# network) synchronously from a single open snapshot. Locations lead within
+# each match tier and on an empty prompt; `@<type>` or a bound `!bang` narrows
+# results to one source. Per-query Spotlight file search (`@files` / `!f`) and
+# `!` search bangs stay behind their prefixes so bare typing never refreshes
+# asynchronously.
 # Bonus added to candidates backed by a running process, ordering them ahead
 # of installed-but-not-running rows of the same source inside one match tier.
 precedence_alive_bonus = 10
@@ -824,10 +876,12 @@ app_directories = [
 # terminals = 200
 # tabs = 120
 
-# Optional window placement rules are top-level arrays of tables. A rule
-# applies once when a matching window appears; the first match wins. Use an
-# exact bundle ID, an optional case-insensitive title substring, and either
-# a named position or a complete percentage frame. See docs/windows.md.
+# Optional window placement and tiling rules are top-level arrays of tables.
+# A rule applies once when a matching window appears; the first match wins.
+# Match by any combination of exact `bundle_id`, `app` name, case-insensitive
+# `title_contains`, `role` or `subrole`, and specify placement (`position` or
+# `x`/`y`/`width`/`height`, `screen`) and/or tiling (`float`, `workspace`,
+# `layout`) actions. See docs/windows.md and docs/tiling.md.
 # [[window_rules]]
 # bundle_id = "com.apple.Terminal"
 # position = "lefthalf"
@@ -836,6 +890,11 @@ app_directories = [
 # title_contains = "Downloads"
 # position = "righthalf"
 # screen = 1
+# [[window_rules]]
+# bundle_id = "com.apple.finder"
+# title_contains = "Info"
+# float = true
+# workspace = "3"
 
 [mode]
 # Mode labels shown after the active app name in the persistent status bar
@@ -878,8 +937,9 @@ move_page_lines = 15
 # scroll cancels what is left of the previous one; gg / G stay instant.
 # 0 (the default) scrolls at once.
 scroll_smooth_ms = 0
-# Mouse-down-to-up hold on synthesized clicks (ms); some apps need a
-# non-zero press to register.
+# Mouse-down-to-up hold on synthesized clicks (ms) for declared terminals
+# and modified clicks (20 ms hover settle); unmodified clicks on browsers
+# and native apps use 2 ms hover settle and at most 3 ms hold.
 click_hold_ms = 18
 # Delay between chords of a multi-key `key sequence` (ms) — terminals and
 # remote-desktop apps drop chords sent back-to-back.
@@ -899,23 +959,22 @@ send_key_interval_ms = 35
 #
 # Single modified-key mappings use Carbon. Non-modified keys and sequences
 # are read only by the overlay while Flash is capturing normal-mode input.
-# Command-Control-H toggles HOLD from NORMAL, INSERT or a layer.
-"cmd+ctrl+h" = ["flash", "mode", "hold"]
 #
 # Examples:
 # "cmd+shift+space" = ["flash", "mouse", "target"]
 # "ctrl+alt+n" = ["flash", "mode", "leave"] # enables advanced mode; shared exit shortcut
 # "cmd+ctrl+i" = ["flash", "mode", "insert"]
 # "cmd+ctrl+semicolon" = ["flash", "mode", "command"]
-# mode leave returns INSERT to NORMAL and closes command panels, respecting
-# --restore-mode. It does nothing in NORMAL. mode normal explicitly
-# selects NORMAL regardless of a command panel's recorded return mode.
-# Mode-specific mappings override the same chord here; no exit override is
-# installed by default.
+# mode leave peels one active surface or layer at a time (terminal/command,
+# active hints, status preview popup, then INSERT/HYPER/HOLD/VISUAL/layer)
+# respecting --restore-mode. It does nothing in idle NORMAL. mode normal
+# explicitly selects NORMAL regardless of a command panel's recorded return
+# mode. Mode-specific mappings override the same chord here; no exit
+# override is installed by default.
 # mode leave and mode terminal have no default mappings in any scope; define
 # their shortcuts explicitly. NORMAL's vim keys bind the rest below: i enters
 # INSERT (mode insert), : opens the command line (mode command) and gi
-# focuses a text input while keeping NORMAL (input focus).
+# focuses a text input and enters INSERT (input focus).
 # "cmd+ctrl+a" = ["flash", "app", "open", "--name=Alacritty"]
 # "alt+h" = ["flash", "window", "move", "--position=lefthalf"]
 # "alt+m" = ["flash", "window", "minimize"]
@@ -979,15 +1038,22 @@ hyper = "<leader>"
 # also drops plugin mappings on it; removal applies to this table only.
 # Every unmapped key or chord is swallowed in NORMAL.
 # Use repeat = true to repeat a sequence by pressing its final key again.
-# NORMAL persists. INSERT requires mode insert, which i below runs; no click
-# enters it, with the mouse, f (mouse target) or F (mouse grid), on an input
-# or anywhere else. Flash never edits text: it moves, selects, copies and
-# pastes, and editing belongs to the app. So vim's I, a, A, o, O, S and C are
-# unbound (swallowed), s is the letter jump, and nothing cuts. Every other
-# mapping keeps NORMAL: / (app find) opens Find and t (tab new) opens a tab,
-# then i hands typing to them. : opens the command line. No key here sends
-# the app a chord of its own: y and p are the registers, and the app's own
-# cmd+c / cmd+v belong to INSERT.
+# NORMAL persists across navigation and non-input interactions. INSERT is
+# entered explicitly via `mode insert` (i below) or automatically on
+# typing-intent actions: unmodified primary clicks (physical mouse, f, F, s,
+# mouse pointer, mouse repeat) on text inputs or declared terminals
+# (excluding terminal links), and successful typing-intent commands (/ for
+# app find, t for tab new, gi for input focus, pane splits, and window new
+# in browsers/terminals or focusing an input). Non-input clicks, links,
+# modified/secondary/middle clicks, --multi chains, failed/refused commands
+# and navigation commands (n/N, tab switching, scrolling, move, window
+# focus/move, app open) stay in NORMAL. Leaving INSERT refreshes focus and
+# engages the field for Vim motions. Flash never edits text: it moves,
+# selects, copies and pastes, and editing belongs to the app. So vim's I, a,
+# A, o, O, S and C are unbound (swallowed), s is the letter jump, and
+# nothing cuts. : opens the command line. No key here sends the app a chord
+# of its own: y and p are the registers, and the app's own cmd+c / cmd+v
+# belong to INSERT.
 "h" = ["flash", "move", "left"]
 "l" = ["flash", "move", "right"]
 "j" = ["flash", "move", "down"]
@@ -1002,9 +1068,10 @@ hyper = "<leader>"
 "ctrl+y" = ["flash", "scroll", "line_up"]
 ":" = ["flash", "mode", "command"]
 "i" = ["flash", "mode", "insert"]
-# v / V engage the focused field and start VISUAL there; with nothing
-# editable focused they do nothing.
-"v" = ["flash", "mode", "visual"]
+# Outside engaged text, v enters spatial HOLD drag/select mode (`mode hold`);
+# inside engaged text ([mode.text.mappings]), v enters text VISUAL mode.
+# V engages the focused field and starts linewise VISUAL there.
+"v" = ["flash", "mode", "hold"]
 "V" = ["flash", "mode", "visual", "--line"]
 "gi" = ["flash", "input", "focus"]
 "[a" = { command = ["flash", "app", "previous"], repeat = true }
@@ -1088,22 +1155,23 @@ hyper = "<leader>"
 #   "t" = false
 #   "tf" = ["flash", "mouse", "target", "--triple"]
 #   "tF" = ["flash", "mouse", "grid", "--triple"]
-# s starts no other mapping, so the EasyMotion jump fires at once. v and V
-# match the same glyphs. Backspace edits the letter and Escape cancels.
+# s starts no other mapping, so the text jump fires at once: type a visible
+# character for an instant jump, or press Space on an empty query to label
+# word starts directly. Backspace edits and Escape cancels.
 "f" = ["flash", "mouse", "target"]
 "F" = ["flash", "mouse", "grid"]
-"s" = ["flash", "mouse", "bigram"]
+"s" = ["flash", "mouse", "text"]
 "mf" = ["flash", "mouse", "target", "--move"]
 "mF" = ["flash", "mouse", "grid", "--move"]
-"ms" = ["flash", "mouse", "bigram", "--move"]
+"ms" = ["flash", "mouse", "text", "--move"]
 # mode hold grabs what is under the pointer and drops it again;
-# cmd+ctrl+h is its default all-mode toggle.
+# v enters HOLD outside engaged text.
 "df" = ["flash", "mouse", "target", "--double"]
 "dF" = ["flash", "mouse", "grid", "--double"]
-"ds" = ["flash", "mouse", "bigram", "--double"]
+"ds" = ["flash", "mouse", "text", "--double"]
 "cf" = ["flash", "mouse", "target", "--secondary"]
 "cF" = ["flash", "mouse", "grid", "--secondary"]
-"cs" = ["flash", "mouse", "bigram", "--secondary"]
+"cs" = ["flash", "mouse", "text", "--secondary"]
 # Vimium's <a-f>: a click chain. The labels come back after every click, for
 # the controls the click revealed too, a click on an input included, until
 # Escape. Command held on a label opens a link in a new tab.
@@ -1111,7 +1179,7 @@ hyper = "<leader>"
 "u" = ["flash", "app", "undo"]
 "ctrl+r" = ["flash", "app", "redo"]
 # x closes the current tab (tmux: its window, after Flash asks [y]es / [n]o,
-# because the terminals plugin declares the close destructive) and X reopens the
+# because the tmux plugin declares the close destructive) and X reopens the
 # last closed one. Gate any command the same way with
 # ["flash", "alert", "confirm", "--prompt=Really?", "--command=<topic> <action> [--arg=value]"]. r reloads and R hard-reloads (tmux: refreshes
 # the client); apps without a reload, terminals included, do nothing.
@@ -1150,6 +1218,9 @@ hyper = "<leader>"
 # tab (3gt is tab 3), gm the display, and in text G and gg the line and %
 # the percentage.
 "." = ["flash", "macro", "repeat"]
+# Search the focused app's menu bar (and status-bar extras) on demand without
+# adding menu-walk latency to bare Flashlight opens.
+"<leader>m" = ["flash", "mode", "flashlight", "--query=@menus ", "--restore-mode"]
 
 # mode terminal opens a popup standalone, centred on the focused app's
 # screen and focused (see [popup]):
@@ -1251,7 +1322,7 @@ hyper = "<leader>"
 "G" = ["flash", "scroll", "bottom"]
 "f" = ["flash", "mouse", "target", "--move"]
 "F" = ["flash", "mouse", "grid", "--move"]
-"s" = ["flash", "mouse", "bigram", "--move"]
+"s" = ["flash", "mouse", "text", "--move"]
 "<return>" = ["flash", "mouse", "button", "--state=release", "--mode=hold"]
 "<esc>" = ["flash", "mouse", "button", "--state=cancel", "--mode=hold"]
 "x" = false
@@ -1324,13 +1395,40 @@ enabled = true
 "gk" = ["flash", "move", "up"]
 "p" = ["flash", "register", "paste", "--after"]
 "P" = ["flash", "register", "paste"]
+"a" = ["flash", "mode", "insert", "--at=after_cursor"]
+"A" = ["flash", "mode", "insert", "--at=line_end"]
+"I" = ["flash", "mode", "insert", "--at=first_nonblank"]
+"gI" = ["flash", "mode", "insert", "--at=line_start"]
+"o" = ["flash", "mode", "insert", "--open=below"]
+"O" = ["flash", "mode", "insert", "--open=above"]
+"d" = ["flash", "input", "operator", "--op=delete"]
+"D" = ["flash", "input", "operator", "--op=delete", "--target=line_end"]
+"c" = ["flash", "input", "operator", "--op=change"]
+"C" = ["flash", "input", "operator", "--op=change", "--target=line_end"]
+"y" = ["flash", "input", "operator", "--op=yank"]
+"Y" = ["flash", "input", "operator", "--op=yank", "--target=line_end"]
+"<greater>" = ["flash", "input", "operator", "--op=indent"]
+"<less>" = ["flash", "input", "operator", "--op=outdent"]
+"gu" = ["flash", "input", "operator", "--op=lowercase"]
+"gU" = ["flash", "input", "operator", "--op=uppercase"]
+"g~" = ["flash", "input", "operator", "--op=toggle_case"]
+"x" = ["flash", "input", "delete_char"]
+"X" = ["flash", "input", "delete_char_before"]
+"s" = ["flash", "input", "change_char"]
+"S" = ["flash", "input", "operator", "--op=change", "--target=line"]
+"r" = ["flash", "input", "replace_char"]
+"~" = ["flash", "input", "toggle_case"]
+"J" = ["flash", "input", "join_lines"]
+"gJ" = ["flash", "input", "join_lines", "--raw"]
+"ctrl+a" = ["flash", "input", "increment_number"]
+"ctrl+x" = ["flash", "input", "decrement_number"]
+"v" = ["flash", "mode", "visual"]
 "gv" = ["flash", "mode", "visual", "--reselect"]
 # Escape disengages the field: NORMAL's own keys come back.
 "<esc>" = ["flash", "mode", "leave"]
-# NORMAL's r / R would reload the page, losing what was typed: in text they
-# do nothing. Map them here to take them back. x keeps closing the tab, in a
-# field you typed in too: the close is the one you asked for.
-"r" = false
+# NORMAL's R would hard-reload the page, losing what was typed: in text it does
+# nothing unless mapped here. (Outside engaged text, x/s/d/c/r/J keep their
+# normal Flash meanings.)
 "R" = false
 
 # VISUAL (v, V in text) is a selection the motions grow from where it began:
@@ -1338,16 +1436,66 @@ enabled = true
 # breaks. These keys are read first; the text table's and NORMAL's motions
 # (h j k l, the page keys, w b e 0 $ gg G and the rest) move the selection's
 # moving end, set through Accessibility, or, where the app gives no text,
-# with its own Shift selection keys. Any other key is swallowed. y copies, p
-# and P paste over the selection, each with the
-# app's own keys; a register prefix ("ay, "ap) works as in NORMAL. Nothing
-# cuts, deletes or changes it: Flash never edits text. o moves to the other
-# end; Escape or v / V again deselect. Changing the focus, or a click, ends it.
+# with its own Shift selection keys. Any other key is swallowed. y copies,
+# d and x delete, c and s change into INSERT, p and P paste over, r replaces
+# characters, ~ / u / U change case, > / < indent/outdent, and J joins lines.
+# Every edit uses the app's own keys or a transient pasteboard loan so native
+# undo stays intact; a register prefix ("ay, "ad, "_d, "ap) works as in NORMAL.
+# o and O move to the other end; i* and a* select Vim text objects (iw, aw, i",
+# a(, ip, is, ...); Escape or v / V again deselect. Changing focus or clicking ends it.
 [mode.visual.mappings]
 "y" = ["flash", "selection", "copy"]
+"d" = ["flash", "selection", "delete"]
+"x" = ["flash", "selection", "delete"]
+"c" = ["flash", "selection", "change"]
+"s" = ["flash", "selection", "change"]
+"r" = ["flash", "selection", "replace"]
+"~" = ["flash", "selection", "toggle_case"]
+"u" = ["flash", "selection", "lowercase"]
+"U" = ["flash", "selection", "uppercase"]
+"<greater>" = ["flash", "selection", "indent"]
+"<less>" = ["flash", "selection", "outdent"]
+"J" = ["flash", "selection", "join"]
 "p" = ["flash", "selection", "paste"]
 "P" = ["flash", "selection", "paste"]
 "o" = ["flash", "selection", "swap_ends"]
+"O" = ["flash", "selection", "swap_ends"]
+"iw" = ["flash", "selection", "object", "--kind=word"]
+"aw" = ["flash", "selection", "object", "--kind=word", "--around"]
+"iW" = ["flash", "selection", "object", "--kind=big_word"]
+"aW" = ["flash", "selection", "object", "--kind=big_word", "--around"]
+'i"' = ["flash", "selection", "object", "--kind=double_quote"]
+'a"' = ["flash", "selection", "object", "--kind=double_quote", "--around"]
+"i'" = ["flash", "selection", "object", "--kind=single_quote"]
+"a'" = ["flash", "selection", "object", "--kind=single_quote", "--around"]
+"i`" = ["flash", "selection", "object", "--kind=backtick"]
+"a`" = ["flash", "selection", "object", "--kind=backtick", "--around"]
+"i(" = ["flash", "selection", "object", "--kind=paren"]
+"i)" = ["flash", "selection", "object", "--kind=paren"]
+"ib" = ["flash", "selection", "object", "--kind=paren"]
+"a(" = ["flash", "selection", "object", "--kind=paren", "--around"]
+"a)" = ["flash", "selection", "object", "--kind=paren", "--around"]
+"ab" = ["flash", "selection", "object", "--kind=paren", "--around"]
+"i[" = ["flash", "selection", "object", "--kind=bracket"]
+"i]" = ["flash", "selection", "object", "--kind=bracket"]
+"a[" = ["flash", "selection", "object", "--kind=bracket", "--around"]
+"a]" = ["flash", "selection", "object", "--kind=bracket", "--around"]
+"i{" = ["flash", "selection", "object", "--kind=brace"]
+"i}" = ["flash", "selection", "object", "--kind=brace"]
+"iB" = ["flash", "selection", "object", "--kind=brace"]
+"a{" = ["flash", "selection", "object", "--kind=brace", "--around"]
+"a}" = ["flash", "selection", "object", "--kind=brace", "--around"]
+"aB" = ["flash", "selection", "object", "--kind=brace", "--around"]
+"i<less>" = ["flash", "selection", "object", "--kind=angle"]
+"i<greater>" = ["flash", "selection", "object", "--kind=angle"]
+"a<less>" = ["flash", "selection", "object", "--kind=angle", "--around"]
+"a<greater>" = ["flash", "selection", "object", "--kind=angle", "--around"]
+"it" = ["flash", "selection", "object", "--kind=tag"]
+"at" = ["flash", "selection", "object", "--kind=tag", "--around"]
+"is" = ["flash", "selection", "object", "--kind=sentence"]
+"as" = ["flash", "selection", "object", "--kind=sentence", "--around"]
+"ip" = ["flash", "selection", "object", "--kind=paragraph"]
+"ap" = ["flash", "selection", "object", "--kind=paragraph", "--around"]
 "v" = ["flash", "mode", "visual"]
 "V" = ["flash", "mode", "visual", "--line"]
 "<esc>" = ["flash", "mode", "leave"]
@@ -1418,7 +1566,7 @@ http_inspector_port = 4242
 
 # OpenTelemetry in and out; both are off. See docs/telemetry.md.
 #
-# The receiver takes OTLP/HTTP (protobuf or JSON, gzip or not) on
+# The receiver takes OTLP/HTTP JSON (gzip or not) on
 # 127.0.0.1 only, and keeps what it receives in memory, never on disk.
 # Status formats read its metrics anywhere a value goes, the bar, widgets
 # and [monitors.<name>] alike:
@@ -1451,8 +1599,8 @@ max_spans = 1000
 [telemetry.exporter]
 # Base URL; each signal posts to <endpoint>/v1/<signal>.
 endpoint = ""
-# "http/protobuf" or "http/json".
-protocol = "http/protobuf"
+# "http/json".
+protocol = "http/json"
 # "none" or "gzip".
 compression = "none"
 # Sent with every request, e.g. { "x-honeycomb-team" = "…" }. Explicit
@@ -1487,3 +1635,30 @@ run = []
 # Seconds each command may take; then its process group gets SIGTERM, and the
 # next command runs.
 timeout = 600
+
+# Native local speech-to-text dictation (opt-in; off by default). Uses local
+# CoreML Parakeet Ultra + Silero VAD models and optional post-transcription
+# cleanup via the `polisher` and `ollama` plugins (`[plugins.ollama]`).
+# Trigger with `flash dictate toggle|start|stop|cancel`.
+[dictation]
+# Turn native dictation on. While false, no models load and the microphone is
+# never accessed.
+enabled = false
+# Preferred microphones in priority order (CoreAudio UID, model UID, or
+# case-insensitive device name). Disconnected devices are skipped, falling back
+# to macOS's default input without mutating it.
+microphones = []
+# Custom terms whose exact spellings should be preserved in transcripts.
+vocabulary = []
+# Exact word-boundary text replacements applied after transcription.
+replacements = {}
+# Directory holding `parakeet-ultra/` and `silero-vad/` CoreML model bundles.
+model_dir = "~/Library/Application Support/FluidAudio/Models"
+# Clean up punctuation, fillers and casing after ASR via `dictation.postprocess.v1`
+# (`polisher` -> `llm.v1` / `ollama` plugins; configure URL and model in `[plugins.ollama]`).
+enhance = true
+# Prewarm Silero VAD and Parakeet Ultra models in the background after launch
+# and wake when `enabled = true`.
+prewarm = true
+# Play subtle native system sounds on dictation start and stop.
+sounds = true

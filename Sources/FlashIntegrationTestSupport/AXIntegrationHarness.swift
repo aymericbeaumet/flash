@@ -176,12 +176,16 @@ public enum AXIntegrationHarness {
     let frame =
       frontWindowFrame ?? focusedWindow(pid: app.processIdentifier).flatMap(frame(of:))
       ?? unionScreenFrame()
+    let displays = NSScreen.screens.map {
+      AppContext.Display(frame: $0.frame, scale: $0.backingScaleFactor)
+    }
     return AppContext(
       bundleIdentifier: app.bundleIdentifier ?? "",
       processID: app.processIdentifier,
       runningApp: app,
       frontWindowFrame: frame,
-      allScreensFrame: unionScreenFrame())
+      allScreensFrame: unionScreenFrame(),
+      displays: displays)
   }
 
   public static func discoverFinalizedTargets(

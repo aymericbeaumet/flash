@@ -2,20 +2,22 @@
 
 [fuzzel](https://codeberg.org/dnkl/fuzzel) "is a Wayland-native application
 launcher and fuzzy finder, inspired by rofi and dmenu", by the author of the
-foot terminal: desktop entries with icons, a memory of what you launch
-often, a dmenu mode that speaks rofi's icon protocol, a password mode,
-fzf-style matching, Emacs keys and true fractional scaling. It is MIT C,
-1.15.0 in September 2026, developed on Codeberg (about 960 stars there), and
-runs on Wayland compositors only. On a Mac the [flashlight](../flashlight.md)
-is the launcher and `flash menu choose` the dmenu mode, without fuzzel's
-`--with-nth` and `--accept-nth` field handling or its password mode.
+foot terminal: desktop entries with icons, a memory of what you launch often,
+a dmenu mode that speaks rofi's icon protocol, a password mode, fzf-style
+matching, Emacs keys and true fractional scaling.
+
+It is MIT C, 1.15.0 in September 2026, developed on Codeberg (about 960 stars
+there), and runs on Wayland compositors only. On a Mac the
+[flashlight](../flashlight.md) is the launcher and `flash menu choose` the
+dmenu mode, without fuzzel's `--with-nth` and `--accept-nth` field handling or
+its password mode.
 
 | | fuzzel | Flash |
 | --- | --- | --- |
 | License, price | MIT, free | MIT, free |
 | Platforms | Wayland (layer-shell) | macOS 13+ |
 | Lists | Desktop entries with icons, executables in `$PATH` | Apps, browser tabs, tmux windows, windows, files, processes, menus, emoji, clipboard, plugin sources |
-| Picker for scripts | `--dmenu`, `--dmenu0`, `--index`, field selection, password mode, prompt and message | `flash menu choose`: lines in, one line out |
+| Picker for scripts | `--dmenu`, `--dmenu0`, `--index`, field selection, password mode, prompt and message | `flash menu choose` (`--prompt=<label>`): lines in, one line out |
 | Matching | `exact`, `fzf` or `fuzzy`, with tunable distances | Typo-tolerant tiers and frecency |
 | Configuration | `fuzzel.ini`, `--override` for any key | `flash.toml`, live reload |
 | Maintenance | 1.15.0, September 2026; active | 2.0.0, November 2026 |
@@ -29,8 +31,10 @@ is the launcher and `flash menu choose` the dmenu mode, without fuzzel's
   `menu choose` takes lines and answers with one.
 - **A password mode** (`--password`) that masks what you type; Flash's
   picker shows it.
-- **Icons**, from your icon theme or per row through rofi's protocol; the
-  flashlight's rows are text.
+- **Custom icon themes and per-row script icons**, from your icon theme or
+  through rofi's protocol in dmenu mode. The flashlight renders native macOS
+  icons on app, window and file rows (and persists command history and
+  frecency across restarts), while `menu choose` rows stay plain text.
 - **Every detail is configurable**: colours, borders, radius, padding,
   fonts, anchoring, the matcher's distances, all in one ini file.
 - **Speed on Wayland**, with render and match workers and true fractional
@@ -68,7 +72,7 @@ is the launcher and `flash menu choose` the dmenu mode, without fuzzel's
 | `fuzzel --dmenu` | `flash menu choose` |
 | `--index`, `--with-nth`, `--accept-nth`, `--dmenu0` | Not available; print the field you need and match it back in the script |
 | `--password` | Not available |
-| `--prompt`, `--placeholder`, `--mesg` | Not available |
+| `--prompt`, `--placeholder`, `--mesg` | `--prompt=<label>` sets the prompt; `--placeholder` and `--mesg` are not available |
 | `--match-mode=fzf` | The flashlight's own scorer |
 | `--list-executables-in-path` | `:!cmd` on the command line |
 | `--launch-prefix` | Not needed: apps open through Launch Services |

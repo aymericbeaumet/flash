@@ -11,18 +11,20 @@ better choice for several people.
 | --- | --- | --- |
 | License, price | MIT, free | MIT, free |
 | Platforms | macOS 14+ stable; Linux (X11, Wayland) and Windows 10+ beta | macOS 13+ only |
-| Permissions | Accessibility; Screen Recording for the `vision`, `contour` and `segment` strategies | Accessibility; Automation per browser when tabs are listed; Screen Recording only for `:screenshot screen`, which runs Apple's `screencapture` |
-| Hints from | `axtree` (default), `vision` (on-device OCR), `contour`, `segment` | Accessibility tree; tmux control mode for terminal panes |
-| Pointer modes | Hints, grid, recursive grid, bisect, scroll, monitor select, user-defined modes | Hints, keyboard-shaped grid, bisect, pointer mode, monitor select, warp, saved positions, scroll target; user-defined layers |
-| Beyond pointing | Hooks, `neru watch` event stream | Persistent NORMAL mode with per-app actions, flashlight search, status bar, widgets, popups, window placement, plugins; `flash events watch` event stream |
+| Permissions | Accessibility; Screen Recording for the `vision`, `contour` and `segment` strategies | Accessibility; Automation per browser when tabs are listed; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen`; optional Microphone for `[dictation]` |
+| Hints from | `axtree` (default), `vision` (on-device OCR), `contour`, `segment` | Accessibility tree; optional activation-only local Apple Vision OCR fallback (`AppleVisionOCR` on ANE, macOS 14+); tmux/WezTerm/Kitty/Terminal/Ghostty/iTerm2 terminal hints |
+| Pointer modes | Hints, grid, recursive grid, bisect, scroll, monitor select, user-defined modes | 3-primitive targeting (`f` + live `/` search + `Shift-Tab` scope cycle, `s` text/word jump, `F` keyboard-shaped grid or bisect), hover-then-rehint (`mf`), pointer mode, monitor select, scroll target; user-defined layers |
+| Beyond pointing | Hooks, `neru watch` event stream | Persistent NORMAL mode with per-app actions, Flashlight (`!claude`/`!chatgpt`), native local dictation, Universal Switcher, single-key scratchpad, status bar, widgets, popups, window placement, tiling, plugins; `flash events watch` |
 | Configuration | One TOML; CLI; IPC socket with JSON schemas and a Go client | One TOML, live reload, `flash config check`; `flash <topic> <action>` over a versioned IPC socket with JSON Schemas; no client library beyond the CLI |
-| Maintenance | Weekly releases since 2025-11; 11 open issues | 1.0.0 in October 2026; nightly from `main`; one maintainer |
+| Maintenance | Weekly releases since 2025-11; 11 open issues | 2.0.0, November 2026; nightly from `main`; one maintainer |
 
 ## Where Neru is stronger
 
-- **It works where Accessibility does not.** OCR, contour and segmentation
-  label canvases, games, remote desktops and Electron apps with thin trees.
-  Flash offers only the grid there, by design.
+- **Contour and segmentation strategies beyond text.** Alongside OCR, Neru
+  offers `contour` and `segment` vision strategies for icon-only canvases and
+  games. Flash's local Apple Vision OCR fallback (`AppleVisionOCR`) detects
+  visible text and URLs on opaque canvases (macOS 14+), leaving unlabeled icons
+  to the keyboard grid (`F`).
 - **Three platforms.** The same config follows you to Linux and Windows,
   with the caveat that those builds are beta.
 - **A client library.** Both have a versioned socket protocol with JSON
@@ -34,23 +36,30 @@ better choice for several people.
 
 ## Where Flash is stronger
 
-- **Accessibility only.** No Screen Recording prompt ever, and nothing in
-  the process reads pixels. The [privacy page](../privacy.md) lists every
-  prompt and file.
+- **Accessibility first, ephemeral local OCR fallback.** Flash runs cleanly
+  with Accessibility alone; when Screen Recording is granted on macOS 14+, its
+  activation-only Apple Vision OCR fallback runs on the Neural Engine only for
+  opaque/thin-tree windows, never during background refreshes or over password
+  managers, and drops its pixel buffer immediately in RAM
+  ([privacy](../privacy.md#local-ocr-and-local-ai)).
 - **A persistent modal layer.** NORMAL stays on across apps; `]t` resolves
   to the next tab in a browser, Finder or tmux because actions come from
   plugin bindings, not raw chords. Neru's modes are transient layers; Flash
   has those too, as [layers](../layers.md) that take counts and
   sequences and return to the mode they were entered from.
-- **Terminal hints** on tmux panes, URLs, file paths and status-bar tabs,
-  kept warm from tmux's control mode.
-- **Everything after the click.** flashlight (apps, tabs, emoji,
-  math, currency), the status bar, widgets and PTY popups share one plugin
-  set. Neru deliberately stops at pointing.
-- **Window placement** and directional focus are built in; Neru moved that
-  into a separate tool.
-- **Sandboxed plugins** with declared capabilities and a Rust SDK.
-- **Lower macOS floor** (13 against Neru's 14).
+- **Terminal hints** on tmux panes (safe in copy-mode, zoomed panes, and
+  popups), wrapped URLs, file paths and status-bar tabs, plus WezTerm/Kitty and
+  non-tmux Terminal.app/Ghostty/iTerm2 AX links.
+- **Everything after the click — self-serve and lazy.** Flashlight (with
+  `!claude`/`!chatgpt` desktop prompting), native local voice dictation,
+  Universal Switcher, single-key scratchpad, unified `ctrl+w`, status bar,
+  widgets and PTY popups share one file — and unused `FlashModule` subsystems
+  stay completely dormant until configured. Neru deliberately stops at pointing.
+- **Window placement and tiling** are built in; Neru moved that into a separate
+  tool.
+- **Standalone zero-`unsafe` Rust plugins** running in isolated per-plugin
+  Seatbelt sandboxes with declared capabilities.
+- **Lower macOS floor** (13 against Neru's 14 for Accessibility hints).
 
 ## Flash features you might like
 
@@ -66,8 +75,8 @@ better choice for several people.
   ([screen capture](../privacy.md#screen-capture)).
 - `mouse target --search` types visible text to pick a target, next to the
   labels you already know from `/` in Neru.
-- `--words`, `--path`, `--sticky` and `--multi` for text selection and
-  batch clicks ([commands](../commands.md)).
+- `mouse text` (bigram jump + Space for word starts) and `mouse target --multi`
+  for text selection and batch clicks ([commands](../commands.md)).
 - `:help` opens a browser page that checks permissions, mappings and plugins
   for this Mac ([browser help](../help.md)).
 - Latency is logged per activation, with a benchmark script
@@ -79,19 +88,19 @@ better choice for several people.
 | --- | --- |
 | Hints (`Primary+Shift+Space`) | `["flash", "mouse", "target"]` |
 | Grid, recursive grid | `["flash", "mouse", "grid"]`; each key zooms into its cell |
-| Bisect | `["flash", "mouse", "grid", "--bisect"]` |
+| Bisect | `[hints] grid_style = "bisect"` with `["flash", "mouse", "grid"]` |
 | Scroll mode | NORMAL's `ctrl+e`/`ctrl+y`, and in a page `ctrl+d`/`ctrl+u` and `gg`/`G` (in a list or a text field they move the selection or the caret); `scroll target` picks the area |
 | Monitor select (`monitor_select`) | NORMAL `gm`, or `["flash", "mouse", "screens", "--focus"]`; Flash numbers displays left to right, then top to bottom |
 | `neru action move_monitor [--previous]` | `["flash", "mouse", "screens", "--direction=next"]` (or `previous`) |
 | `hide_overlay_in_screen_share = true` | `[app] hide_from_capture = true`, a config key rather than a runtime toggle |
-| `/` filter in hints | `["flash", "mouse", "target", "--search"]` |
+| `/` filter in hints | Press `/` directly while `f` hints are up (zero re-walk), or bind `["flash", "mouse", "target", "--search"]` |
 | `capture_scope = "screen"` | `["flash", "mouse", "target", "--scope=screen"]` |
-| Menu bar, Dock hints | `mouse menubar`, `mouse dock`, `mouse notifications` |
+| Menu bar, Dock hints | `mouse target --scope=system` (or `Shift-Tab` while `f` is up) |
 | `[[hints.app_configs]]` per bundle | `[mode.apps."<bundle id>".normal.mappings]` |
 | A custom mode (a name, an indicator, a key table) | A `[mode.layers.<name>]` table with a `label`, entered by `["flash", "mode", "layer", "--name=<name>"]`; Escape leaves it ([layers](../layers.md)) |
 | `neru config reload` | Saving the file; `flash config check` validates it |
 | `neru watch`, hooks | `flash events watch` (`--name=<glob,...>`, NDJSON); `[monitors.<name>]` with `event` and `run` for hooks |
-| OCR strategies | Nothing. Use the grid. |
+| OCR strategy (`vision`) | Built-in local Apple Vision OCR fallback (`[hints] ocr_fallback = true`, or `mouse target --ocr`, macOS 14+); for unlabeled icons, use `mouse grid` |
 
 ```toml
 [mode.all.mappings]
@@ -99,7 +108,7 @@ better choice for several people.
 "cmd+ctrl+i" = ["flash", "mode", "insert"]
 "cmd+shift+space" = ["flash", "mouse", "target"]
 "cmd+shift+alt+space" = ["flash", "mouse", "grid"]
-"cmd+shift+c" = ["flash", "mouse", "grid", "--bisect"]
+"cmd+shift+c" = ["flash", "mouse", "target", "--scope=system"]
 "cmd+shift+w" = ["flash", "mode", "layer", "--name=window"]
 
 [mode.apps."com.apple.Safari".all.mappings]

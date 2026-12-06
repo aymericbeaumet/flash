@@ -2,8 +2,9 @@
   "id": "feed",
   "name": "Feed",
   "version": "0.1.0",
-  "description": "Publish the latest 24 hours of RSS articles as a host-rotated status-bar carousel. summary carries links and article previews; label is the headline alone, so the template owns the name, the colour, and the hover. cycle_interval defaults to 30 seconds. Configure url to enable fetching.",
-  "exec": ["./flash-plugin-feed"],
+  "description": "Publish the most recent RSS articles as a host-rotated status-bar carousel. summary carries links and article previews; label is the headline alone, so the template owns the name, the colour, and the hover. cycle_interval defaults to 30 seconds and max_items defaults to 20. Configure url to enable fetching.",
+  "detect": "universal",
+  "binary": "flash-plugin-feed",
   "settings": {
     "url": {
       "type": "string",
@@ -22,13 +23,27 @@
       "default": 30,
       "min": 1,
       "max": 86400
+    },
+    "max_items": {
+      "type": "integer",
+      "description": "Maximum number of most recent articles to rotate in the carousel.",
+      "default": 20,
+      "min": 1,
+      "max": 200
     }
   },
-  "capabilities": ["network_fetch"],
-  "fetch_settings": ["url"],
+  "capabilities": [
+    "network_fetch"
+  ],
+  "fetch_settings": [
+    "url"
+  ],
   "fetch_limits": {
     "max_bytes": 4194304,
     "timeout_ms": 15000
   },
-  "status": ["summary", "label"]
+  "status": [
+    "summary",
+    "label"
+  ]
 }

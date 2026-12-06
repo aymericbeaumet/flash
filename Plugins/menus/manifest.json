@@ -1,20 +1,27 @@
 {
   "id": "menus",
   "name": "Menus",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "The menu-bar commands of the app you are in, as `@menus` rows in the flashlight: find a menu item by name (`File › Export…`) and press it without opening a menu.",
-  "exec": [
-    "./flash-plugin-menus"
+  "detect": "universal",
+  "binary": "flash-plugin-menus",
+  "capabilities": [
+    "accessibility"
   ],
   "sources": [
     {
       "name": "menus.items",
       "type": "menus",
       "priority": "high",
-      "live": "per_scope"
+      "live": "per_scope",
+      "default_pool": false
     }
   ],
-  "capabilities": [
-    "accessibility"
+  "modules": [
+    {
+      "id": "menus",
+      "on_source": ["menus.items"],
+      "idle_ttl_ms": 60000
+    }
   ]
 }

@@ -3,12 +3,14 @@
 //! the plugin performs.
 
 /// `caffeinate on [--minutes=N]`, `caffeinate off`,
-/// `caffeinate toggle [--minutes=N]` and `caffeinate status`.
+/// `caffeinate toggle [--minutes=N]`, `caffeinate extend --minutes=N` and
+/// `caffeinate status`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     On(Option<u32>),
     Off,
     Toggle(Option<u32>),
+    Extend(u32),
     Status,
 }
 
@@ -55,6 +57,26 @@ impl State {
             Request::On(minutes) => self.start(minutes),
             Request::Toggle(_) if self.is_on() => self.stop(),
             Request::Toggle(minutes) => self.start(minutes),
+            Request::Extend(minutes) => self.start(Some(minutes)),
+        }
+    }
+
+    /// Extend an active timed hold by `add_seconds`, or start a new timed hold
+    /// when nothing is held. Refuses to shorten an indefinite hold.
+    pub fn extend(
+        &mut self,
+        add_seconds: u64,
+        remaining_seconds: Option<u64>,
+    ) -> Result<Vec<Effect>, &'static str> {
+        match self.hold {
+            None => Ok(self.start_seconds(Some(add_seconds))),
+            Some(hold) if hold.seconds.is_some() => {
+                let total = remaining_seconds.unwrap_or(0).saturating_add(add_seconds);
+                Ok(self.start_seconds(Some(total)))
+            }
+            Some(_) => {
+                Err("caffeinate hold is indefinite; use caffeinate on --minutes=<n> to set a bound")
+            }
         }
     }
 
@@ -75,11 +97,15 @@ impl State {
     }
 
     fn start(&mut self, minutes: Option<u32>) -> Vec<Effect> {
+        self.start_seconds(minutes.map(|minutes| u64::from(minutes) * 60))
+    }
+
+    fn start_seconds(&mut self, seconds: Option<u64>) -> Vec<Effect> {
         let mut effects = self.stop();
         self.last_generation = self.last_generation.wrapping_add(1);
         let hold = Hold {
             generation: self.last_generation,
-            seconds: minutes.map(|minutes| u64::from(minutes) * 60),
+            seconds,
         };
         self.hold = Some(hold);
         effects.push(Effect::Acquire(hold));
@@ -175,5 +201,22 @@ mod tests {
         let mut state = State::default();
         let hold = acquired(&state.apply(Request::On(Some(u32::MAX))));
         assert_eq!(hold.seconds, Some(u64::from(u32::MAX) * 60));
+    }
+
+    #[test]
+    fn extend_starts_when_off_adds_to_timed_and_rejects_indefinite() {
+        let mut state = State::default();
+        let started = state.extend(600, None).unwrap();
+        assert_eq!(started.len(), 1);
+        assert_eq!(acquired(&started).seconds, Some(600));
+
+        let extended = state.extend(900, Some(420)).unwrap();
+        assert_eq!(extended.len(), 2);
+        assert_eq!(extended[0], Effect::Release);
+        assert_eq!(acquired(&extended).seconds, Some(1_320));
+
+        let _ = state.apply(Request::On(None));
+        assert!(state.extend(300, None).is_err());
+        assert_eq!(state.hold().unwrap().seconds, None);
     }
 }

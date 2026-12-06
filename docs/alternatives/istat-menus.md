@@ -11,10 +11,10 @@ it measures far more than Flash does.
 | | iStat Menus 7 | Flash |
 | --- | --- | --- |
 | License, price | Closed; one-time licence, $11.99 on the App Store, or Setapp | MIT, free |
-| Metrics | CPU per core, GPU, memory pressure, compressed memory and swap, disk space and activity, network with per-app bandwidth, battery including Bluetooth devices, weather, world clocks | CPU and GPU use, load, memory, disk space and I/O, default-route network, battery and its health, top processes, the focused app's process tree, AI quotas, any command's output |
+| Metrics | CPU per core, GPU, memory pressure, compressed memory and swap, disk space and activity, network with per-app bandwidth, battery including Bluetooth devices, weather, world clocks | CPU and GPU use, load, memory and memory pressure, disk space and I/O, default-route network, battery and its health, top processes, the focused app's process tree, AI quotas, any command's output |
 | Sensors, fans | Temperatures, fans, voltages, current and power; fan control outside the App Store build; S.M.A.R.T. | Battery temperature only; no SMC sensors, fans or S.M.A.R.T. |
 | History | Stored graphs; the help documents hour (6 s samples) and day (144 s samples) views | 20-sample charts per plugin; a named source keeps up to 512 numbers |
-| Alerts | Rules on CPU, GPU, memory, disks, network, sensors, battery, power and weather; temporary or persistent macOS notifications | `[monitors.<name>]` warning and error thresholds on any numeric value; Flash's centred alert |
+| Alerts | Rules on CPU, GPU, memory, disks, network, sensors, battery, power and weather; temporary or persistent macOS notifications | `[monitors.<name>]` warning and error thresholds on any numeric value; Flash's centred alert, plus optional macOS Notification Center alerts (`notify = true`) |
 | Surfaces | Menu-bar items, or one combined item | Flash's own bar, which hides the native menu bar; desktop widgets; popups |
 | Keyboard | Hotkeys that open and close a menu | Hints on bar segments, popups and details by mapping or `:sysinfo cpu` |
 | Configuration | Settings window, settings export | One TOML file, validated by `flash config check` |
@@ -26,13 +26,15 @@ it measures far more than Flash does.
 - **Sensors and fans.** Temperatures, voltages, power and fan speeds from
   the SMC, fan control, and S.M.A.R.T. status. Flash reads none of them and
   its status plugins treat them as out of scope.
-- **Breadth.** Memory pressure as macOS reports it, per-app network
-  bandwidth, Bluetooth device batteries, weather and world clocks.
+- **Breadth.** Compressed memory and swap breakdowns, per-app network
+  bandwidth, Bluetooth device batteries, weather and world clocks. (Flash
+  reports macOS kernel memory pressure via `#{flash.sysinfo.memory_pressure}`.)
 - **Stored history graphs** in a history database; Flash keeps the last 20
   samples of each plugin chart, and up to 512 for a named source.
-- **Notifications that stay.** Rules can post persistent macOS
-  notifications that remain until closed. Flash's alert is its own centred
-  overlay, not a macOS notification, and only appears while Flash runs.
+- **Per-rule notification styles.** Rules can post persistent macOS
+  notifications through a dedicated helper. Flash monitors show a centred
+  overlay by default and can also post to Notification Center (`notify = true`,
+  each monitor replacing its previous notification) while Flash runs.
 - **Polish and no configuration.** A settings window, colours and item
   order to taste, and a product refined over seven major versions.
 
@@ -53,10 +55,10 @@ it measures far more than Flash does.
 
 ## Flash features you might like
 
-- `#{flash.plugin.processes.top_cpu}` and `#{flash.plugin.processes.top_mem}`
+- `#{flash.processes.top_cpu}` and `#{flash.processes.top_mem}`
   tables in a widget or a text popup, like the top-apps list in iStat's CPU
   and memory menus ([process values](../status-format.md#process-values)).
-- `#{flash.plugin.processes.focused_app_details}`: the focused app and all its
+- `#{flash.processes.focused_app_details}`: the focused app and all its
   helper processes, summed.
 - `:sysinfo cpu`, `:sysinfo memory`, `:sysinfo disks`, `:sysinfo network` and
   `:sysinfo power`: the details pager, from the keyboard.
@@ -68,15 +70,15 @@ it measures far more than Flash does.
 
 | iStat Menus | Flash |
 | --- | --- |
-| CPU item with a graph | `#{p-3:flash.plugin.sysinfo.cpu_label}` and `#[spark]#{flash.plugin.sysinfo.cpu_history}#[nospark]` |
-| Memory item | `#{flash.plugin.sysinfo.memory_percent}`; it counts cached pages and is not pressure |
-| Memory pressure | `#{flash.plugin.sysinfo.memory_pressure}`, watched by the built-in `memory` monitor |
-| Disk space, activity | `#{flash.plugin.sysinfo.disks_percent}`, `#{flash.plugin.sysinfo.disks_read}` and `write` |
-| Network item | `#{flash.plugin.sysinfo.network_label}`, `down_bps`, `up_bps` |
+| CPU item with a graph | `#{p-3:flash.sysinfo.cpu_label}` and `#[spark]#{flash.sysinfo.cpu_history}#[nospark]` |
+| Memory item | `#{flash.sysinfo.memory_percent}`; it counts cached pages and is not pressure |
+| Memory pressure | `#{flash.sysinfo.memory_pressure}`, watched by the built-in `memory` monitor |
+| Disk space, activity | `#{flash.sysinfo.disks_percent}`, `#{flash.sysinfo.disks_read}` and `write` |
+| Network item | `#{flash.sysinfo.network_label}`, `down_bps`, `up_bps` |
 | Per-app bandwidth | Apple's `nettop` in a terminal popup |
-| Battery item | `#{flash.plugin.sysinfo.power_percent}`, `#{flash.plugin.sysinfo.power_state}` |
+| Battery item | `#{flash.sysinfo.power_percent}`, `#{flash.sysinfo.power_state}` |
 | Sensors, fans | Not available; keep iStat Menus, or a named source running a sensor CLI such as [macmon](https://github.com/vladkens/macmon) |
-| Rule: CPU above a value | `[monitors.<name>]` over `#{flash.plugin.sysinfo.cpu_percent}` |
+| Rule: CPU above a value | `[monitors.<name>]` over `#{flash.sysinfo.cpu_percent}` |
 | Rule: low disk space | The built-in `disk` monitor; `[monitors.disk] warning = 80` retunes it |
 | Hotkey to open a menu | `["flash", "mode", "terminal", "--name=btop"]` |
 | Combined mode | One template line |
@@ -85,7 +87,7 @@ it measures far more than Flash does.
 ```toml
 [statusbar]
 enabled = true
-template = "#[align=right]#[popup=btop]#[label]CPU#[default] #{p-3:flash.plugin.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.plugin.sysinfo.memory_label}#[nopopup] %H:%M"
+template = "#[align=right]#[popup=btop]#[label]CPU#[default] #{p-3:flash.sysinfo.cpu_label} #[label]MEM#[default] #{p-3:flash.sysinfo.memory_label}#[nopopup] %H:%M"
 
 [popup.btop]
 command = ["btop"]
@@ -93,7 +95,7 @@ size = "90%x85%"
 persistent = true
 
 [monitors.cpu]
-value = "#{flash.plugin.sysinfo.cpu_percent}%%"
+value = "#{flash.sysinfo.cpu_percent}%%"
 warning = 80
 error = 95
 message = "CPU busy"
@@ -108,7 +110,7 @@ message = "CPU busy"
 
 The two can share a Mac: iStat Menus items live in the native menu bar,
 which Flash hides while its own bar is enabled and reaches with
-`mouse menubar`. Keep iStat Menus for sensors, fans and stored history, and
+`mouse target --scope=system`. Keep iStat Menus for sensors, fans and stored history, and
 let Flash's monitors cover the values iStat cannot see.
 
 *Checked 2026-10-20 against the

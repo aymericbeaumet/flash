@@ -2,13 +2,14 @@
 
 A monitor watches one value Flash already has — battery charge, startup-disk
 usage, memory pressure, plugin health, a source you own, any metric a program
-sends Flash over OpenTelemetry — and shows the
-centred alert when that value crosses a threshold. With a `run`, it also calls
-a command when it rises, or on every change of a value it has no thresholds
-for. A monitor can watch a host event instead of a value — the Mac waking, an
-app quitting, a display connected, the screen unlocking — and run a command
-each time: the same table is Flash's "when X happens, do Y". Every monitor,
-with its current value and state, is listed on the help's live
+sends Flash over OpenTelemetry — and shows the centred alert when that value
+crosses a threshold. With a `run`, it also calls a command when it rises, or
+on every change of a value it has no thresholds for.
+
+A monitor can watch a host event instead of a value — the Mac waking, an app
+quitting, a display connected, the screen unlocking — and run a command each
+time: the same table is Flash's "when X happens, do Y". Every monitor, with
+its current value and state, is listed on the help's live
 [monitors page](/monitors): `flash monitors show` opens it.
 
 Monitors are not the `sysinfo` [status plugin](status-plugins.md) (CPU,
@@ -100,7 +101,7 @@ The value is expanded exactly as the bar would expand it — plugin segments,
 `#{flash.source.<name>}`, `#()` jobs, conditionals, `strftime` — and its
 styles are dropped. The text must then start with a number, read like a
 meter's: `42`, `-3`, `0.75`, `.5`. Anything after the number is kept for
-display, so `"#{flash.plugin.sysinfo.disks_percent}%%"` reads `93` and shows `93%`.
+display, so `"#{flash.sysinfo.disks_percent}%%"` reads `93` and shows `93%`.
 As in the bar, `%%` is a literal percent sign. A value that is empty or
 starts with anything else is *unknown*: no alert, and no recovery either.
 
@@ -185,7 +186,7 @@ scripts ([IPC protocol](ipc-protocol.md#events)):
 | `core:volumes.changed` | A volume mounted, unmounted or was renamed | — |
 | `core:displays.changed` | A display was connected or removed | `added`, `removed`, `displays` |
 | `core:space.changed` | The active Space changed | — |
-| `core:workspace.changed` | The focused [tiling](tiling.md) workspace changed | `workspace`, `previous`, `workspaces` |
+| `tiling:workspace.changed` | The focused [tiling](tiling.md) workspace changed (emitted by the `tiling` plugin) | `workspace`, `previous`, `workspaces` |
 | `core:system.slept`, `core:system.woke` | The Mac went to sleep, and woke | — |
 | `core:displays.slept`, `core:displays.woke` | The displays slept, and woke | — |
 | `core:screen.locked`, `core:screen.unlocked` | The lock screen came up, and went away | — |
@@ -197,7 +198,7 @@ scripts ([IPC protocol](ipc-protocol.md#events)):
 | `core:mode.changed` | Flash's mode changed | `mode`, `previous` (as `resident status` names them) |
 | `core:hints.shown`, `core:hints.committed`, `core:hints.cancelled` | A hint session drew its labels, committed a target, or ended without one | `surface`; `targets` when shown |
 | `core:monitor.triggered` | A value monitor rose into warning or error | `monitor`, `level` |
-| `core:ax.changed`, `core:calendar.changed`, `core:session.opened`, `core:status.observed` | Plugin plumbing: an AX notification, the calendar changing (heard only by plugins holding `calendar_events`, never by a monitor), the flashlight opening, a plugin's segments shown | see the protocol |
+| `core:ax.changed`, `core:calendar.changed`, `core:log_level.changed`, `core:session.opened`, `core:status.observed` | Plugin plumbing: an AX notification, the calendar changing (gated by the `calendar` capability for plugins, never delivered to a monitor or over IPC), the host's live log threshold, the flashlight opening, a plugin's segments shown | see the protocol |
 
 An event monitor costs nothing between events: they are workspace and system
 notifications, never a poll, and network and volume changes are observed only
@@ -208,10 +209,12 @@ events, how often it ran and when last.
 keyboard, mouse, trackpad or scroll input reaches the monitor's `idle`
 (seconds, default 300); `core:user.active` fires once input comes back after
 such an episode. A monitor listening to both runs on leaving and on coming
-back; `FLASH_EVENT` says which. Flash reads only how long the input has been
-idle, never what it was, and only while such a monitor or a plugin listens:
-it samples at the next threshold, then every two seconds while you are away,
-because no event tap sees the pointer.
+back; `FLASH_EVENT` says which.
+
+Flash reads only how long the input has been idle, never what it was, and only
+while such a monitor or a plugin listens: it samples at the next threshold,
+then every two seconds while you are away, because no event tap sees the
+pointer.
 
 ```toml
 # Away for 10 minutes: pause what plays and lock the screen.
@@ -246,15 +249,15 @@ run = ["flash", "calendar", "join"]
 
 `core:usb.attached` and `core:usb.detached` announce every device; `usb`
 narrows a monitor to one. It names the device by any of its vendor id, its
-product id and its product name, and every field it sets must match: the
-ids exactly, the name as a part of the reported name, ignoring case
-(`"keyboard"` matches `Apple Keyboard`). A device that reports no name
-matches no `name`. The ids are the payload's `vendor_id` and `product_id`,
-the numbers System Information shows under USB, written in hex or decimal
-as you like (`0x05ac`, `1452`); `flash events watch` prints them as each
-device comes and goes. A serial number is never read, so none can be
-filtered on. An empty `usb = {}` is reported, as is a `usb` on a monitor
-whose `event` names no USB event.
+product id and its product name, and every field it sets must match: the ids
+exactly, the name as a part of the reported name, ignoring case (`"keyboard"`
+matches `Apple Keyboard`). A device that reports no name matches no `name`.
+
+The ids are the payload's `vendor_id` and `product_id`, the numbers System
+Information shows under USB, written in hex or decimal as you like (`0x05ac`,
+`1452`); `flash events watch` prints them as each device comes and goes. A
+serial number is never read, so none can be filtered on. An empty `usb = {}`
+is reported, as is a `usb` on a monitor whose `event` names no USB event.
 
 ```toml
 # The dock at the desk: show the desk workspace when it is plugged in,
@@ -276,20 +279,23 @@ product_id = 0x024f
 ## Running commands
 
 A `run` with several commands runs them in order, each once the previous
-succeeded; the first that fails ends the run. A monitor runs one at a time:
-a fire while its run is still going is skipped, as is one within `cooldown`
+succeeded; the first that fails ends the run. A monitor runs one at a time: a
+fire while its run is still going is skipped, as is one within `cooldown`
 seconds of the last start, so a value that rises again an hour later can run
-the commands again, but one that flaps does not. A value that stays past its
-threshold fires once, on the rise (see [alerts](#alerts)), and a value already
-past it when Flash starts counts as a rise: `cooldown` is what keeps a restart
-from running the commands again, which is why Flash keeps the last start in
-`~/Library/Application Support/Flash/monitor-runs.json`.
+the commands again, but one that flaps does not.
+
+A value that stays past its threshold fires once, on the rise (see
+[alerts](#alerts)), and a value already past it when Flash starts counts as a
+rise: `cooldown` is what keeps a restart from running the commands again,
+which is why the `monitors` plugin keeps the last start in
+`~/Library/Application
+Support/Flash/Plugins/monitors/monitor-runs.json` (mode `0600`, migrated automatically from legacy `Flash/monitor-runs.json`).
 
 ```toml
 # When the startup disk reaches 90%: delete the worktrees bonsai knows are
 # merged, then Mole's caches, logs and leftovers. At most every six hours.
 [monitors.disk_cleanup]
-value = "#{flash.plugin.sysinfo.disks_percent}"
+value = "#{flash.sysinfo.disks_percent}"
 warning = 90
 alert = false
 timeout = 1800
@@ -304,19 +310,23 @@ The built-in `disk` monitor still raises its alert at 90; this one, with
 `alert = false`, only runs.
 
 An executable step starts in your home directory with the login environment
-(the `PATH` your shell sets, so `bonsai`, `mo` and other tools resolve as in
-a terminal) plus `FLASH_MONITOR`, `FLASH_VALUE` and `FLASH_STATE` (or the
-`FLASH_EVENT` variables), and reads `/dev/null`: it has no terminal, so a
-tool that would ask a question takes its non-interactive path or stops.
-Flash waits for each step and keeps the last 16 KiB of what it printed. A
-step runs in its own process group: when `timeout` runs out, the step and
-every process it started get `SIGTERM` and, five seconds later, `SIGKILL`, so
-a helper that ignores `SIGTERM` does not outlive the run. Quitting Flash
-stops a step still running the same way, and so does a configuration save
-that removes or disables its monitor or changes its `run` (*was stopped: the
-monitor changed*). A step that ends on its own may leave a process in the
-background; Flash lets it go. A step that exits non-zero, cannot start, times
-out or is stopped fails the run: Flash shows one alert naming the step and why (*Disk cleanup run failed:
+(the `PATH` your shell sets, so `bonsai`, `mo` and other tools resolve as in a
+terminal) plus `FLASH_MONITOR`, `FLASH_VALUE` and `FLASH_STATE` (or the
+`FLASH_EVENT` variables), and reads `/dev/null`: it has no terminal, so a tool
+that would ask a question takes its non-interactive path or stops.
+
+Flash waits for each step and keeps the last 16 KiB of what it printed. A step
+runs in its own process group: when `timeout` runs out, the step and every
+process it started get `SIGTERM` and, five seconds later, `SIGKILL`, so a
+helper that ignores `SIGTERM` does not outlive the run.
+
+Quitting Flash stops a step still running the same way, and so does a
+configuration save that removes or disables its monitor or changes its `run`
+(*was stopped: the monitor changed*). A step that ends on its own may leave a
+process in the background; Flash lets it go.
+
+A step that exits non-zero, cannot start, times out or is stopped fails the
+run: Flash shows one alert naming the step and why (*Disk cleanup run failed:
 mo clean exited 1*), logs the step's output (`[monitors] run_failed`) and
 shows it on the [monitors page](/monitors), with each step and how the last
 run went. A Flash command step fails when it did not perform (no focused app
@@ -333,23 +343,23 @@ Two tools need their unattended flags:
 
 | Name | Value | Thresholds | Reads |
 | --- | --- | --- | --- |
-| `battery` | `#{?#{==:#{flash.plugin.sysinfo.power_state},discharging},#{flash.plugin.sysinfo.power_percent}%%,}` | below 20, 10 | The `sysinfo` plugin's battery charge while the Mac runs on its battery; unknown while it charges, is full or sits on the adapter, and on a Mac without a battery, so a low charge never warns once plugged in |
-| `disk` | `#{flash.plugin.sysinfo.disks_percent}%%` | above 90, 97 | The `sysinfo` plugin's startup-volume usage |
-| `memory` | `#{flash.plugin.sysinfo.memory_pressure}%%` | above 85, 95 | The `sysinfo` plugin's memory pressure |
-| `plugin_errors` | `#{flash.plugin.error_count}` | warning at 1 | Plugins whose last launch, exit or handshake failed, crash loops included; the alert names them (`flash.plugin.errors`) |
-| `plugin_spawn` | `#{flash.plugin.spawn_ms} ms` | above 1000, 5000 | How long the latest plugin launch took to spawn its process; the alert names the plugin (`flash.plugin.spawn_id`) |
+| `battery` | `#{?#{==:#{flash.sysinfo.power_state},discharging},#{flash.sysinfo.power_percent}%%,}` | below 20, 10 | The `sysinfo` plugin's battery charge while the Mac runs on its battery; unknown while it charges, is full or sits on the adapter, and on a Mac without a battery, so a low charge never warns once plugged in |
+| `disk` | `#{flash.sysinfo.disks_percent}%%` | above 90, 97 | The `sysinfo` plugin's startup-volume usage |
+| `memory` | `#{flash.sysinfo.memory_pressure}%%` | above 85, 95 | The `sysinfo` plugin's memory pressure |
+| `plugin_errors` | `#{flash.plugins.error_count}` | warning at 1 | Plugins whose last launch, exit or `plugin.mount` failed, crash loops included; the alert names them (`flash.plugins.errors`) |
+| `plugin_spawn` | `#{flash.plugins.spawn_ms} ms` | above 1000, 5000 | How long the latest plugin launch took to spawn its process; the alert names the plugin (`flash.plugins.spawn_id`) |
 
-`flash.plugin.sysinfo.memory_pressure` is the share of memory the kernel does
+`flash.sysinfo.memory_pressure` is the share of memory the kernel does
 not count as available, 0–100: `100 − kern.memorystatus_level`, the free
 percentage `memory_pressure` prints. The `sysinfo` plugin reads it on its
 memory sample: once a second while the bar or a widget shows a memory
 segment, once a minute while this monitor is its only reader. It is not the plugin's `memory_percent`, which counts file
 cache as used and sits near 100 on a healthy Mac.
 
-`flash.plugin.errors` lists the plugins `flash.plugin.error_count` counts,
+`flash.plugins.errors` lists the plugins `flash.plugins.error_count` counts,
 sorted and comma-separated (`media, tmux`), and is empty when none fails.
-`flash.plugin.spawn_ms` is the time `posix_spawn` took for the most recent
-plugin launch, rounded to milliseconds, and `flash.plugin.spawn_id` the
+`flash.plugins.spawn_ms` is the time `posix_spawn` took for the most recent
+plugin launch, rounded to milliseconds, and `flash.plugins.spawn_id` the
 plugin it started; both are unknown until a plugin has started. macOS can hold an exec for seconds while `syspolicyd` assesses it;
 this monitor is how that shows up.
 
@@ -400,7 +410,7 @@ The same data is the `monitors` array of `/api/state`:
   "message": "Startup disk almost full",
   "since_ms": 1800000100000,
   "last_alert_ms": 1800000100000,
-  "expression": "#{flash.plugin.sysinfo.disks_percent}%%"
+  "expression": "#{flash.sysinfo.disks_percent}%%"
 }
 ```
 

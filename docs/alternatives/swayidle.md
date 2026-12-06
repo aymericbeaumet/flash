@@ -3,12 +3,13 @@
 [swayidle](https://github.com/swaywm/swayidle) is "sway's idle management
 daemon", usable with "any Wayland compositor which implements the
 ext-idle-notify protocol": `timeout 300 'swaylock -f'` with an optional
-`resume`, and, with systemd, `before-sleep`, `after-resume`, `lock`,
-`unlock` and `idlehint`. Its man page's example locks after five minutes,
-powers the outputs off after ten, and locks before suspend. It is MIT C,
-about 770 stars, v1.9.0 in November 2025, released independently of sway.
-It has no macOS build. On a Mac the lock screen, display sleep and the
-screen saver belong to macOS; Flash adds the hooks around them, as event
+`resume`, and, with systemd, `before-sleep`, `after-resume`, `lock`, `unlock`
+and `idlehint`. Its man page's example locks after five minutes, powers the
+outputs off after ten, and locks before suspend.
+
+It is MIT C, about 770 stars, v1.9.0 in November 2025, released independently
+of sway. It has no macOS build. On a Mac the lock screen, display sleep and
+the screen saver belong to macOS; Flash adds the hooks around them, as event
 [monitors](../monitors.md#runs-and-events).
 
 | | swayidle | Flash |
@@ -52,12 +53,13 @@ screen saver belong to macOS; Flash adds the hooks around them, as event
 ## Flash features you might like
 
 - `caffeinate on --minutes=90` (or `caffeinate toggle`) is the idle
-  inhibitor for a talk or a download; `#{flash.plugin.caffeinate.state}` shows it in
+  inhibitor for a talk or a download; `#{flash.caffeinate.state}` shows it in
   the bar.
 - `screen lock`, `display sleep`, `system sleep` and `screensaver start`
   are commands for keys and scripts, `loginctl lock-session` included.
-- The [monitors page](/monitors) lists each event monitor, how often it
-  ran and when last.
+- `flash monitors show` opens the [monitors](/monitors) view in Flash's
+  [browser help](../help.md), listing each event monitor, how often it ran and
+  when last.
 
 ## Moving from swayidle
 

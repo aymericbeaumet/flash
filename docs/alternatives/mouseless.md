@@ -12,11 +12,11 @@ five machines across macOS, Windows and Linux, with a 14-day trial. Version
 | --- | --- | --- |
 | License, price | Closed; lifetime or subscription (price shown only in the app's checkout) | MIT, free |
 | Platforms | macOS 12+, Windows, Linux (X11, Wayland via Flatpak) | macOS 13+ |
-| Permissions | Accessibility, for a low-level keyboard hook and clicks | Accessibility; Automation per browser for tab lists; Screen Recording only for `:screenshot screen` |
-| Pointer modes | Coordinate grid with presets and subgrids, free mode, label mode (beta); left/right/middle/back/forward, drag, scroll, double and triple click | Hints, search, keyboard-shaped grid, bisect, pointer mode, drag, select, words, path, sticky |
+| Permissions | Accessibility, for a low-level keyboard hook and clicks | Accessibility; Automation per browser for tab lists; optional Screen Recording for activation-only local Vision OCR fallback (`[hints] ocr_fallback`) and `:screenshot screen` |
+| Pointer modes | Coordinate grid with presets and subgrids, free mode, label mode (beta); left/right/middle/back/forward, drag, scroll, double and triple click | Hints (`f` + live `/` search), text/word jump (`s`), keyboard-shaped grid or bisect (`F`), hover-then-rehint, pointer mode, drag, select, multi |
 | Configuration | GUI editor over `config.yaml`; `mouseless://` deep links | One TOML file, live reload, `flash <topic> <action>` CLI |
 | Beyond pointing | A browser training app | NORMAL mode, flashlight, status bar, widgets, popups, window placement, plugins |
-| Maintenance | 1.0.0, July 2026; previews every 2 to 6 weeks; 325 open issues | 1.0.0, October 2026 |
+| Maintenance | 1.0.0, July 2026; previews every 2 to 6 weeks; 325 open issues | 2.0.0, November 2026 |
 
 ## Where Mouseless is stronger
 
@@ -33,7 +33,8 @@ five machines across macOS, Windows and Linux, with a 14-day trial. Version
 ## Where Flash is stronger
 
 - **Labels are the default, not a beta.** Flash has labelled Accessibility
-  elements from the start, with search, words, paths and drag on top.
+  elements from the start, with live `/` search, `mouse text` word/bigram jumps
+  and drag on top.
 - **Free and open source.**
 - **A persistent modal layer** and per-app mappings; Mouseless has modes
   but no per-app configuration documented.
@@ -48,7 +49,7 @@ five machines across macOS, Windows and Linux, with a 14-day trial. Version
   ([getting started](../getting-started.md)).
 - `mouse grid --zoom-to-depth=2` starts two levels deep under the pointer.
 - `mouse pointer` is free mode: `hjkl` move, `v` drags, `m` `,` `.` click.
-- `mouse position --action=save` and `--action=hints` for saved positions.
+- `mouse text` (`s`) jumps to any visible 1–2 char bigram or (`Space`) word start.
 
 ## Moving from Mouseless
 

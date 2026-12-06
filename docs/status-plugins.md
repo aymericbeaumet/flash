@@ -9,21 +9,24 @@ live update re-hit-tests the stationary pointer and refreshes a hovered pager
 in place. Focused pagers hold their content stable until reopening or Command-R.
 
 Planned resident-plugin reloads preserve each last status segment for at most
-10 seconds while replacement values arrive. Republishing replaces it immediately;
-an explicit empty value clears it. Stop, error, removal, and configuration
-replacement clear immediately. This avoids blinking during a normal hot reload
-without keeping failed telemetry indefinitely. Development builds stage binaries
-outside watched plugin directories and replace only changed code or signing
-identity; rebuilding unchanged plugins must not trigger resident reloads.
-Ordinary status updates render in place with only a 100 ms crossfade: only
-`#[cyc]` content opts into the upward carousel transition, and a pooled layer
-reused for an ordinary metric must clear that transition first. Carousels are a
-host primitive: a plugin publishes a `StatusCarousel` (lines plus a cycle) and
-Flash owns the rotation, exactly as it does for `#{cycle:}` script sources.
-The host also owns stepping one by hand: a scroll over the run moves to the
-previous or next line and restarts its dwell
-([status format](status-format.md#jobs-sources-and-flash-styles)), with
-nothing for the plugin to publish or handle.
+10 seconds while replacement values arrive. Republishing replaces it
+immediately; an explicit empty value clears it. Stop, error, removal, and
+configuration replacement clear immediately. This avoids blinking during a
+normal hot reload without keeping failed telemetry indefinitely.
+
+Development builds stage binaries outside watched plugin directories and
+replace only changed code or signing identity; rebuilding unchanged plugins
+must not trigger resident reloads. Ordinary status updates render in place
+with only a 100 ms crossfade: only `#[cyc]` content opts into the upward
+carousel transition, and a pooled layer reused for an ordinary metric must
+clear that transition first.
+
+Carousels are a host primitive: a plugin publishes a `StatusCarousel` (lines
+plus a cycle) and Flash owns the rotation, exactly as it does for `#{cycle:}`
+script sources. The host also owns stepping one by hand: a scroll over the run
+moves to the previous or next line and restarts its dwell ([status
+format](status-format.md#jobs-sources-and-flash-styles)), with nothing for the
+plugin to publish or handle.
 
 Every value a plugin publishes is computed by the plugin itself, with nothing
 else to install. The programs behind a segment's hover are separate: a
@@ -39,53 +42,58 @@ five domains — `cpu`, `memory`, `disks`, `network` and `power` — whose
 segments carry the domain as a prefix (`cpu_summary`, `power_details`). Each
 domain owns a `summary` and a `details` segment; every summary carries its
 preview through `StatusValue::with_preview`, while the standalone details
-segment supports custom templates. Each also publishes a popup-free `label`
-(`cpu_label`): the metric alone, with no section name, no colour, and no
-padding. The host trims a status value, so a leading
-space would not survive. The template supplies the name, the colour, and the
-width, for example `#[label]CPU#[default] #{p-3:flash.plugin.sysinfo.cpu_label}`.
-CPU/MEM/DSK percentages use two digits plus `%` (`p-3`), capped at 99;
-battery charge can reach 100%, and detailed reports retain the actual values.
-NET is the aggregate download + upload on the default-route
-interface (`1.2M`, `12K`); `p-4` reserves its four cells, in decimal
-bytes per second. Counting the default route avoids double-counting VPN traffic.
-The labels contain no links or inline popups, so surrounding template bindings
-own the name, the colour, clicks, and hover. `summary` remains the plugin's own
-one-token line: the name and its primary percentage (`NET` is the name alone,
-as is `BAT` at full charge on the adapter).
-[Raw numeric segments](#raw-numeric-segments) carry the
-same figures without markup. The maintained configuration shows `details` in PTY pagers;
-no third-party monitoring application is required. The plugin reads no
-settings. For live charts and per-process tables, run `btop` in a
+segment supports custom templates.
+
+Each also publishes a popup-free `label` (`cpu_label`): the metric alone, with
+no section name, no colour, and no padding. The host trims a status value, so
+a leading space would not survive. The template supplies the name, the colour,
+and the width, for example `#[label]CPU#[default]
+#{p-3:flash.sysinfo.cpu_label}`. CPU/MEM/DSK percentages use two digits plus
+`%` (`p-3`), capped at 99; battery charge can reach 100%, and detailed reports
+retain the actual values.
+
+NET is the aggregate download + upload on the default-route interface (`1.2M`,
+`12K`); `p-4` reserves its four cells, in decimal bytes per second. Counting
+the default route avoids double-counting VPN traffic. The labels contain no
+links or inline popups, so surrounding template bindings own the name, the
+colour, clicks, and hover.
+
+`summary` remains the plugin's own one-token line: the name and its primary
+percentage (`NET` is the name alone, as is `BAT` at full charge on the
+adapter). [Raw numeric segments](#raw-numeric-segments) carry the same figures
+without markup. The maintained configuration shows `details` in PTY pagers; no
+third-party monitoring application is required. The plugin reads no settings.
+For live charts and per-process tables, run `btop` in a
 [terminal popup](popups.md) and wrap the labels in `#[popup=btop]`.
 
 | Domain | Nominal fast path | Slower path | Command |
 | --- | --- | --- | --- |
-| `cpu` | CPU ticks every second (`host_processor_info`, in-process) | GPU utilization every 15 seconds (IOKit registry, in-process) | `:sysinfo cpu` |
-| `memory` | Memory composition and the kernel's available-memory level every second (`host_statistics64` + `sysctl`, in-process) | The same sample once a minute while `memory_pressure` is the only memory segment read | `:sysinfo memory` |
-| `disks` | I/O counters every three seconds (IOKit registry, in-process) | Mounted volumes re-read on `core:volumes.changed`; free space every 30 seconds (`getfsstat` + `statfs`, in-process) | `:sysinfo disks` |
-| `network` | Default-interface traffic every second while a traffic segment is shown (`NET_RT_IFLIST2` sysctl, in-process) | Interface, route (`NET_RT_DUMP2` sysctl, in-process), address, and SSID discovery at start and on `core:network.changed`; no poll | `:sysinfo network`; the `network.addresses` catalog |
-| `power` | Battery/power snapshot on `core:power.changed` (IOKit power-source notification; IOPowerSources, in-process); no poll | Health from the battery's IOKit registry entry during refreshes, with a 30-second TTL; an explicit refresh forces it | `:sysinfo power` |
+| `cpu` | CPU ticks every second (`host.hardware` `cpu`) | GPU utilization every 15 seconds (`host.hardware` `gpu`) | `:sysinfo cpu` |
+| `memory` | Memory composition and the kernel's available-memory level every second (`host.hardware` `memory`) | The same sample once a minute while `memory_pressure` is the only memory segment read | `:sysinfo memory` |
+| `disks` | I/O counters every three seconds (`host.hardware` `storage`) | Mounted volumes re-read on `core:volumes.changed`; free space every 30 seconds (`host.hardware` `storage` with `include_volumes`) | `:sysinfo disks` |
+| `network` | Default-interface traffic every second while a traffic segment is shown (`host.hardware` `interfaces`) | Interface, route (`host.hardware` `routes`), local addresses (`nix::ifaddrs::getifaddrs`), and SSID (`host.wifi`) discovery at start and on `core:network.changed`; no poll | `:sysinfo network`; the `network.addresses` catalog |
+| `power` | Battery/power snapshot on `core:power.changed` (`host.hardware` `power`); no poll | Health from `AppleSmartBattery` during refreshes (`include_smart_battery`), with a 30-second TTL; an explicit refresh forces it | `:sysinfo power` |
 
 `:sysinfo refresh` refreshes every domain at once (the Wi-Fi name included)
 and answers with one line of their summaries.
 
-Every domain retains 20 fast samples for its chart. No domain spawns a
-process: each reads the kernel and system frameworks through the plugin's
-own `sys` module (`Plugins/sysinfo/src/sys/`, where the unsafe FFI stays
-behind safe wrappers; no other plugin reads these interfaces, so the SDK
-does not carry them), the same interfaces the CLIs they replaced read, so a
-busy exec policy daemon cannot stall a sample. `cpu` reads GPU utilization from the
-module's IOKit registry reader and caches the logical CPU count; `disks` reads
-the `IOBlockStorageDriver` statistics `ioreg` prints and the local volumes
-`df -l` lists; `power` reads the IOPowerSources snapshot `pmset -g batt`
-prints and the `AppleSmartBattery` registry entry; `network` reads its default
-route from the routing table `netstat -rn` walks. Every domain samples on a
-host cadence (`ctx.interval`), and a tick
-that lands while the previous sample still runs is skipped rather than queued.
-CPU's first sample brackets one period —
-a host deadline it awaits (`ctx.wait`), not a sleep — so the initial publish
-carries a real figure.
+Every domain retains 20 fast samples for its chart. No domain spawns a process
+or holds `unsafe` FFI: `Plugins/sysinfo/src/sys.rs` wraps Flash's typed
+`host.hardware` RPC (`hardware_metrics` capability, served by
+`HostHardwareMetrics` in the resident on a dedicated serial `.utility` queue),
+reading the same kernel and IOKit interfaces the CLIs replaced without
+stalling on an exec policy daemon.
+
+`cpu` reads CPU load ticks, load averages, and `IOAccelerator` GPU
+utilization; `disks` reads `IOBlockStorageDriver` statistics and mounted local
+volumes; `power` reads `IOPowerSources` and `AppleSmartBattery`; `network`
+reads interface byte counters and default routes through `host.hardware`
+alongside local addresses via safe `nix::ifaddrs::getifaddrs`.
+
+Every domain samples on a host cadence (`ctx.every`), and a tick that lands
+while the previous sample still runs is skipped rather than queued. CPU's
+first sample brackets one period — a host deadline it awaits (`ctx.wait`), not
+a sleep — so the initial publish carries a real figure.
 
 `sysinfo` publishes the `network.addresses` catalog, so the host keeps it
 resident; what follows observation is each domain's sampling. The plugin
@@ -122,23 +130,31 @@ See [popups](popups.md) for the presentation boundary.
 
 Keep the ownership boundaries intact:
 
-- Register sampling cadences with the host (`ctx.interval`) instead of arming a
-  timer, at the priority the [scheduling](#scheduling) table gives: one clock drives every
+- Register sampling cadences with the host (`ctx.every` / `ctx.after` in Rust
+  plugins, backed by `PollScheduler`) instead of arming a timer, at the
+  priority the [scheduling](#scheduling) table gives: one clock drives every
   domain, so their wake-ups coalesce.
-- The `processes` plugin owns the process values
-  (`flash.plugin.processes.top_cpu`, `top_mem`, `focused_app_details`): it
-  decides what is sampled and when. No plugin reads another process: the
-  host reads the table for it (`host.process_table`). No plugin signals a
-  pid either: `process kill` asks the host, which sends SIGTERM only for a
-  request the user confirmed.
-- The `calendar` plugin owns the next-meeting values
-  (`flash.plugin.calendar.next` and its parts), `calendar join` and
-  `calendar next`. It reads no calendar: the host does, for the
-  `calendar_events` capability, and the plugin decides which event is next
-  and which link joins it.
-- The `caffeinate` plugin owns the keep-awake power assertions
-  (`caffeinate on`, `#{flash.plugin.caffeinate.state}`): they belong to its
-  process, so they end with it. No other plugin holds the Mac awake.
+- The Seatbelt-sandboxed `processes` plugin (`Plugins/processes`) owns the
+  process values (`flash.processes.top_cpu`, `top_mem`, `focused_app_details`):
+  it decides what is sampled and when, reading through `host.process_table`
+  (`process_table` capability, `HostProcessTable` — never launch arguments or
+  environment) and signalling through `host.process_signal` (`process_signal`
+  capability, `HostProcessSignals`) only after user confirmation. No sandboxed
+  plugin reads or signals another process directly in the kernel.
+- The Seatbelt-sandboxed `calendar` plugin (`Plugins/calendar`) owns the
+  next-meeting values (`flash.calendar.next` and its parts),
+  `calendar join` and `calendar next`, reading through `host.calendar`
+  (`calendar` capability, `HostCalendarEvents`, with raw notes stripped to
+  `notes_links`) and deciding which event is next and which link joins it.
+- The `caffeinate` plugin (running in its own default deny-all Seatbelt
+  sandbox) manages keep-awake power assertions (`caffeinate on`, `off`,
+  `toggle`, `extend --minutes=N`, `status`, `[plugins.caffeinate] default_minutes`)
+  and publishes `#{flash.caffeinate.state}`, `#{flash.caffeinate.remaining}`,
+  and `#{flash.caffeinate.remaining_minutes}` through `host.power`
+  (`power_assertions` capability). A 30 s low-priority ticker runs only while a
+  timed hold is active; assertions release automatically when `caffeinate`
+  stops, crashes, reloads, or when Flash quits. No other plugin holds the Mac
+  awake.
 - Core owns date/time rendering; `answers` provides timezone lookup.
 - Weather remains separate because it requires an explicit network/location
   policy.
@@ -152,17 +168,18 @@ user watches change, `normal` for ordinary sampling and settles, `low` for
 remote pulls, retries and backoffs. Cadences behind a segment register only
 while a surface shows it.
 
-A segment is shown, and its plugin told so with `core:status.observed`,
-while something displays it now: the enabled bar, a desktop widget one of
-whose windows is visible, an enabled monitor, and a text popup only while it
-is open, hovered, pinned or standalone
-([status observation](plugin-protocol.md#status-observation)). Flash's
-status controller reports that set from the same evaluation that decides
-which sources and jobs run, so a covered widget and a closed popup cost no
-sampling. Whether a status plugin's process runs is the configuration's
-alone: a value that only a closed popup reads keeps the plugin up and idle,
-so opening the popup spawns nothing. Opening it tells the plugin at once;
-closing it releases the registrations, and the plugin clears the value.
+A segment is shown, and its plugin told so with `core:status.observed`, while
+something displays it now: the enabled bar, a desktop widget one of whose
+windows is visible, an enabled monitor, and a text popup only while it is
+open, hovered, pinned or standalone ([status
+observation](plugin-protocol.md#status-observation)). Flash's status
+controller reports that set from the same evaluation that decides which
+sources and jobs run, so a covered widget and a closed popup cost no sampling.
+
+Whether a status plugin's process runs is the configuration's alone: a value
+that only a closed popup reads keeps the plugin up and idle, so opening the
+popup spawns nothing. Opening it tells the plugin at once; closing it releases
+the registrations, and the plugin clears the value.
 
 Flash keeps the last value of a segment its plugin clears on being told
 nobody shows it any more: the plugin was asked to stop sampling, not to
@@ -181,16 +198,16 @@ publishes nothing because it already said empty
 | `sysinfo` · memory pressure alone | 60 s while `memory_pressure` is the only `memory_` segment observed | low | A monitor compares it with a threshold; nobody watches it tick |
 | `sysinfo` · network traffic | 1 s while a traffic segment is shown | high | One-second rates tick visibly |
 | `sysinfo` · disk I/O activity | 3 s while a `disks_` segment is observed | normal | A tenth of a second is invisible at three seconds |
-| `terminals` · tmux inventory settle | 100 ms quiet, 1 s at most, after a control-mode change | high | It redraws the session and window segments |
-| `terminals` · tmux window-title settle | 300 ms quiet, 10 s at most | normal | Catalog only |
-| `terminals` · tmux socket retry | 5, 15, 60 s backoff | low | A retry nobody waits on |
-| `terminals` · tmux observer reattach | 1, 5, 15, 60 s backoff | low | A retry nobody waits on |
-| `terminals` · remote tmux hosts | 5 s, retried 15–60 s | low | A remote pull over SSH |
+| `tmux` · inventory settle | 100 ms quiet, 1 s at most, after a control-mode change | high | It redraws the session and window segments |
+| `tmux` · window-title settle | 300 ms quiet, 10 s at most | normal | Catalog only |
+| `tmux` · socket retry | 5, 15, 60 s backoff | low | A retry nobody waits on |
+| `tmux` · observer reattach | 1, 5, 15, 60 s backoff | low | A retry nobody waits on |
+| `tmux` · remote tmux hosts | 5 s, retried 15–60 s | low | A remote pull over SSH |
 | `answers` · ECB rates | 6 h, retried every 15 min | low | A remote pull |
 | `feed` · articles | `refresh_interval` (300 s default) | low | A remote pull |
-| `aiproviders` · quotas | 60 s while a quota segment is shown; Codex and Grok fetch at most every 2 min, 5 min after a failure | low | A file read and remote pulls |
-| `browsers` · settles | 300 ms–1 s windows, AX bursts up to 10 s | normal | Catalogs nobody watches refresh |
-| `browsers` · Firefox tab selection beats | 120–250 ms inside one selection | high | The user waits on the switch |
+| `claude`, `codex`, `antigravity`, `grok` · quota | 60 s while that plugin's `quota` segment is shown; fetches reuse readings for 2 min, 5 min after a failure | low | Per-provider CLI/file reads and remote pulls |
+| `chromium`, `firefox`, `safari` · settles | 300 ms–1 s windows, AX bursts up to 10 s | normal | Catalogs nobody watches refresh |
+| `firefox` · tab selection beats | 120–250 ms inside one selection | high | The user waits on the switch |
 | `processes` · top tables | 2 s while `top_cpu` or `top_mem` is observed | high | A table someone has open |
 | `processes` · focused app | 10 s while `focused_app_details` is observed | normal | CPU has no change event; a tenth of a second is invisible at ten seconds |
 | `processes` · focus settle | 300 ms after a focus change, while `focused_app_details` is observed | high | The placeholder on screen waits on it |
@@ -209,35 +226,49 @@ frame as the styled segments, so an unchanged frame stays off the wire.
 
 | Segment | Value | Example |
 | --- | --- | --- |
-| `#{flash.plugin.sysinfo.cpu_percent}` | Total CPU, integer 0–100 | `23` |
-| `#{flash.plugin.sysinfo.cpu_history}` | Retained CPU totals, integers, oldest first | `12 18 23` |
-| `#{flash.plugin.sysinfo.cpu_load}` | One-minute load average, two decimals | `3.47` |
-| `#{flash.plugin.sysinfo.cpu_uptime}` | Time since boot, sleep included, two units | `3d 4h` |
-| `#{flash.plugin.sysinfo.memory_percent}` | Used memory, integer 0–100 | `68` |
-| `#{flash.plugin.sysinfo.memory_history}` | Retained memory percentages, oldest first | `67 68 68` |
-| `#{flash.plugin.sysinfo.memory_pressure}` | Memory pressure, integer 0–100 | `34` |
-| `#{flash.plugin.sysinfo.disks_percent}` | Startup-volume usage, integer 0–100 | `57` |
-| `#{flash.plugin.sysinfo.disks_read_bps}`, `write_bps` | Aggregate disk rates, whole bytes/s | `1572864` |
-| `#{flash.plugin.sysinfo.disks_read}`, `write` | The same rates in binary units | `1.5 MiB/s` |
-| `#{flash.plugin.sysinfo.network_down_bps}`, `up_bps` | Default-route rates, whole bytes/s | `48213` |
-| `#{flash.plugin.sysinfo.network_down_history}`, `up_history` | Retained rates, whole bytes/s, oldest first | `0 1536 48213` |
-| `#{flash.plugin.sysinfo.network_address}` | First IPv4 address of the default-route interface | `192.168.1.20` |
-| `#{flash.plugin.sysinfo.power_percent}` | Battery charge, integer 0–100 | `73` |
-| `#{flash.plugin.sysinfo.power_state}` | `charging`, `discharging`, `charged` or `ac` | `charging` |
+| `#{flash.sysinfo.cpu_percent}` | Total CPU, integer 0–100 | `23` |
+| `#{flash.sysinfo.cpu_history}` | Retained CPU totals, integers, oldest first | `12 18 23` |
+| `#{flash.sysinfo.cpu_load}` | One-minute load average, two decimals | `3.47` |
+| `#{flash.sysinfo.cpu_uptime}` | Time since boot, sleep included, two units | `3d 4h` |
+| `#{flash.sysinfo.gpu_percent}` | GPU utilization, integer 0–100 (empty when unavailable) | `18` |
+| `#{flash.sysinfo.memory_percent}` | Used memory, integer 0–100 | `68` |
+| `#{flash.sysinfo.memory_history}` | Retained memory percentages, oldest first | `67 68 68` |
+| `#{flash.sysinfo.memory_pressure}` | Memory pressure, integer 0–100 | `34` |
+| `#{flash.sysinfo.memory_free}`, `wired`, `compressed` | Memory breakdown in IEC binary units | `4.2 GiB` |
+| `#{flash.sysinfo.swap_used}`, `swap_total` | Swap usage and total in IEC binary units | `1.1 GiB` |
+| `#{flash.sysinfo.disks_percent}` | Startup-volume usage, integer 0–100 | `57` |
+| `#{flash.sysinfo.disks_read_bps}`, `write_bps` | Aggregate disk rates, whole bytes/s | `1572864` |
+| `#{flash.sysinfo.disks_read}`, `write` | The same rates in binary units | `1.5 MiB/s` |
+| `#{flash.sysinfo.network_down_bps}`, `up_bps` | Default-route rates, whole bytes/s | `48213` |
+| `#{flash.sysinfo.network_down_history}`, `up_history` | Retained rates, whole bytes/s, oldest first | `0 1536 48213` |
+| `#{flash.sysinfo.network_address}` | First IPv4 address of the default-route interface | `192.168.1.20` |
+| `#{flash.sysinfo.net_interface}` | Default-route BSD interface name | `en0` |
+| `#{flash.sysinfo.wifi_ssid}` | Active Wi-Fi SSID (markup-escaped, empty when unavailable) | `Studio` |
+| `#{flash.sysinfo.power_percent}` | Battery charge, integer 0–100 | `73` |
+| `#{flash.sysinfo.power_state}` | `charging`, `discharging`, `charged` or `ac` | `charging` |
+| `#{flash.sysinfo.power_minutes}` | Minutes remaining while charging or discharging | `142` |
+| `#{flash.sysinfo.power_condition}` | Battery condition string (markup-escaped) | `Normal` |
+| `#{flash.sysinfo.power_health}` | Rounded `max_capacity / design_capacity × 100` | `94` |
+| `#{flash.sysinfo.power_cycles}` | Battery cycle count | `187` |
+| `#{flash.sysinfo.power_watts}` | Connected AC adapter wattage when charging | `96` |
+| `#{flash.sysinfo.power_temperature}` | Battery temperature in Celsius (one decimal) | `31.5` |
 
 Histories hold the same 20 samples as the charts and are space-separated.
 Percentages round to the nearest integer and reach 100; the 99 cap belongs to
 the fixed-width labels. An empty value clears the segment, because unknown is
 not zero: a desktop without a battery clears `power_percent`, and a rate
 before its second sample or after its stale window clears with its history,
-while an idle disk or link publishes `0`. `power_state` prefers the battery's
-own reading; `ac` covers a desktop and a battery held on the adapter without
-charging. `memory_pressure` is the share of memory the kernel does not count
-as available, `100 − kern.memorystatus_level`: one `sysctl` read with each
-memory sample, cleared when the kernel reports no level within 0–100. It is
-what the built-in `memory` [monitor](monitors.md#built-in-monitors) watches;
-`memory_percent` counts file cache as used and sits near 100 on a healthy
-Mac. `network_address` follows discovery (at start and on each
+while an idle disk or link publishes `0`.
+
+`power_state` prefers the battery's own reading; `ac` covers a desktop and a
+battery held on the adapter without charging. `memory_pressure` is the share
+of memory the kernel does not count as available,
+`100 − kern.memorystatus_level`: one `sysctl` read with each memory sample,
+cleared when the kernel reports no level within 0–100.
+
+It is what the built-in `memory` [monitor](monitors.md#built-in-monitors)
+watches; `memory_percent` counts file cache as used and sits near 100 on a
+healthy Mac. `network_address` follows discovery (at start and on each
 `core:network.changed`) and stays empty for an IPv6-only default route.
 `cpu_uptime` is one `CLOCK_MONOTONIC` read per CPU sample through the `nix`
 crate, which the network domain already uses for `getifaddrs`; Darwin derives
@@ -245,81 +276,82 @@ that clock from `kern.boottime`, so it counts sleep, as `uptime(1)` does.
 
 ## Top processes
 
-The process tables and the focused app's figures are the `processes`
-plugin's segments: `#{flash.plugin.processes.top_cpu}`,
-`#{flash.plugin.processes.top_mem}` and
-`#{flash.plugin.processes.focused_app_details}`, with `[plugins.processes]
-top_count` rows per table; [process values](status-format.md#process-values)
-describes what each shows. The plugin reads no process: its sandbox denies
-it every one but its own, and it asks the host, which reads the table
-through libproc on its own queue
-([`host.process_table`](plugin-host-rpcs.md#process-table), the
-`process_table` capability). A reply is each process's pid, start, CPU time
-and resident memory, its executable's name when asked for by pid, and for
-the focused app's tree the thread and socket counts, disk I/O and the
-root's path; never a process's arguments or environment. What is sampled,
-when, which processes top a table and how a tree reads as text stay the
-plugin's (`Plugins/processes/src/table.rs`, `sampler.rs`, `format.rs`). It
-listens to `core:status.observed` and registers each
-cadence only while one of its values is observed, on the host's clock (the
+The process tables and the focused app's figures are the Seatbelt-sandboxed
+`processes` plugin's segments (`flash-plugin-processes`):
+`#{flash.processes.top_cpu}`, `#{flash.processes.top_mem}` and
+`#{flash.processes.focused_app_details}`, with `[plugins.processes] top_count`
+rows per table; [process values](status-format.md#process-values) describes
+what each shows. No sandboxed plugin reads another process directly in the
+kernel: the sandbox denies `process-info*`, `kern.proc.all`, and
+`kern.procargs2`.
+
+`processes` reads the process table through Flash's `host.process_table` RPC
+(`process_table` capability, `HostProcessTable` via libproc on its own queue),
+returning each process's pid, start, CPU time and resident memory, its
+executable's name when asked (`include_names` or explicit `pids`), and for the
+focused app's tree (`op: "tree"`) the thread and socket counts, disk I/O, host
+`total_memory_bytes`, bundle metadata, and root path — never a process's
+arguments or environment. Sampling cadence, ranking and formatting live in
+`Plugins/processes/src/lib.rs`.
+
+It listens to `core:status.observed`, `core:focus.changed`, and
+`core:apps.changed`, registering each cadence via `ctx.every` / `ctx.after`
+only while one of its values is observed, on the host clock (the
 [scheduling](#scheduling) table); a value that stops being observed is
 cleared, and Flash keeps its last figures for the next showing. A text popup
-whose text is `#{flash.plugin.processes.focused_app_details}` therefore
-costs nothing
-while it is closed: no ten-second read and none on a focus change. When it
-opens, the plugin publishes the app's identity over `Collecting metrics…`
-2 to 5 ms later and the figures after its first read, 155 ms later when no
-table was being sampled and at once when one was (measured from the host
-telling the plugin to the value landing, Apple M4 Pro, macOS 26.6.2); each
-reaches the screen with the next evaluation of the bar, which follows a
-plugin's status change by 0.1 to 0.2 s. `focused_app_details` follows `core:focus.changed`, and asks
-`host.normal_mode_target` (the `app_control` capability) for the focused app
-when the process started after it took focus.
+whose text is `#{flash.processes.focused_app_details}` therefore costs nothing
+while it is closed: no ten-second read and none on a focus change.
+
+When it opens, the plugin publishes the app's identity over
+`Collecting metrics…` immediately and the figures after its first read (150 ms
+when no table was being sampled and at once when one was); each reaches the
+screen with the next evaluation of the bar. `focused_app_details` follows
+`core:focus.changed` and resolves the focused app through `host.app`
+(`focused`, `app_control` capability).
 
 CPU is a delta of each pid's cumulative CPU time between two reads, over
-the host's clock at each (`at`), so a figure is the average over the
-reader's own period. A pid met for the first time is read twice, 150 ms
-apart, and that window is a host deadline (`ctx.wait`), never a sleep; the
-second read names it.
+the host's clock at each, so a figure is the average over the reader's own
+period. A pid met for the first time is read twice, 150 ms apart, scheduled as
+a one-shot deadline via `ctx.after` on `PollScheduler`, never a sleep.
 
-One sweep of the table is one request and one reply. With 690 processes,
-485 of them the user's (Apple M4 Pro, macOS 26.6.2, a debug build of the
-host and the `plugin-dev` profile of the plugin), the host reads them in
-0.5 ms and encodes a 39 KB reply in 0.7 ms, and the plugin decodes and
-ranks it in 0.2 ms: 1.4 ms every two seconds while a table is shown. The
-second read of a few new pids is 0.02 ms and under 1 KB. The largest app tree on that Mac,
-85 processes, is 0.9 ms to read and 0.3 ms to encode, 14 KB, every ten
-seconds while its details are shown.
-
-The plugin's live source `processes.processes` (`@processes`, `per_query`)
-lists every process from one read per two seconds, and each row carries the
-question the host asks before it resolves it. `process kill --pid=<pid>` and
-a confirmed row ask `host.process_signal` for SIGTERM. A row is refused
-when the table no longer lists its process: it is gone, or its pid now
-names one started at another time.
+The plugin's live source `processes.processes` (`@processes`, `!pkill`, `!kill`,
+`per_scope`) lists every process from `host.process_table`, and each row carries
+the confirmation prompt the host asks before it resolves it. `process kill
+--pid=<pid>` and a confirmed row call `host.process_signal` (`process_signal`
+capability, `HostProcessSignals`) for `SIGTERM` (or `SIGKILL` on Shift-Return)
+only after user confirmation, verifying `expected_start_abstime` so a missing or
+recycled PID is refused rather than signalling an unrelated process.
 
 ## Next meeting
 
-The next-meeting values are the `calendar` plugin's segments
-(`#{flash.plugin.calendar.next}`, `next_title`, `next_in`, `next_minutes`,
-`next_start`, `next_end`, `next_ongoing`, `next_link`), with
-`[plugins.calendar]` choosing the events that count;
-[calendar](calendar.md#next-meeting) describes each. The plugin is sandboxed
-and reaches no calendar. It listens to `core:status.observed`, and while a
-segment is observed it asks the host for the events from now to twice the
-look-ahead (`host.calendar_events`, the `calendar_events` capability), asks
-again on `core:calendar.changed` and once a look-ahead has passed, and
-registers one deadline on the host's clock for the instant a value next
-changes (the [scheduling](#scheduling) table): nothing polls, and a value
-that stops being observed is cleared (Flash keeps the last one until the
-next showing has been read, half a second at most). Only the read a newly shown value or a
-command starts may ask macOS for access; a read the calendar or the clock
-started never does. A value only a text popup reads is shown when that popup
-opens, so its prompt comes up then, never at launch. Which event is next, the countdown and the meeting link
-among an event's URL, location and the links of its notes are decided in the
-plugin (`Plugins/calendar/src/agenda.rs`, `links.rs`); the notes themselves
-never reach it. `calendar join` hands the link to `host.open`, the app's own
-link first (`if_handled`) when it has one.
+The next-meeting values are the Seatbelt-sandboxed `calendar` plugin's
+segments (`flash-plugin-calendar`): `#{flash.calendar.next}`, `next_title`,
+`next_in`, `next_minutes`, `next_start`, `next_end`, `next_ongoing`,
+`next_link`, with `[plugins.calendar]` choosing the events that count;
+[calendar](calendar.md#next-meeting) describes each.
+
+No plugin reaches EventKit directly: `calendar` calls Flash's `host.calendar`
+RPC (`calendar` capability, `HostCalendarEvents`), listens to
+`core:status.observed` and the `calendar`-capability-gated
+`core:calendar.changed` event, and reads the events from now to twice the
+look-ahead (up to the 14-day host ceiling) while a segment is observed.
+
+It refreshes on `core:calendar.changed` and once a look-ahead has passed, and
+registers one deadline via `ctx.after` on `PollScheduler` for the instant a
+value next changes (the [scheduling](#scheduling) table). Nothing polls, and a
+value that stops being observed is cleared (Flash keeps the last one until the
+next showing has been read, half a second at most).
+
+Only the read a newly shown value or a command starts calls `host.calendar`
+`request_access`; a read the calendar or the clock started never prompts. A
+value only a text popup reads is shown when that popup opens, so its prompt
+comes up then, never at launch.
+
+Event selection, countdown formatting and meeting-link selection (from an
+event's URL, location and host-extracted `notes_links` — raw event notes never
+cross the wire) live in `Plugins/calendar/src/lib.rs`. `calendar join` opens
+the meeting link through `host.open` (`open` capability), trying the app's own
+scheme with `if_handled: true` first when it has one.
 
 ## Refresh and failure invariants
 
@@ -357,24 +389,20 @@ expansion. Rendering, fitting, interactions, and terminal serialization consume
 typed styled runs; do not reinterpret literal text as markup in a later pass. Variable and alias syntax inside a plugin-published value is literal
 text, not template syntax.
 
-`sysinfo` stays helperless and deny-default. It may use unprivileged
-macOS commands, IOKit metadata, `getifaddrs`, and narrow host capabilities, but
-must not grow a privileged resident helper, and its profile runs no executable
-but its own. It keeps one sandbox allowance, powerd's
-`com.apple.PowerManagement.control` service: without it IOPowerSources still
-names the providing source but silently lists no battery. It is the only
-bundled manifest with a `sandbox.mach` entry. SMC CPU/GPU temperatures, fan
-control, CPU/GPU frequency, and S.M.A.R.T. health therefore remain out of
-scope; battery temperature reported by the power APIs is ordinary health data.
+`sysinfo` stays helperless, zero-`unsafe`, and deny-default. Its profile runs
+no executable but its own and declares no `sandbox.mach` entry: all kernel and
+IOKit hardware counters (`cpu`, `gpu`, `memory`, `storage`, `interfaces`,
+`routes`, `power`) are read by the host through `host.hardware`
+(`hardware_metrics` capability). SMC CPU/GPU temperatures, fan control, CPU/GPU
+frequency, and S.M.A.R.T. health remain out of scope; battery temperature
+reported by the power APIs is ordinary health data.
 
-`sysinfo` intentionally has no broad `network` capability. Route discovery
-reads the first `default` row `netstat -rn -f inet` (else `inet6`) would print,
-from the `NET_RT_DUMP2` routing sysctl; traffic uses in-process interface
-counters, and local addresses use `getifaddrs`. Do not replace route discovery
-with `/sbin/route` or a routing socket, which require a broad system-socket
-grant. SSID reads go through the narrow
-`wifi_info` host capability: event-driven discovery reads passively, and only
-the explicit `:sysinfo refresh` action may request Location authorization.
+`sysinfo` intentionally has no broad `network` capability. Default-route and
+interface byte counters arrive via `host.hardware` (`routes` and `interfaces`),
+and local addresses use safe `nix::ifaddrs::getifaddrs` — avoiding `/sbin/route`
+or raw routing sockets. SSID reads go through the narrow `wifi_info` host
+capability: event-driven discovery reads passively, and only the explicit
+`:sysinfo refresh` action may request Location authorization.
 
 ## Feed headlines
 
@@ -383,7 +411,7 @@ template writes the name, its colour, the link on that name, and the hover:
 
 ```toml
 [statusbar]
-template = "#[align=left]#[popup=feed]#[link=https://example.com]#[label]aggr#[default]#[nolink]#[nopopup] #[popup=feed-article]#{flash.plugin.feed.label}#[nopopup]"
+template = "#[align=left]#[popup=feed]#[link=https://example.com]#[label]aggr#[default]#[nolink]#[nopopup] #[popup=feed-article]#{flash.feed.label}#[nopopup]"
 
 [popup.feed]
 command = ["newsboat", "-u", "status/newsboat/urls", "-C", "status/newsboat/config"]
@@ -398,43 +426,50 @@ cwd = "."
 Set `[plugins.feed] url` to an RSS feed's `https://` URL; without one, no
 request is made. Flash fetches the feed for the plugin, which has no network
 access of its own: `http://` URLs are refused, and a redirect to another
-address is not followed, so name the feed's final URL. `refresh_interval`
-defaults to 300 seconds and `cycle_interval` to 30 seconds. A response is
-limited to 4 MiB of UTF-8 text and 15 seconds. The plugin publishes every article in the window as one
-host-rotated carousel; Flash rotates the headline, keeps the visible line until
-its scheduled rotation across refreshes, and slides the title and domain
-through the full bar height. A name written in the template stays still,
-because it is not part of the carousel. The refresh cadence, driven by the
-host clock, is the plugin's only timer: an article that leaves the window
-drops out at the next refresh.
-Other metrics update without this transition, including when pooled layers are reused.
+address is not followed, so name the feed's final URL.
 
-Only items with a valid publication date within the rolling last 24 hours
-participate, newest first. Missing dates and future dates are excluded.
-A failed refresh still expires old items; a transient network
-or parse failure retains the remaining last-good items, while a successful
-empty feed clears the segment.
+`refresh_interval` defaults to 300 seconds, `cycle_interval` to 30 seconds,
+and `max_items` to 20 (1–200). A response is limited to 4 MiB of UTF-8 text
+and 15 seconds. The plugin publishes the newest articles as one host-rotated
+carousel; Flash rotates the headline, keeps the visible line until its
+scheduled rotation across refreshes, and slides the title and domain through
+the full bar height.
 
-Only the linked title shrinks, ending in an ellipsis while reserving the domain
-and outbound arrow. The feed stays before the notch or, without one, before
-the actual centre component; its arrow and click target remain visible. RSS item links
-open the feed's article page; an Atom `link rel="via"` extension supplies the
-original article link when present. For AGGR, this means the title opens the
-archived snapshot and the arrow opens the publisher. The parenthesised domain
-is the item's RSS `<source>` text when the feed names one, so the feed decides
-how a publisher reads (AGGR writes `youtube.com/@channel`); otherwise it is
-the original link's host without `www.`. Each `summary` line owns
-its preview, so the title, domain, and arrow share one popup region.
+A name written in the template stays still, because it is not part of the
+carousel. The refresh cadence, driven by the host clock, is the plugin's only
+timer. Other metrics update without this transition, including when pooled
+layers are reused.
+
+All items with a valid non-future publication date participate, sorted newest
+first and capped at `max_items` (with no fixed age cutoff, so quiet feeds stay
+populated). Missing dates and future dates are excluded. A transient network or
+parse failure retains the last-good headlines, while a successful empty feed
+clears the segment.
+
+Only the linked title shrinks, ending in an ellipsis while reserving the
+domain and outbound arrow. The feed stays before the notch or, without one,
+before the actual centre component; its arrow and click target remain visible.
+RSS item links open the feed's article page; an Atom `link rel="via"`
+extension supplies the original article link when present.
+
+For AGGR, this means the title opens the archived snapshot and the arrow opens
+the publisher. The parenthesised domain is the item's RSS `<source>` text when
+the feed names one, so the feed decides how a publisher reads (AGGR writes
+`youtube.com/@channel`); otherwise it is the original link's host without
+`www.`. Each `summary` line owns its preview, so the title, domain, and arrow
+share one popup region.
 
 `label` is the same rotating headlines with no outbound arrow and no inline
 preview. Its title and domain form one link to the feed item rather than three
 separate targets. A `#[popup=…]` around that segment is the hover, so the
 configuration points it at any command it likes — a feed reader, a script,
-anything. The plugin does not decide what hovering a headline shows. When that
-command contains `$FLASH_STATUS_LINK`, Flash expands it to the item link as
-the process starts. A template
-link around the name addresses the feed itself: clicking the name opens the
-feed, clicking the headline or its domain opens that item.
+anything.
+
+The plugin does not decide what hovering a headline shows. When that command
+contains `$FLASH_STATUS_LINK`, Flash expands it to the item link as the
+process starts. A template link around the name addresses the feed itself:
+clicking the name opens the feed, clicking the headline or its domain opens
+that item.
 
 Hovering a `summary` title, domain, or arrow opens a terminal-rendered preview of its opening
 lines from `content:encoded`, falling back to `description`. Paragraph breaks,
@@ -452,14 +487,16 @@ truncation preserves complete style markers. URL marker values are escaped separ
 
 ## AI quotas
 
-`aiproviders` publishes one segment per provider, `claude`, `codex` and
-`grok`. Each carries only the weekly quota left and the time to its reset
+Each granular AI provider plugin — `claude`, `codex`, `antigravity`, and `grok`
+— publishes its own `quota` segment (`antigravity` also publishes `quota_5h`
+and `quota_3p` for its 5-hour Gemini and third-party model buckets). Each
+carries only the remaining quota percentage and the time to its reset
 (`6%↻22h`, `9%↻1d`, `47%↻30min`), with no name, colour or padding, so the
 template owns the rest:
 
 ```toml
 [statusbar]
-template = "#[label]Cld#[default] #{flash.plugin.aiproviders.claude} #[label]Cdx#[default] #{flash.plugin.aiproviders.codex} #[label]Grk#[default] #{flash.plugin.aiproviders.grok}"
+template = "#[label]Cld#[default] #{flash.claude.quota} #[label]Cdx#[default] #{flash.codex.quota} #[label]Agy#[default] #{flash.antigravity.quota} #[label]Grk#[default] #{flash.grok.quota}"
 ```
 
 Each provider is read with what its own CLI already stored, so the segments
@@ -467,31 +504,38 @@ need nothing else; wrapping them in `#[popup=…]` adds a hover running the
 program of your choice, such as tokscale in the
 [example status strip](examples/statusbar/flash.toml).
 
-- Claude: a read-only request to Anthropic's usage endpoint with the OAuth
+- `claude`: a read-only request to Anthropic's usage endpoint with the OAuth
   access token Claude Code already stored (its login Keychain item, else
   `~/.claude/.credentials.json`); the seven-day window is the quota. Flash
   never writes those credentials and never uses the refresh token; an
   expired token keeps the last reading until running `claude` renews it.
-- Codex: the installed `codex app-server --stdio`, asked for
+- `codex`: the installed `codex app-server --stdio`, asked for
   `account/rateLimits/read`; the window of a day or longer is the quota.
-- Grok: a read-only request to Grok's billing endpoint with the access token
-  already in `~/.grok/auth.json` (`grok_auth_file`). Flash never writes that
-  file and never uses its refresh token; an expired token keeps the last
-  reading until running `grok` renews it.
+- `antigravity`: runs `agy usage --json` and maps the Gemini weekly bucket to
+  `quota`, the 5-hour Gemini bucket to `quota_5h`, and the third-party weekly
+  bucket to `quota_3p`.
+- `grok`: prefers `grok usage --json` and falls back to a read-only request to
+  Grok's billing endpoint with the access token already in `~/.grok/auth.json`
+  (`[plugins.grok] auth_file`). Flash never writes that file and never uses its
+  refresh token; an expired token keeps the last reading until running `grok`
+  renews it.
 
 A reading stays until a newer sample replaces it: a missing file, a failed
-fetch or an expired token never turns it into a dash. Every window is weekly,
-so once a stored reset passes the quota shows full (`99%`, capped like the
-system labels) and counts down to the following reset. An em dash means the
-provider has never produced a weekly window. The percentage left is 100 minus
-the used percentage rounded down; the countdown is minutes under an hour,
-hours under a day, then calendar days. Readings persist in the plugin's data
-directory (`quotas.json`, mode 0600: percentages, reset, fetch and retry
-times, never tokens), so a restarted plugin shows them at once.
+fetch or an expired token never turns it into a dash. Weekly windows roll over
+once a stored reset passes so the quota shows full (`99%`, capped like the
+system labels) and counts down to the following reset.
 
-Each quota refreshes only while a status surface shows its own segment, on a
-one-minute host cadence; a newly shown segment refreshes at once. Codex and
-Grok reuse a reading for two minutes and wait five after a failed fetch.
+An em dash means the provider has never produced a window. The percentage left
+is 100 minus the used percentage rounded down; the countdown is minutes under
+an hour, hours under a day, then calendar days. Readings persist in each
+plugin's own data directory (`quota.json`, mode 0600: percentages, reset,
+fetch and retry times, never tokens), so a restarted plugin shows them at
+once.
+
+Each plugin stays dormant until its `quota` segment is observed (or you run its
+`usage`/`refresh` command or bang), refreshing on a one-minute host cadence
+while observed and reusing readings for two minutes (five minutes after a
+failed fetch).
 Starting the plugin for a chat bang reads no quota.
 
 ## Validation

@@ -15,7 +15,6 @@ import {
 } from "../src/lib/docsite.ts";
 import { routeOf, sectionsOf, type RenderContext } from "../src/lib/markdown-tree.ts";
 import { renderUncached } from "../src/lib/markdown.ts";
-import { hashBody } from "../src/lib/reading.ts";
 
 /** `docs/nav.json`: pages by file, grouped; a page may take short `aliases`. */
 export type NavSource =
@@ -36,6 +35,7 @@ const reservedFiles = new Set([
   "404.html",
   "sitemap.xml",
   "robots.txt",
+  "llms.txt",
   "social-card.jpg",
   ".nojekyll",
   "index.html",
@@ -56,7 +56,7 @@ export function configIndex(text: string): Record<string, number> {
   let table = "";
   text.split("\n").forEach((raw, index) => {
     const line = index + 1;
-    const header = /^(#\s?)?\[([A-Za-z0-9_.\-"<>+ ]+)\]\s*(?:#.*)?$/.exec(raw);
+    const header = /^(#\s?)?\[\[?([A-Za-z0-9_.\-"<>+ ]+)\]\]?\s*(?:#.*)?$/.exec(raw);
     if (header) {
       table = header[2].replace(/\s+/g, "");
       const into = header[1] ? example : real;
@@ -114,7 +114,7 @@ export function bundleDocs(
     const path = routeOf(file);
     if (reservedPaths.has(path.split("/")[0]))
       problems.push({ file, message: `the route ${path} is reserved` });
-    pages.push({ path, file, title, trail, markdown: text, hash: hashBody(text), listed, aliases });
+    pages.push({ path, file, title, trail, markdown: text, listed, aliases });
     return path;
   };
   const walk = (items: NavSource[], trail: string[]): NavNode[] =>
