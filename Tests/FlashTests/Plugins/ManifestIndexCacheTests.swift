@@ -77,9 +77,10 @@ final class ManifestIndexCacheTests: XCTestCase {
     XCTAssertEqual(warmBatch.results.count, 100)
     XCTAssertEqual(warmBatch.cacheHits, 100, "all 100 manifests must come from binary cache")
     XCTAssertEqual(warmBatch.cacheMisses, 0, "zero JSON re-parsing when manifests are unchanged")
+    let budgetMs = ProcessInfo.processInfo.environment["CI"] != nil ? 100.0 : 10.0
     XCTAssertLessThan(
-      elapsedMs, 10.0,
-      String(format: "100 cached manifests took %.2f ms (must be < 10 ms)", elapsedMs))
+      elapsedMs, budgetMs,
+      String(format: "100 cached manifests took %.2f ms (must be < %.0f ms)", elapsedMs, budgetMs))
     let cachedManifests = try warmBatch.results.map { try $0.result.get() }
     XCTAssertEqual(
       cachedManifests, expectedManifests, "binary index cache round-trip must preserve every field")

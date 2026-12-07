@@ -1,5 +1,6 @@
 import CoreGraphics
 import FlashCore
+import Foundation
 import XCTest
 
 @testable import flash
@@ -276,7 +277,8 @@ final class HintAssignerTests: XCTestCase {
     XCTAssertEqual(labels.count, 50)
     XCTAssertEqual(Set(labels).count, 50)
     XCTAssertTrue(labels.allSatisfy { $0.count == 6 })
-    XCTAssertLessThan(elapsedMs, 5.0, "min_length=6 generation took \(elapsedMs) ms")
+    let budgetMs = ProcessInfo.processInfo.environment["CI"] != nil ? 50.0 : 5.0
+    XCTAssertLessThan(elapsedMs, budgetMs, "min_length=6 generation took \(elapsedMs) ms")
     // Verify top labels avoid skip-SFBs and stay on the home row.
     let homeRow: Set<Character> = Set("arstdhneio")
     XCTAssertTrue(Set(labels[0]).isSubset(of: homeRow), "got \(labels[0])")
@@ -387,7 +389,8 @@ final class HintAssignerTests: XCTestCase {
 
     XCTAssertEqual(hints.count, 500)
     assertPrefixFree(hints.map(\.label))
-    XCTAssertLessThan(elapsedMs, 2.0, "cold 500-hint assignment took \(elapsedMs) ms")
+    let budgetMs = ProcessInfo.processInfo.environment["CI"] != nil ? 25.0 : 2.0
+    XCTAssertLessThan(elapsedMs, budgetMs, "cold 500-hint assignment took \(elapsedMs) ms")
   }
 
   func testLiteralPairsUseLiteralOrderScores() {
